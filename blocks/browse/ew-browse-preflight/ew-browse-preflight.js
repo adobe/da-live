@@ -1,8 +1,8 @@
 import { LitElement, html, nothing } from 'da-lit';
 import { getNx, getNx2 } from '../../../scripts/utils.js';
 import { fetchWysiwygBranch, getPreviewOrigin } from '../../shared/preview-url.js';
-import { adaptEvaluation } from '../../canvas/ew-preflight/adapter.js';
-import { evaluatePage } from '../../canvas/ew-preflight/api.js';
+import { adaptEvaluation } from '../../shared/preflight/evaluation.js';
+import { evaluatePage } from '../../shared/preflight/api.js';
 import { getAuthToken } from '../../shared/utils.js';
 import { iconPathForExt } from '../../shared/icons.js';
 
