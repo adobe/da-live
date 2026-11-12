@@ -1673,6 +1673,13 @@ describe('getCanvasToolPanelViews', () => {
     expect(preflight.cacheKey).to.equal(undefined);
   });
 
+  it('loads the shared Files view', async () => {
+    setDaConfigs([{ data: [] }]);
+    const views = await getCanvasToolPanelViews({ org: 'org', site: 'site' });
+    const files = await views.find((v) => v.id === 'files').load();
+    expect(files.localName).to.equal('da-file-explorer');
+  });
+
   it('includes only the AEM assets rail panel with a modal pop-out', async () => {
     const REPO = { key: 'aem.repositoryId', value: 'author-p1-e1.adobeaemcloud.com' };
     setDaConfigs([{ data: [REPO] }]);
