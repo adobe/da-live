@@ -113,9 +113,21 @@ function ensureSlot(slotsMap, path, site) {
       inheritedRead: [],
       inheritedWrite: [],
       inheritedNone: [],
+      comments: {},
     });
   }
   return slotsMap.get(norm);
+}
+
+// Keep comments aligned with members, including repeated groups from separate rules.
+function appendMembers(slot, key, members, comments) {
+  slot.comments[key] ??= [];
+  const titles = slot.comments[key];
+  const comment = comments?.trim() || '';
+  members.forEach((member) => {
+    slot[key].push(member);
+    titles.push(comment);
+  });
 }
 
 function applyInheritance(slot, orgRules) {
@@ -125,7 +137,7 @@ function applyInheritance(slot, orgRules) {
     const members = splitGroups(orgRule.groups);
     const direct = slot[level];
     const inherited = members.filter((m) => !direct.includes(m));
-    slot[INHERITED_KEY[level]].push(...inherited);
+    appendMembers(slot, INHERITED_KEY[level], inherited, orgRule.comments);
   });
 }
 
@@ -147,7 +159,7 @@ export function buildSlots(rules, site, pendingPath = null) {
     const slot = ensureSlot(slotsMap, norm, site);
     const level = actionsToLevel(rule.actions);
     const members = splitGroups(rule.groups);
-    slot[level].push(...members);
+    appendMembers(slot, level, members, rule.comments);
   });
 
   if (site) {
@@ -280,10 +292,15 @@ export function filterSlots(slots, query) {
   if (!q) return slots;
   return slots.flatMap((slot) => {
     if (slot.label.toLowerCase().includes(q) || slot.path.toLowerCase().includes(q)) return [slot];
-    const next = { ...slot, hidden: { read: 0, write: 0, none: 0 } };
+    const next = { ...slot, comments: {}, hidden: { read: 0, write: 0, none: 0 } };
     LEVELS.forEach((level) => {
       [level, INHERITED_KEY[level]].forEach((key) => {
-        next[key] = slot[key].filter((m) => m.toLowerCase().includes(q));
+        next.comments[key] = [];
+        next[key] = slot[key].filter((m, i) => {
+          if (!m.toLowerCase().includes(q)) return false;
+          next.comments[key].push(slot.comments?.[key]?.[i] || '');
+          return true;
+        });
         next.hidden[level] += slot[key].length - next[key].length;
       });
     });

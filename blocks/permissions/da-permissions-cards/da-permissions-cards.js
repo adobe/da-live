@@ -134,7 +134,7 @@ class DaPermissionsCards extends LitElement {
               size="m"
               class="direct-pills"
               .label=${directLabel}
-              .items=${direct.map((who) => ({ id: who, label: who, removable }))}
+              .items=${direct.map((who, i) => ({ id: who, label: who, title: slot.comments?.[level]?.[i] || '', removable }))}
               @nx-pill-remove=${(e) => this._emit('permissions-remove', { path: slot.path, level, who: e.detail.id })}
             ></nx-pills>
           ` : nothing}
@@ -145,7 +145,12 @@ class DaPermissionsCards extends LitElement {
                 size="m"
                 class="inherited-pills"
                 .label=${inheritedLabel}
-                .items=${inherited.map((who) => ({ id: who, label: who, removable: false }))}
+                .items=${inherited.map((who, i) => ({
+                  id: who,
+                  label: who,
+                  title: slot.comments?.[INHERITED_KEY[level]]?.[i] || '',
+                  removable: false,
+                }))}
               ></nx-pills>
             </div>
           ` : nothing}

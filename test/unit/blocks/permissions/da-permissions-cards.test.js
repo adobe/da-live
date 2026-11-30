@@ -207,6 +207,68 @@ describe('da-permissions-cards', () => {
     expect(allPillItems(el)).to.have.length(20);
   });
 
+  it('uses each rule comment as hover text without changing group labels', async () => {
+    const rules = [
+      { path: 'CONFIG', groups: 'support/group, support/other', actions: 'read', comments: ' Adobe Support ' },
+      { path: 'CONFIG', groups: 'support/group', actions: 'write', comments: 'Support admins' },
+      { path: 'CONFIG', groups: 'support/group', actions: '', comments: 'Access denied' },
+      { path: 'CONFIG', groups: 'rugh@adobe.com', actions: 'read' },
+      { path: 'CONFIG', groups: 'empty@example.com', actions: 'read', comments: '' },
+      { path: 'CONFIG', groups: 'blank@example.com', actions: 'read', comments: '   ' },
+      { path: 'CONFIG', groups: 'null@example.com', actions: 'read', comments: null },
+      { path: 'CONFIG', groups: 'support/group', actions: 'read', comments: 'Another rule' },
+      { path: '/ + **', groups: 'support/group', actions: 'read', comments: 'Content support' },
+    ];
+    const el = await mount({ slots: buildSlots(rules, null) });
+    const items = (path, level) => el.shadowRoot
+      .querySelector(`article[data-path="${path}"] .level-row[data-level="${level}"] nx-pills`).items;
+
+    expect(items('CONFIG', 'read').map(({ label, title }) => [label, title])).to.deep.equal([
+      ['support/group', 'Adobe Support'],
+      ['support/other', 'Adobe Support'],
+      ['rugh@adobe.com', ''],
+      ['empty@example.com', ''],
+      ['blank@example.com', ''],
+      ['null@example.com', ''],
+      ['support/group', 'Another rule'],
+    ]);
+    expect(items('CONFIG', 'write')[0].title).to.equal('Support admins');
+    expect(items('CONFIG', 'none')[0].title).to.equal('Access denied');
+    expect(items('/ + **', 'read')[0].title).to.equal('Content support');
+  });
+
+  it('keeps inherited comments separate from direct rules and aligned after filtering', async () => {
+    const rules = [
+      { path: 'CONFIG', groups: 'support/group, support/inherited', actions: 'read', comments: 'Org support' },
+      { path: 'CONFIG', groups: 'support/other', actions: 'read', comments: 'Other support' },
+      { path: 'CONFIG', groups: 'inherited@example.com', actions: 'read' },
+      { path: '/s/CONFIG', groups: 'support/group', actions: 'read' },
+      { path: '/s/CONFIG', groups: 'first@example.com', actions: 'read', comments: 'First user' },
+      { path: '/s/CONFIG', groups: 'second@example.com', actions: 'read', comments: 'Second user' },
+    ];
+    const slots = buildSlots(rules, 's');
+    const el = await mount({ slots });
+    const row = () => el.shadowRoot.querySelector('.level-row[data-level="read"]');
+    expect(row().querySelector('.direct-pills').items.map(({ title }) => title))
+      .to.deep.equal(['', 'First user', 'Second user']);
+    expect(row().querySelector('.inherited-pills').items.map(({ label, title }) => [label, title]))
+      .to.deep.equal([
+        ['support/inherited', 'Org support'],
+        ['support/other', 'Other support'],
+        ['inherited@example.com', ''],
+      ]);
+
+    el.slots = filterSlots(slots, 'second@');
+    await el.updateComplete;
+    expect(row().querySelector('.direct-pills').items.map(({ label, title }) => [label, title]))
+      .to.deep.equal([['second@example.com', 'Second user']]);
+
+    el.slots = filterSlots(slots, 'support/other');
+    await el.updateComplete;
+    expect(row().querySelector('.inherited-pills').items.map(({ label, title }) => [label, title]))
+      .to.deep.equal([['support/other', 'Other support']]);
+  });
+
   it('renders all direct and inherited members together, uncapped', async () => {
     const direct = ['a@x.com', 'b@x.com'];
     const inherited = Array.from({ length: 18 }, (_, i) => `inh${i}@example.com`);
