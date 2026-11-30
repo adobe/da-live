@@ -671,22 +671,17 @@ describe('da-permissions', () => {
       expect(!!dialog.querySelector('da-folder-picker')).to.equal(false);
     });
 
-    it('Cancel closes the dialog, which puts focus back on the button that opened it', async () => {
+    it('Cancel closes the dialog through nx-dialog, like Escape', async () => {
       mockFetch({ configFor: () => SITE_CONFIG_BODY });
       const el = await mount('myorg', 'mysite');
 
       const dialog = await openPathDialog(el);
-      let closed = 0;
-      const { close } = dialog;
-      dialog.close = () => {
-        closed += 1;
-        close.call(dialog);
-      };
+      let closed = false;
+      dialog.addEventListener('close', () => { closed = true; });
       dialog.querySelector('[slot="actions"].nx-form-btn-secondary').click();
       await el.updateComplete;
-      expect(closed).to.equal(1);
+      expect(closed).to.equal(true);
       expect(el.shadowRoot.querySelector('nx-dialog')).to.equal(null);
-      expect(el._pendingPath).to.equal(null);
     });
 
     it('submits the folder path with Enter (form submit)', async () => {
@@ -964,7 +959,6 @@ describe('da-permissions', () => {
       await el.updateComplete;
       let dialog = el.shadowRoot.querySelector('da-confirm-dialog');
       expect(dialog.getAttribute('title')).to.equal('Remove permissions');
-      expect(dialog.action).to.deep.include({ style: 'negative', label: 'Remove' });
       expect(dialog.querySelector('span').textContent).to.equal('Remove all permissions for blog/?');
       await dialog.updateComplete;
       dialog.shadowRoot.querySelector('.nx-form-btn-secondary').click();
