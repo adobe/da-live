@@ -45,10 +45,11 @@ async function convertAndSave({ state, path, save }) {
 
 /**
  * Converts the document of one editor state to HTML and saves it.
- *
- * The SDK writes semantic types from the model. The model must belong to the
- * same state as the document, so both come from `state`. Resolves
- * `{ ok: true }` or `{ ok: false, error, status }` and never rejects.
+ * @param {object} args
+ * @param {{ document: object, model: object }} args.state One editor state.
+ * @param {string} args.path The document path.
+ * @param {Function} args.save Saves the HTML.
+ * @returns {Promise<{ ok: boolean, error?: string, status?: number }>}
  */
 async function saveDocument({ state, path, save }) {
   const result = await convertAndSave({ state, path, save });
@@ -97,6 +98,14 @@ function createSaveQueue(task) {
   };
 }
 
+/**
+ * Saves the document of an editor after each edit, one save at a time.
+ * @param {object} editor The SDK engine.
+ * @param {object} options
+ * @param {string} options.path The document path.
+ * @param {Function} [options.save] Saves the HTML. Defaults to `saveSourceHtml`.
+ * @returns {{ notify: () => void, flush: () => Promise<object>, detach: () => void }}
+ */
 export function attachPersistence(editor, { path, save = saveSourceHtml } = {}) {
   let lastSeenDocument = editor.getState()?.document;
   let revision = 0;
@@ -129,7 +138,10 @@ export function attachPersistence(editor, { path, save = saveSourceHtml } = {}) 
 
   const saves = createSaveQueue(saveLatest);
 
-  // The engine replaces the document on every edit, so a new reference means new content.
+  /**
+   * Saves the document when the engine replaced it. The engine replaces the
+   * document on every edit, so a new reference means new content.
+   */
   function notify() {
     const next = editor.getState()?.document;
     if (detached || next === lastSeenDocument) {
@@ -140,7 +152,11 @@ export function attachPersistence(editor, { path, save = saveSourceHtml } = {}) 
     saves.request();
   }
 
-  // Resolves ok only when a successful save included every edit made before this call.
+  /**
+   * Waits until the queue is empty and saves once more if the last save failed.
+   * @returns {Promise<{ ok: boolean, error?: string, status?: number }>} Ok only when a
+   *   successful save included every edit made before this call.
+   */
   async function flush() {
     const target = revision;
     await saves.whenIdle();
@@ -155,6 +171,7 @@ export function attachPersistence(editor, { path, save = saveSourceHtml } = {}) 
     return lastFailure ?? NOT_SAVED;
   }
 
+  /** Stops new saves. Saves that were already requested still run. */
   function detach() {
     detached = true;
   }
