@@ -5,6 +5,7 @@ export const CHAT_EVENT = {
   MESSAGE_SENT: 'nx-chat-message-sent',
   HIGHLIGHT_SELECTION: 'nx-highlight-selection',
   ADD_TO_CHAT: 'nx-add-to-chat',
+  SET_PROMPT: 'nx-set-prompt',
 };
 
 let aoChat = async () => false;
