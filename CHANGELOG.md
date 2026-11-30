@@ -1,3 +1,10 @@
+# [1.38.0](https://github.com/adobe/da-live/compare/v1.37.4...v1.38.0) (2026-11-30)
+
+
+### Features
+
+* preflight in browse view ([#1763](https://github.com/adobe/da-live/issues/1763)) ([064a529](https://github.com/adobe/da-live/commit/064a5290b8feed6e64649da3230e4dc9b206e424))
+
 ## [1.37.4](https://github.com/adobe/da-live/compare/v1.37.3...v1.37.4) (2026-11-27)
 
 
