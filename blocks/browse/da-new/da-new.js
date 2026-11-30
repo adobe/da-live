@@ -2,6 +2,7 @@ import { LitElement, html, nothing } from 'da-lit';
 import { sanitizeName, EMPTY_DOC } from '../../shared/utils.js';
 import { getNx, getNx2, getNx2Api } from '../../../scripts/utils.js';
 import getEditPath from '../../shared/da-file-item/edit-path.js';
+import '../../shared/da-confirm-dialog/da-confirm-dialog.js';
 import '../../shared/da-link-dialog/da-link-dialog.js';
 import '../../shared/da-name-dialog/da-name-dialog.js';
 
@@ -32,6 +33,8 @@ export default class DaNew extends LitElement {
     _createDialogOpen: { state: true },
     _linkDialogOpen: { state: true },
     _loading: { state: true },
+    _pendingUpload: { state: true },
+    _uploadError: { state: true },
   };
 
   connectedCallback() {
@@ -108,20 +111,53 @@ export default class DaNew extends LitElement {
 
   async handleAddFile(e) {
     const file = e.target.files[0];
-    if (!file) return;
-    this._loading = true;
+    if (!file || this._loading || this._pendingUpload) return;
     try {
       const split = file.name.split('.');
       const ext = split.pop();
       const name = sanitizeName(split.join('.'), { allowDot: true, trimTrailing: true });
       const path = `${this.fullpath}/${name}.${ext}`;
-      const { source } = await getNx2Api();
-      await source.save(path, { body: file });
-      this.sendNewItem({ name, path, ext });
+      await this._uploadFile({ file, name, path, ext });
     } finally {
-      this._loading = false;
       e.target.value = '';
     }
+  }
+
+  async _uploadFile(upload, replace = false) {
+    const { file, ...item } = upload;
+    this._loading = true;
+    this._uploadError = null;
+    try {
+      const { source } = await getNx2Api();
+      if (!replace) {
+        const metadata = await source.getMetadata(item.path);
+        if (metadata.ok) {
+          this._pendingUpload = upload;
+          return;
+        }
+        if (metadata.status !== 404) {
+          throw new Error(`Could not check whether the file exists (HTTP ${metadata.status}).`);
+        }
+      }
+      const resp = await source.save(item.path, { body: file });
+      if (!resp.ok) throw new Error(`Server responded with HTTP ${resp.status}.`);
+      this.sendNewItem(item);
+    } catch (error) {
+      this._uploadError = `Could not upload "${file.name}". ${error.message}`;
+    } finally {
+      this._loading = false;
+    }
+  }
+
+  async _handleReplace() {
+    const upload = this._pendingUpload;
+    if (!upload || this._loading) return;
+    this._pendingUpload = null;
+    await this._uploadFile(upload, true);
+  }
+
+  _handleUploadCancel() {
+    this._pendingUpload = null;
   }
 
   get _disabled() {
@@ -145,7 +181,7 @@ export default class DaNew extends LitElement {
         { id: 'media', label: 'Media', icon: 'image' },
         { id: 'link', label: 'Link', icon: 'link' },
       ]} @select=${this.handleNewType}>
-          <button slot="trigger" class="da-actions-new-button ${accent ? 'nx-btn-accent' : 'nx-action-btn-icon'}" ?disabled=${this._disabled || this._loading} aria-label="New">
+          <button slot="trigger" class="da-actions-new-button ${accent ? 'nx-btn-accent' : 'nx-action-btn-icon'}" ?disabled=${this._disabled || this._loading || !!this._pendingUpload} aria-label="New">
             ${accent ? html`<span class="da-actions-new-label">New</span>` : nothing}
             ${this._loading
         ? html`<span class="nx-loading-spinner" aria-hidden="true"></span>`
@@ -154,6 +190,14 @@ export default class DaNew extends LitElement {
         </nx-menu>
         <input type="file" id="da-actions-file" class="da-actions-file" @change=${this.handleAddFile} />
       </div>
+    ${this._uploadError ? html`<p role="alert">${this._uploadError}</p>` : nothing}
+    ${this._pendingUpload ? html`
+    <da-confirm-dialog title="Replace 1 existing item"
+      .action=${{ style: 'negative', label: 'Replace', click: () => this._handleReplace() }}
+      @close=${this._handleUploadCancel}>
+      <p>The following item already exists and will be replaced:</p>
+      <ul><li>${this._pendingUpload.name}.${this._pendingUpload.ext}</li></ul>
+    </da-confirm-dialog>` : nothing}
     <da-link-dialog
       dialog-title="Add link"
       saveLabel="Create"
