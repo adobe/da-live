@@ -104,6 +104,12 @@ describe('ew-preflight adapter', () => {
     expect(adaptEvaluation({}).title).to.equal('Governance');
   });
 
+  it('includes the evaluated url only when one is given', () => {
+    const url = 'https://main--site--org.preview.da.live/a';
+    expect(adaptEvaluation({}, { evaluatedUrl: url }).evaluatedUrl).to.equal(url);
+    expect(adaptEvaluation({})).to.not.have.property('evaluatedUrl');
+  });
+
   it('groups checks into failed / passed / not-applicable sections', () => {
     const { sections } = adaptEvaluation(RESPONSE);
     const [failed, passed, notApplicable] = sections;
@@ -155,6 +161,26 @@ describe('ew-preflight adapter', () => {
     const { sections } = adaptEvaluation(RESPONSE);
     const item = sections[1].items.find((it) => it.title === 'Passing image check');
     expect(item.check.label).to.equal('sample-image.jpg');
+  });
+
+  it('sets previewUrl to the full image source on failed image suggestions only', () => {
+    const { sections } = adaptEvaluation({
+      ...RESPONSE,
+      image_evaluations: [{
+        source: 'https://example.com/assets/sample-image.jpg',
+        evaluations: [{
+          check_title: 'Failing image check',
+          alignment: 'NO',
+          reasoning: 'The image failed.',
+          suggestions: 'Use a different image.',
+          category: 'Category D',
+        }],
+      }],
+    });
+    const imageItem = sections[0].items.find((it) => it.title === 'Failing image check');
+    expect(imageItem.suggestion.previewUrl).to.equal('https://example.com/assets/sample-image.jpg');
+    const textItem = sections[0].items.find((it) => it.title === 'Failing with a suggested fix');
+    expect(textItem.suggestion).to.not.have.property('previewUrl');
   });
 
   it('produces summary tiles matching the section counts', () => {

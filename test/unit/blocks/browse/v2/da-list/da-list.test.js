@@ -1,10 +1,12 @@
 /* eslint-disable no-underscore-dangle */
 import { expect } from '@esm-bundle/chai';
+import { stub } from 'sinon';
 import { setNx, getNx2Api } from '../../../../../../scripts/utils.js';
 
 setNx('/test/fixtures/nx', { hostname: 'example.com' });
 
 const { default: DaList } = await import('../../../../../../blocks/browse/v2/da-list/da-list.js');
+const { MAX_PREFLIGHT_COUNT } = await import('../../../../../../blocks/browse/da-list-base/da-list-base.js');
 
 function makeList() {
   const el = new DaList();
@@ -13,6 +15,146 @@ function makeList() {
 }
 
 describe('DaList helpers', () => {
+  describe('handleItemAction pagination', () => {
+    let el;
+    let item;
+    let responses;
+    let requests;
+    let fetchStub;
+
+    beforeEach(() => {
+      el = makeList();
+      item = {
+        path: '/pagination-org/pagination-site/folder',
+        destination: '/pagination-org/pagination-site/.trash/folder',
+        name: 'folder',
+        isChecked: true,
+      };
+      el._listItems = [item];
+      el._listItemPaths = new Set([item.path]);
+      el._itemErrors = [];
+      responses = [];
+      requests = [];
+      fetchStub = stub(window, 'fetch').callsFake(async (url, opts = {}) => {
+        if (!/^https:\/\/admin\.da\.live\/(source|copy|move)\//.test(url)) {
+          return new Response('{}');
+        }
+        requests.push({ url, opts });
+        expect(el._listItems).to.include(item);
+        expect(item.isChecked).to.be.true;
+        if (!responses.length) throw new Error('Unexpected additional mutation request');
+        return responses.shift();
+      });
+    });
+
+    afterEach(() => fetchStub.restore());
+
+    ['delete', 'copy', 'move'].forEach((type) => {
+      it(`continues ${type} through every 206 page before updating the list`, async () => {
+        responses.push(
+          new Response(JSON.stringify({ continuationToken: 'page-2' }), { status: 206 }),
+          new Response(JSON.stringify({ continuationToken: 'page-3' }), { status: 206 }),
+          new Response(null, { status: 204 }),
+        );
+
+        await el.handleItemAction({ item, type });
+
+        expect(requests).to.have.length(3);
+        expect(requests.map(({ opts }) => opts.body?.get('continuation-token') ?? null))
+          .to.deep.equal([null, 'page-2', 'page-3']);
+        const route = type === 'delete' ? 'source' : type;
+        const suffix = type === 'delete' ? '/' : '';
+        requests.forEach(({ url, opts }) => {
+          expect(url).to.equal(`https://admin.da.live/${route}${item.path}${suffix}`);
+          expect(opts.method).to.equal(type === 'delete' ? 'DELETE' : 'POST');
+          if (type !== 'delete') expect(opts.body.get('destination')).to.equal(item.destination);
+        });
+        expect(el._itemErrors).to.have.length(0);
+        expect(item.isChecked).to.be.false;
+        expect(el._listItems.includes(item)).to.equal(type === 'copy');
+      });
+    });
+
+    ['{}', '{"continuationToken":""}', '{"continuationToken":42}', 'null', 'invalid JSON'].forEach((body) => {
+      it(`keeps a partial deletion visible when its token is invalid: ${body}`, async () => {
+        responses.push(new Response(body, { status: 206 }));
+
+        await el.handleItemAction({ item, type: 'delete' });
+
+        expect(requests).to.have.length(1);
+        expect(el._listItems).to.include(item);
+        expect(item.isChecked).to.be.true;
+        expect(el._itemErrors).to.have.length(1);
+        expect(el._itemErrors[0].message).to.equal("Couldn't delete item");
+      });
+    });
+
+    it('keeps the item visible when a continuation request fails', async () => {
+      responses.push(
+        new Response(JSON.stringify({ continuationToken: 'page-2' }), { status: 206 }),
+        new Response('Delete failed', { status: 500 }),
+      );
+
+      await el.handleItemAction({ item, type: 'delete' });
+
+      expect(requests).to.have.length(2);
+      expect(requests[1].opts.body.get('continuation-token')).to.equal('page-2');
+      expect(el._listItems).to.include(item);
+      expect(item.isChecked).to.be.true;
+      expect(el._itemErrors).to.have.length(1);
+    });
+
+    it('falls back to deleting the source when the initial move returns 403', async () => {
+      responses.push(
+        new Response('Forbidden', { status: 403 }),
+        new Response(null, { status: 204 }),
+      );
+
+      await el.handleItemAction({ item, type: 'move' });
+
+      expect(requests.map(({ opts }) => opts.method)).to.deep.equal(['POST', 'DELETE']);
+      expect(requests[1].url).to.equal(`https://admin.da.live/source${item.path}/`);
+      expect(el._itemErrors).to.have.length(0);
+      expect(el._listItems).not.to.include(item);
+      expect(item.isChecked).to.be.false;
+    });
+
+    [1, 2].forEach((completedPages) => {
+      it(`does not delete the source when move returns 403 after ${completedPages} completed pages`, async () => {
+        responses.push(
+          ...Array.from({ length: completedPages }, (_, index) => new Response(
+            JSON.stringify({ continuationToken: `page-${index + 2}` }),
+            { status: 206 },
+          )),
+          new Response('Forbidden', { status: 403 }),
+          new Response(null, { status: 204 }),
+        );
+
+        await el.handleItemAction({ item, type: 'move' });
+
+        expect(requests).to.have.length(completedPages + 1);
+        expect(requests.every(({ opts }) => opts.method === 'POST')).to.be.true;
+        expect(el._listItems).to.include(item);
+        expect(item.isChecked).to.be.true;
+        expect(el._itemErrors).to.have.length(1);
+        expect(el._itemErrors[0].message).to.equal("Couldn't move item");
+      });
+    });
+
+    it('does not parse an empty 204 response', async () => {
+      const response = new Response(null, { status: 204 });
+      const json = stub(response, 'json').throws(new Error('204 has no JSON body'));
+      responses.push(response);
+
+      await el.handleItemAction({ item, type: 'delete' });
+
+      expect(json.called).to.be.false;
+      expect(requests).to.have.length(1);
+      expect(el._itemErrors).to.have.length(0);
+      expect(el._listItems).not.to.include(item);
+    });
+  });
+
   describe('getDirectorySnapshot', () => {
     it('waits for initial metadata without changing rows or pagination', async () => {
       const el = makeList();
@@ -681,6 +823,222 @@ describe('DaList helpers', () => {
       const el = makeList();
       el.handlePublish();
       expect(el._confirm).to.deep.equal({ type: 'publish' });
+    });
+  });
+
+  describe('preflight', () => {
+    const page = { name: 'a', ext: 'html', path: '/o/s/a.html' };
+    const json = { name: 'd', ext: 'json', path: '/o/s/d.json' };
+    const folder = { name: 'f', path: '/o/s/f' };
+
+    it('Gates publish behind preflight with all publishable items when enforced', async () => {
+      const el = makeList();
+      el.preflightEnabled = true;
+      el.enforcePreflight = true;
+      el._selectedItems = [page, json, folder];
+      await el.handlePublish();
+      expect(el._confirm).to.not.be.ok;
+      expect(el._preflight).to.deep.equal({ items: [page, json], publish: true });
+    });
+
+    it('Uses the normal confirm when enforced but no page is selected', () => {
+      const el = makeList();
+      el.preflightEnabled = true;
+      el.enforcePreflight = true;
+      el._selectedItems = [json];
+      el.handlePublish();
+      expect(el._preflight).to.not.be.ok;
+      expect(el._confirm).to.deep.equal({ type: 'publish' });
+    });
+
+    it('Ignores enforcement and the Preflight button when the site has not opted in to canvas', () => {
+      const el = makeList();
+      el.enforcePreflight = true;
+      el._selectedItems = [page];
+      el.handleOpenPreflight();
+      expect(el._preflight).to.not.be.ok;
+      el.handlePublish();
+      expect(el._preflight).to.not.be.ok;
+      expect(el._confirm).to.deep.equal({ type: 'publish' });
+    });
+
+    const overCap = () => Array.from({ length: MAX_PREFLIGHT_COUNT + 1 }, (_, i) => ({ ext: 'html', path: `/o/s/${i}.html` }));
+
+    it('Refuses to open over the page cap', async () => {
+      const el = makeList();
+      el.preflightEnabled = true;
+      el._selectedItems = overCap();
+      await el.handleOpenPreflight();
+      expect(el._preflight).to.not.be.ok;
+      expect(el._status).to.deep.equal({
+        type: 'info',
+        text: 'Too many pages',
+        description: `Select at most ${MAX_PREFLIGHT_COUNT} pages to run preflight.`,
+      });
+    });
+
+    it('Says publishing was refused when enforced Publish is over the page cap', async () => {
+      const el = makeList();
+      el.preflightEnabled = true;
+      el.enforcePreflight = true;
+      el._selectedItems = overCap();
+      await el.handlePublish();
+      expect(el._preflight).to.not.be.ok;
+      expect(el._confirm).to.not.be.ok;
+      expect(el._status.type).to.equal('error');
+      expect(el._status.description).to.contain('Publishing requires preflight');
+    });
+
+    it('Keeps unpublished items selected after Publish Passing', () => {
+      const el = makeList();
+      const failed = { ...page, path: '/o/s/b.html', isChecked: true };
+      el._listItems = [{ ...page, isChecked: true }, failed, { ...json, isChecked: true }];
+      Object.defineProperty(el, 'actionBar', { value: {} });
+      el.deselectItems([page, json]);
+      expect(el._selectedItems.map((i) => i.path)).to.deep.equal([failed.path]);
+    });
+  });
+
+  describe('handlePublishPassing', () => {
+    let savedFetch;
+    let releaseSchedule;
+    beforeEach(() => {
+      savedFetch = window.fetch;
+      const gate = new Promise((resolve) => { releaseSchedule = resolve; });
+      window.fetch = async (url) => {
+        if (url.includes('snapshot-scheduler')) {
+          return new Response(JSON.stringify(await gate), { status: 200 });
+        }
+        return new Response('{}', { status: 200 });
+      };
+    });
+    afterEach(() => { window.fetch = savedFetch; });
+
+    const doc = { name: 'doc', ext: 'html', path: '/org/site/doc.html' };
+
+    it('Keeps the preflight dialog open as "checking" until the schedule check resolves', async () => {
+      const el = makeList();
+      const runAemQueue = stub(el, 'runAemQueue').resolves();
+      el._preflight = { items: [doc], publish: true };
+      const pending = el.handlePublishPassing([doc]);
+      expect(el._preflight).to.deep.include({ checking: true, publish: true });
+
+      await el.handlePublishPassing([doc]);
+      releaseSchedule({ scheduled: false });
+      await pending;
+      expect(el._preflight).to.equal(null);
+      expect(runAemQueue.calledOnce).to.be.true;
+    });
+
+    it('Closes the preflight dialog when the scheduled-override confirm opens', async () => {
+      const el = makeList();
+      el._preflight = { items: [doc], publish: true };
+      const pending = el.handlePublishPassing([doc]);
+      releaseSchedule({ scheduled: true, scheduledPublish: '2026-12-31T00:00:00Z' });
+      await pending;
+      expect(el._preflight).to.equal(null);
+      expect(el._confirm.scheduled).to.have.length(1);
+    });
+
+    it('Clears "checking" when publishing fails before the dialog closes', async () => {
+      const el = makeList();
+      stub(el, 'publishItems').rejects(new Error('schedule lookup failed'));
+      el._preflight = { items: [doc], publish: true };
+      let error;
+      try {
+        await el.handlePublishPassing([doc]);
+      } catch (e) {
+        error = e;
+      }
+      expect(error?.message).to.equal('schedule lookup failed');
+      expect(el._preflight).to.deep.include({ checking: false, publish: true });
+    });
+  });
+
+  describe('Publish Passing end to end', () => {
+    let savedFetch;
+    let api;
+    let origCreate;
+    let published;
+    let scheduledPaths;
+
+    const pass = { name: 'pass', ext: 'html', path: '/org/site/pass.html' };
+    const fail = { name: 'fail', ext: 'html', path: '/org/site/fail.html' };
+    const data = { name: 'data', ext: 'json', path: '/org/site/data.json' };
+
+    before(async () => {
+      api = await getNx2Api();
+      origCreate = api.versions.create;
+    });
+
+    beforeEach(() => {
+      savedFetch = window.fetch;
+      api.versions.create = async () => {};
+      published = [];
+      scheduledPaths = [];
+      window.fetch = (url, opts = {}) => {
+        if (url.includes('snapshot-scheduler')) {
+          const path = new URL(url).searchParams.get('path');
+          const body = scheduledPaths.includes(path)
+            ? { scheduled: true, scheduledPublish: '2026-12-31T00:00:00Z' } : { scheduled: false };
+          return Promise.resolve(new Response(JSON.stringify(body), { status: 200 }));
+        }
+        if (url.includes('admin.hlx.page/live') && opts.method === 'POST') {
+          published.push(new URL(url).pathname);
+          return Promise.resolve(new Response(JSON.stringify({ live: { url: 'https://x' } }), { status: 200 }));
+        }
+        return Promise.resolve(new Response(JSON.stringify({ preview: { url: 'https://x' } }), { status: 200 }));
+      };
+    });
+
+    afterEach(() => {
+      window.fetch = savedFetch;
+      api.versions.create = origCreate;
+    });
+
+    function listWithSelection() {
+      const el = makeList();
+      el._itemErrors = [];
+      el._listItems = [pass, fail, data].map((item) => ({ ...item, isChecked: true }));
+      Object.defineProperty(el, 'actionBar', { value: {} });
+      el._preflight = { items: [pass, fail, data], publish: true };
+      return el;
+    }
+
+    it('Publishes only the passing items and keeps the failed page selected', async () => {
+      const el = listWithSelection();
+      await el.handlePublishPassing([pass, data]);
+      expect(published).to.have.length(2);
+      expect(published.some((p) => p.endsWith('/pass'))).to.be.true;
+      expect(published.some((p) => p.endsWith('/data.json'))).to.be.true;
+      expect(published.some((p) => p.includes('fail'))).to.be.false;
+      expect(el._selectedItems.map((i) => i.path)).to.deep.equal([fail.path]);
+    });
+
+    it('Carries the passing items through the scheduled-override confirm', async () => {
+      scheduledPaths.push('/pass');
+      const el = listWithSelection();
+      await el.handlePublishPassing([pass, data]);
+      expect(published).to.have.length(0);
+      expect(el._confirm).to.deep.include({ items: [pass, data], keepUnpublished: true });
+
+      let action;
+      el.renderDialog = (opts) => { action = opts.action; };
+      el.renderAemConfirm();
+      expect(action.label).to.equal('Confirm Publish');
+      await action.click();
+      expect(published).to.have.length(2);
+      expect(published.some((p) => p.includes('fail'))).to.be.false;
+      expect(el._selectedItems.map((i) => i.path)).to.deep.equal([fail.path]);
+    });
+
+    it('Clears the whole selection after a normal publish', async () => {
+      const el = listWithSelection();
+      const handleClear = stub(el, 'handleClear');
+      const deselectItems = stub(el, 'deselectItems');
+      await el.runAemQueue('publish', { skipSchedule: true, items: [pass] });
+      expect(handleClear.calledOnce).to.be.true;
+      expect(deselectItems.called).to.be.false;
     });
   });
 

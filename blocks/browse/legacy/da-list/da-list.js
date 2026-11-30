@@ -1,15 +1,18 @@
 import { html, nothing, repeat } from 'da-lit';
 import { getNx, getNx2 } from '../../../../scripts/utils.js';
 import DaListBase from '../../da-list-base/da-list-base.js';
+import { EMPTY_LIST_CSS } from '../../../shared/empty-list.js';
 
 import '../da-list-item/da-list-item.js';
 
 const { loadStyle } = await import(`${getNx()}/utils/utils.js`);
 const SHARED = await loadStyle(`${getNx2()}/styles/form.css`);
+const BUTTONS = await loadStyle(`${getNx2()}/styles/buttons.css`);
+const EMPTY_LIST = await loadStyle(EMPTY_LIST_CSS);
 const STYLE = await loadStyle(import.meta.url);
 
 export default class DaList extends DaListBase {
-  static sheets = [SHARED, STYLE];
+  static sheets = [SHARED, BUTTONS, EMPTY_LIST, STYLE];
 
   static properties = {
     ...DaListBase.properties,
@@ -277,9 +280,12 @@ export default class DaList extends DaListBase {
         @ondelete=${this.handleDelete}
         @onpreview=${this.handlePreview}
         @onpublish=${this.handlePublish}
+        @onpreflight=${this.handleOpenPreflight}
         @onshare=${this.handleShare}
         .loading=${typeof this._aemActionState === 'string' ? this._aemActionState : null}
         .hidePublishConfs=${this.hidePublishConfs}
+        .enforcePreflight=${this.enforcePreflight ?? false}
+        .preflightEnabled=${this.preflightEnabled ?? false}
         currentPath="${this.fullpath}"
         .isHlx6=${this._isHlx6 ?? false}
         role="row"
@@ -287,6 +293,7 @@ export default class DaList extends DaListBase {
       ${this._status ? this.renderStatus() : nothing}
       ${this._aemActionState?.results ? this.renderAemResults() : nothing}
       ${this.renderConfirmDialog()}
+      ${this._preflight ? this.renderPreflight() : nothing}
       ${this._dropConflicts?.length ? this.renderDropConfirm() : nothing}
       ${!this._confirm && this._itemErrors.length ? this.renderErrors() : nothing}
       `;
