@@ -1,3 +1,52 @@
+# [1.39.0](https://github.com/adobe/da-live/compare/v1.38.2...v1.39.0) (2026-11-30)
+
+
+### Features
+
+* harden csp protection with trusted types ([#1502](https://github.com/adobe/da-live/issues/1502)) ([0197a2c](https://github.com/adobe/da-live/commit/0197a2cbbe9e13927f74fecdac7397e6cbf833bb))
+
+## [1.38.2](https://github.com/adobe/da-live/compare/v1.38.1...v1.38.2) (2026-11-30)
+
+
+### Bug Fixes
+
+* get branding from content ([#1806](https://github.com/adobe/da-live/issues/1806)) ([0519c3d](https://github.com/adobe/da-live/commit/0519c3d4279b9f6934f7c0dae47cb95a5cf7d8bf))
+
+## [1.38.1](https://github.com/adobe/da-live/compare/v1.38.0...v1.38.1) (2026-11-30)
+
+
+### Bug Fixes
+
+* remove start variant for cards ([#1816](https://github.com/adobe/da-live/issues/1816)) ([8c58096](https://github.com/adobe/da-live/commit/8c58096defa859794989b5a7411d97499594fee0))
+
+# [1.38.0](https://github.com/adobe/da-live/compare/v1.37.4...v1.38.0) (2026-11-30)
+
+
+### Features
+
+* preflight in browse view ([#1763](https://github.com/adobe/da-live/issues/1763)) ([064a529](https://github.com/adobe/da-live/commit/064a5290b8feed6e64649da3230e4dc9b206e424))
+
+## [1.37.4](https://github.com/adobe/da-live/compare/v1.37.3...v1.37.4) (2026-11-27)
+
+
+### Bug Fixes
+
+* **canvas:** notify send status after unpublish ([#1800](https://github.com/adobe/da-live/issues/1800)) ([a5155dd](https://github.com/adobe/da-live/commit/a5155dd9750c1f437fac716db7b7ead185bac202))
+
+## [1.37.3](https://github.com/adobe/da-live/compare/v1.37.2...v1.37.3) (2026-11-27)
+
+
+### Bug Fixes
+
+* **canvas:** use the canvas admin origin for comments ([#1813](https://github.com/adobe/da-live/issues/1813)) ([63a8da6](https://github.com/adobe/da-live/commit/63a8da6536407ffaee39810447bc938c6a57204b))
+
+## [1.37.2](https://github.com/adobe/da-live/compare/v1.37.1...v1.37.2) (2026-11-27)
+
+
+### Bug Fixes
+
+* **ui:** replace da branding with ew in user-facing copy ([#1750](https://github.com/adobe/da-live/issues/1750)) ([e52adf9](https://github.com/adobe/da-live/commit/e52adf9a83534ba5af481252f4db1dc02bc79eb2))
+
 ## [1.37.1](https://github.com/adobe/da-live/compare/v1.37.0...v1.37.1) (2026-11-26)
 
 
