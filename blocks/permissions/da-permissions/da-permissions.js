@@ -10,6 +10,7 @@ import {
 await import(`${getNx()}/blocks/shared/picker/picker.js`);
 await import(`${getNx()}/blocks/shared/search/search.js`);
 await import(`${getNx()}/blocks/shared/dialog/dialog.js`);
+await import('../../shared/da-confirm-dialog/da-confirm-dialog.js');
 await import(`${getNx()}/blocks/shared/segmented-btn/segmented.js`);
 await import('../da-permissions-cards/da-permissions-cards.js');
 
@@ -438,7 +439,7 @@ class DaPermissions extends LitElement {
             <p id="permissions-path-hint" class="path-kind-hint">${hint}</p>
           </div>
         </form>
-        <button type="button" slot="actions" class="nx-form-btn-secondary" @click=${() => this._onPathCancel()}>Cancel</button>
+        <button type="button" slot="actions" class="nx-form-btn-secondary" @click=${() => this.shadowRoot.querySelector('nx-dialog').close()}>Cancel</button>
         <button type="button" slot="actions" class="path-add-submit nx-form-btn-primary" @click=${() => this._onPathSubmit()}>Add</button>
       </nx-dialog>`;
   }
@@ -450,12 +451,11 @@ class DaPermissions extends LitElement {
     const text = who
       ? `Remove ${who} from ${label} · ${LEVEL_LABEL[level]}?`
       : `Remove all permissions for ${label}?`;
+    const action = { style: 'negative', label: 'Remove', click: () => this._confirmRemoveNow() };
     return html`
-      <nx-dialog title=${who ? 'Remove member' : 'Remove permissions'} @close=${() => this._cancelRemove()}>
-        <p>${text}</p>
-        <button type="button" slot="actions" class="nx-form-btn-secondary" @click=${() => this.shadowRoot.querySelector('nx-dialog').close()}>Cancel</button>
-        <button type="button" slot="actions" class="nx-form-btn-primary" @click=${() => this._confirmRemoveNow()}>Remove</button>
-      </nx-dialog>`;
+      <da-confirm-dialog title=${who ? 'Remove member' : 'Remove permissions'} .action=${action} @close=${() => this._cancelRemove()}>
+        <span>${text}</span>
+      </da-confirm-dialog>`;
   }
 
   render() {
