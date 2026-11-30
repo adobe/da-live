@@ -1138,9 +1138,9 @@ export default class DaListBase extends LitElement {
           } catch { /* clipboard not accessible */ }
         },
       };
-      body = html`${results.map(({ name, url }) => html`
-        <p class="dialog-item-name"><a href="${url}" target="_blank">${name}</a></p>
-      `)}`;
+      body = html`<ul class="da-results-list">${results.map(({ name, url }) => html`
+        <li><a href="${url}" target="_blank">${name}</a></li>
+      `)}</ul>`;
     } else if (hasScheduled) {
       title = 'Scheduled content';
       closeHandler = this.handleConfirmClose;

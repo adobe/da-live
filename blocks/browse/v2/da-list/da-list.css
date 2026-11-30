@@ -467,6 +467,16 @@ da-file-item.is-expanded::after {
   margin: 0 0 12px;
 }
 
+/* Results dialog */
+.da-results-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2-spacing-100);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
 .da-list-note-excluded {
   display: inline-block;
   text-transform: lowercase;
