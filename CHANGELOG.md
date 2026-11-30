@@ -1,3 +1,10 @@
+## [1.38.1](https://github.com/adobe/da-live/compare/v1.38.0...v1.38.1) (2026-11-30)
+
+
+### Bug Fixes
+
+* remove start variant for cards ([#1816](https://github.com/adobe/da-live/issues/1816)) ([8c58096](https://github.com/adobe/da-live/commit/8c58096defa859794989b5a7411d97499594fee0))
+
 # [1.38.0](https://github.com/adobe/da-live/compare/v1.37.4...v1.38.0) (2026-11-30)
 
 
