@@ -1,3 +1,10 @@
+# [1.39.0](https://github.com/adobe/da-live/compare/v1.38.2...v1.39.0) (2026-11-30)
+
+
+### Features
+
+* harden csp protection with trusted types ([#1502](https://github.com/adobe/da-live/issues/1502)) ([0197a2c](https://github.com/adobe/da-live/commit/0197a2cbbe9e13927f74fecdac7397e6cbf833bb))
+
 ## [1.38.2](https://github.com/adobe/da-live/compare/v1.38.1...v1.38.2) (2026-11-30)
 
 
