@@ -1,3 +1,10 @@
+## [1.38.2](https://github.com/adobe/da-live/compare/v1.38.1...v1.38.2) (2026-11-30)
+
+
+### Bug Fixes
+
+* get branding from content ([#1806](https://github.com/adobe/da-live/issues/1806)) ([0519c3d](https://github.com/adobe/da-live/commit/0519c3d4279b9f6934f7c0dae47cb95a5cf7d8bf))
+
 ## [1.38.1](https://github.com/adobe/da-live/compare/v1.38.0...v1.38.1) (2026-11-30)
 
 
