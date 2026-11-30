@@ -104,7 +104,7 @@ Immediate because there is no per-keystroke noise to coalesce — a single discr
 
 ## 4. Save lifecycle
 
-Lives entirely in [`utils/persistence.js`](../utils/persistence.js). The SDK has no save concept; persistence observes the engine via the shell's `onChange` handler and runs a single-flight POST loop on its own.
+Lives in [`utils/persistence.js`](../utils/persistence.js). The SDK has no save concept. Persistence observes the engine through the shell's `onChange` handler and saves through its own queue.
 
 Triggered every time the shell's `onChange` fires (after every real mutation).
 
@@ -112,43 +112,32 @@ Triggered every time the shell's `onChange` fires (after every real mutation).
 shell._onChange()
   └─ persistence.notify()
        ├─ reference-compare state.document vs last captured
-       │    (mutate.js deep-clones on every real mutation → new ref = new content)
+       │    (the engine replaces the document on every edit → new ref = new content)
        ├─ if same reference: return (no-op)
-       └─ persist()  ← async, NOT awaited by notify
-            │
-            ├─ if inFlight:
-            │    └─ pending = true; return
-            │       (current branch will re-iterate with the latest state)
-            │
-            └─ inFlight = true
-                 └─ do {
-                      pending = false
-                      const { html, error } = convertJsonToHtml({
-                        json: engine.getState().document,
-                      })
-                        ├─ prune(data)               ← strips empty/null
-                        └─ json2html({ ...json, data: pruned })
-                      if error: return              ← do-while exits cleanly
-                      try {
-                        await save({ path, html })  ← source.save({ body }) (nx2 api)
-                          └─ daFetch (auth + retry handled in the nx2 api)
-                      } catch {
-                        return                       ← do-while exits cleanly
-                      }
-                 } while (pending)
-                 inFlight = false
+       ├─ revision += 1
+       └─ saves.request()                      ← the save queue, NOT awaited by notify
+            ├─ a run waits in the queue → share it
+            └─ else → queue one run after the current run
+                 └─ saveLatest()               ← one run at a time
+                      ├─ sentRevision = revision
+                      ├─ saveDocument({ state: engine.getState(), path, save })
+                      │    ├─ convertJsonToHtml({ json: state.document, model: state.model })
+                      │    └─ await save({ path, html })   ← source.save({ body }) (nx2 api)
+                      ├─ ok     → savedRevision = sentRevision
+                      └─ failed → lastFailure = result
 ```
 
 ### Key properties
 
 - **Fire-and-forget at the mutation site.** `engine.setField` returns synchronously. UI never waits on the network.
-- **Single-flight.** At most one POST is in flight. New mutations during a save flip `pending`.
-- **Latest-wins.** When the in-flight save completes with `pending=true`, the loop iterates and POSTs `engine.getState().document` again — which reflects every edit that happened during the wait. An earlier POST cannot land after a newer one.
-- **Errors stop the loop.** A failed POST exits the loop cleanly; the next user edit kicks off a fresh save. No infinite retry.
-- **`detach()` halts everything.** A teardown (hashchange / context reset) calls `persistence.detach()`; subsequent `notify()` calls become no-ops. A stale in-flight save from a previous document cannot trigger a resave of the new one.
+- **One save at a time.** The queue starts a run only after the previous run ends. Thus an earlier POST cannot land after a newer one.
+- **Latest wins.** Edits made during a save share one follow-up run. That run reads `engine.getState()` when it starts, so it sends every edit made during the wait.
+- **A failure does not stop later saves.** A failed save marks no revision as saved. The next edit or `flush()` sends the full document again. There is no retry in the background.
+- **`flush()` reports only confirmed saves.** It resolves `{ ok: true }` only when a successful save included every edit made before the call.
+- **`detach()` stops new saves.** After a teardown, `notify()` does nothing. Saves that were requested before it still run, so the last edits of the old document are kept.
 - **No save status in the SDK.** The engine never emits a `saveStatus` field. If a save-indicator UI is added later, the form block's persistence would gain a status callback at that layer — the SDK stays uninvolved.
 
-Contract details verified by [test/unit/blocks/form/utils/persistence.test.js](../../../test/unit/blocks/form/utils/persistence.test.js).
+Contract details verified by [test/unit/blocks/form/utils/persistence.test.js](../../../test/unit/blocks/form/utils/persistence.test.js) and [test/unit/blocks/form/utils/persistence-network.test.js](../../../test/unit/blocks/form/utils/persistence-network.test.js).
 
 ---
 

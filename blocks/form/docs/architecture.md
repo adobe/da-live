@@ -38,7 +38,7 @@ blocks/form/
     context.js            loadFormContext — routes documents to ready / blocked / select-schema
     da-api.js             fetch/save against DA source via the nx2 source api
     schemas.js            loadSchemas — schema discovery + module cache
-    persistence.js        attachPersistence — single-flight save with re-queue
+    persistence.js        attachPersistence — saves after each edit, flush(), detach()
     safe-href.js          safeHref — drops links that run script or local programs
     rich-text/            rich-text schema with its HTML conversion, commands and toolset
   views/
@@ -196,9 +196,20 @@ this._persistence = attachPersistence(this._editor, { path: this._details?.fullp
 this._persistence?.detach();
 ```
 
-`persistence.js` is ~50 lines, self-contained: it imports `convertJsonToHtml` from the SDK and accepts a `save` function (default `saveSourceHtml` from `./da-api.js`). The form block's call site is one line — no callback factory needed. If a save-indicator UI is ever added, the persistence would gain a status callback at that time.
+`utils/persistence.js` has three parts:
 
-For test details on the single-flight + re-queue contract, see [test/unit/blocks/form/utils/persistence.test.js](../../../test/unit/blocks/form/utils/persistence.test.js).
+- A save queue runs one save at a time. Edits made during a save share one follow-up save. A failed save does not stop later saves.
+- `saveDocument` converts one editor state to HTML and saves it through `save` (default `saveSourceHtml` from `./da-api.js`). It turns every outcome into a result and never rejects.
+- `attachPersistence` counts the edits and answers `flush()`.
+
+### Save results
+
+A save only counts when `save()` resolves `{ ok: true }`. A resolved `{ error, status }`, a signed-out `{}`, a conversion error and a thrown error are failures. Each failure logs one `console.warn` with the path, the status and the error. There is no automatic retry in the background.
+
+- Every edit bumps a revision. A successful save marks the revision it sent as saved. A failed save marks nothing, and the next save covers it because every save sends the full document.
+- `flush()` waits until the queue is empty. If the last save failed, it saves one more time, except after `detach()`. It resolves `{ ok: true }` only when a successful save included every edit made before the call, otherwise `{ ok: false, error, status }`.
+
+For test details, see [test/unit/blocks/form/utils/persistence.test.js](../../../test/unit/blocks/form/utils/persistence.test.js) and [test/unit/blocks/form/utils/persistence-network.test.js](../../../test/unit/blocks/form/utils/persistence-network.test.js).
 
 ---
 

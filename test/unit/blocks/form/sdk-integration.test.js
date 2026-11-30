@@ -233,7 +233,7 @@ describe('SDK converters', () => {
   });
 
   it('convertJsonToHtml returns { error } on input without schemaName', () => {
-    // persistence.js relies on this branch: `if (error) return;`
+    // utils/persistence.js turns this error into a failed save.
     const result = convertJsonToHtml({ json: { metadata: {}, data: {} } });
     expect(result.html).to.equal(undefined);
     expect(result.error).to.be.a('string');
