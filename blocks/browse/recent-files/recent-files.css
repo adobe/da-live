@@ -180,7 +180,8 @@ da-list::part(grid) {
   --da-list-name-width: 342px;
   --da-list-type-width: 200px;
   --da-list-date-width: 200px;
-  --da-list-action-width: 96px;
+  --da-list-select-width: var(--s2-spacing-200);
+  --da-list-action-width: 64px;
   --da-list-columns: var(--da-list-select-width) minmax(0, var(--da-list-name-width)) var(--da-list-type-width) minmax(var(--da-list-date-width), 1fr) var(--da-list-action-width);
 }
 
