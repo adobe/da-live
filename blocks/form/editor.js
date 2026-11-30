@@ -130,6 +130,10 @@ class Form extends LitElement {
     }
   }
 
+  _applyPendingInput() {
+    this.shadowRoot?.querySelector('ew-form-fields')?.applyPendingInput();
+  }
+
   _start({ schema, json }) {
     this._editor = createEngine({ schema, document: json, onChange: this._onChange });
     // Seed empty rows for required arrays (UI convenience). Runs before
@@ -159,6 +163,8 @@ class Form extends LitElement {
   }
 
   async _loadContext() {
+    // Pending input belongs to the current document, so apply it before another one loads.
+    this._applyPendingInput();
     this._loadVersion += 1;
     const version = this._loadVersion;
     this._pendingSchemaId = '';

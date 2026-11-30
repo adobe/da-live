@@ -1,9 +1,12 @@
 import { expect } from '@esm-bundle/chai';
+import sinon from 'sinon';
 import '../../../setup-nx.js';
 import '../../../../../blocks/form/views/editor.js';
 import { NAV_ORIGIN } from '../../../../../blocks/form/events.js';
 
 const tick = () => new Promise((resolve) => { setTimeout(resolve); });
+
+const DEBOUNCE_MS = 350;
 
 const richTextNode = (extra = {}) => ({
   kind: 'string',
@@ -59,17 +62,82 @@ describe('ew-form-fields primitive controls', () => {
     expect(formEditor.shadowRoot.querySelector('form-textarea')).to.equal(null);
   });
 
-  it('commits a rich-text value immediately on change', async () => {
-    const formEditor = await mountEditor(objectRoot([richTextNode()]));
-    const calls = [];
-    formEditor.editor = { setField: (pointer, value) => calls.push([pointer, value]) };
-    const field = formEditor.shadowRoot.querySelector('ew-form-rich-text');
-    field.value = '<p>bye</p>';
-    field.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
-    expect(formEditor._inputTimers.has('/data/body')).to.equal(true);
-    field.dispatchEvent(new Event('change', { bubbles: true, composed: true }));
-    expect(formEditor._inputTimers.has('/data/body')).to.equal(false);
-    expect(calls).to.deep.equal([['/data/body', '<p>bye</p>']]);
+  describe('debounced input', () => {
+    let clock;
+    let calls;
+    let formEditor;
+    let field;
+
+    // Types into the rich-text field like an author. The edit waits in the debounce.
+    const type = (value) => {
+      field.value = value;
+      field.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
+    };
+    const commit = () => field.dispatchEvent(new Event('change', { bubbles: true, composed: true }));
+
+    beforeEach(async () => {
+      formEditor = await mountEditor(objectRoot([richTextNode()]));
+      calls = [];
+      formEditor.editor = { setField: (pointer, value) => calls.push([pointer, value]) };
+      field = formEditor.shadowRoot.querySelector('ew-form-rich-text');
+      clock = sinon.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    });
+
+    afterEach(() => {
+      clock.restore();
+      formEditor.remove();
+    });
+
+    it('does not apply input before the debounce ends', () => {
+      type('<p>one</p>');
+
+      clock.tick(DEBOUNCE_MS - 1);
+
+      expect(calls).to.deep.equal([]);
+    });
+
+    it('applies only the latest input when the debounce ends', () => {
+      type('<p>one</p>');
+      type('<p>two</p>');
+
+      clock.tick(DEBOUNCE_MS);
+
+      expect(calls).to.deep.equal([['/data/body', '<p>two</p>']]);
+    });
+
+    it('commits a rich-text value immediately on change', () => {
+      type('<p>bye</p>');
+
+      commit();
+
+      expect(calls).to.deep.equal([['/data/body', '<p>bye</p>']]);
+    });
+
+    it('does not apply a committed value again when the debounce ends', () => {
+      type('<p>bye</p>');
+      commit();
+
+      clock.tick(DEBOUNCE_MS);
+
+      expect(calls).to.have.lengthOf(1);
+    });
+
+    it('applies waiting input on demand', () => {
+      type('<p>bye</p>');
+
+      formEditor.applyPendingInput();
+
+      expect(calls).to.deep.equal([['/data/body', '<p>bye</p>']]);
+    });
+
+    it('does not apply input again after it was applied on demand', () => {
+      type('<p>bye</p>');
+      formEditor.applyPendingInput();
+
+      clock.tick(DEBOUNCE_MS);
+
+      expect(calls).to.have.lengthOf(1);
+    });
   });
 
   it('clears an emptied rich-text value on change', async () => {

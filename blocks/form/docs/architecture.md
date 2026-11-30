@@ -147,18 +147,22 @@ Components receive `nav` as a prop and call `onSelect(pointer, origin)` to updat
 Lives in [views/editor.js](../views/editor.js), keyed per pointer, default 350ms. Boolean, select, and array mutations are immediate.
 
 ```js
-_mutateDebounced(pointer, fn) {
-  clearTimeout(this._inputTimers.get(pointer));
-  this._inputTimers.set(pointer, setTimeout(() => {
-    this._inputTimers.delete(pointer);
-    this._mutate(fn);   // → fn(this.editor); state notification flows through editor.onChange
-  }, DEBOUNCE_MS));
+_mutateDebounced(pointer, mutation) {
+  this._cancelDebounced(pointer);
+  const timer = setTimeout(() => this._applyDebounced(pointer), DEBOUNCE_MS);
+  this._pendingInput.set(pointer, { timer, mutation });
+}
+
+_applyDebounced(pointer) {
+  const { mutation } = this._pendingInput.get(pointer);
+  this._cancelDebounced(pointer);
+  this._mutate(mutation);   // → mutation(this.editor); state notification flows through editor.onChange
 }
 ```
 
 Debouncing lives in the UI component, not the SDK. The SDK's mutations are synchronous and assume the caller has already decided when to apply them.
 
-Note: a navigation away within the debounce window currently drops the last keystroke. Address with a `beforeunload` flush if it becomes a problem.
+`applyPendingInput()` applies at once every mutation that waits in the debounce. The shell calls it before it loads another document. Thus the form keeps the last input when the author opens another document within the debounce window. A full page unload still drops it.
 
 ---
 
@@ -192,7 +196,7 @@ this._editor = createEngine({ schema, document: json, onChange: this._onChange }
 this._state = this._editor.getState();
 this._persistence = attachPersistence(this._editor, { path: this._details?.fullpath });
 
-// On teardown (`_loadContext` reset, hashchange to a different doc):
+// On teardown (`_loadContext` reset or another doc), after the shell applies pending input
 this._persistence?.detach();
 ```
 
