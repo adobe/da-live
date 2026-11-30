@@ -9,5 +9,7 @@ export const CHAT_EVENT = {
 };
 
 let aoChat = async () => false;
-export const useAoChat = () => aoChat();
+export const useAoChat = (options) => aoChat(options);
 export const setAoChat = (check) => { aoChat = check; };
+
+export const loadChat = async (options) => Object.assign(document.createElement('div'), { loadedWith: options });

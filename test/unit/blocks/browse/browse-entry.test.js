@@ -41,7 +41,7 @@ describe('Browse Content opt-in', () => {
     const { href } = window.location;
     const ordinary = document.createElement('div');
     const browse = document.createElement('da-browse');
-    const details = { org: 'org', site: 'site', path: 'docs', fullpath: '/org/site/docs' };
+    const details = { org: 'org', site: 'site', fullpath: '/org/site' };
     browse.details = details;
     ordinary.append(browse);
     document.body.append(ordinary);
@@ -72,7 +72,7 @@ describe('Browse Content opt-in', () => {
       const url = new URL(href);
       url.searchParams.set('landing', 'true');
       url.searchParams.set('browse', '1');
-      url.hash = '/org/site/docs';
+      url.hash = '/org/site';
       window.history.replaceState(null, '', url);
       hashChange._set(details);
       await init(ordinary);
@@ -103,10 +103,10 @@ describe('Browse Content opt-in', () => {
       expect(window.location.href).to.equal(rootHref);
       expect(landing.shadowRoot.querySelector('.files-panel')).not.to.equal(null);
       expect(landing.shadowRoot.querySelector('h1, textarea, .composer')).to.equal(null);
-      url.hash = '/org/other/docs';
+      url.hash = '/org/other';
       window.history.replaceState(null, '', url);
       const returning = whenMounted('da-browse');
-      const nextDetails = { org: 'org', site: 'other', path: 'docs', fullpath: '/org/other/docs' };
+      const nextDetails = { org: 'org', site: 'other', fullpath: '/org/other' };
       hashChange._set(nextDetails);
       const returned = await returning;
       await returned.updateComplete;
@@ -115,7 +115,7 @@ describe('Browse Content opt-in', () => {
       await whenMounted('.da-browse-content', returned.shadowRoot);
       const returnedList = returned.shadowRoot.querySelector('da-list');
       const item = await whenMounted('da-file-item', returnedList.shadowRoot);
-      expect(item.path).to.equal('/org/other/docs/page.html');
+      expect(item.path).to.equal('/org/other/page.html');
       expect(ordinary.querySelector('da-landing')).to.equal(null);
     } finally {
       observers.forEach((observer) => observer.disconnect());
