@@ -319,10 +319,10 @@ describe('attachPersistence', () => {
       await tick();
       release(2, failure);
 
-      expect(await flushed).to.deep.equal({ ok: false, ...failure });
+      expect(await flushed).to.deep.equal({ ok: false, error: SAVE_ERROR });
     });
 
-    it('retries a failed running save once, then reports its error and status', async () => {
+    it('retries a failed running save once, then reports its error', async () => {
       const editor = makeEditor();
       const { save, calls, release } = makeSave();
       const p = attachPersistence(editor, { path: '/x', save });
@@ -337,7 +337,7 @@ describe('attachPersistence', () => {
       expect(calls).to.have.lengthOf(2);
       release(1, failure);
 
-      expect(await flushed).to.deep.equal({ ok: false, ...failure });
+      expect(await flushed).to.deep.equal({ ok: false, error: SAVE_ERROR });
     });
 
     it('reports a save that resolves without ok, such as a signed-out {} or null', async () => {
@@ -357,7 +357,7 @@ describe('attachPersistence', () => {
       }
     });
 
-    it('logs the path, status and error of a failed save, but not the content', async () => {
+    it('logs the path and error of a failed save, but not the content', async () => {
       const consoleWarn = sinon.stub(console, 'warn');
       const editor = makeEditor();
       const { save, release } = makeSave();
@@ -371,7 +371,7 @@ describe('attachPersistence', () => {
 
       expect(consoleWarn.calledOnce).to.equal(true);
       const { args } = consoleWarn.firstCall;
-      expect(args).to.deep.equal(['[form] Could not save /org/site/doc.html', 503, SAVE_ERROR]);
+      expect(args).to.deep.equal(['[form] Could not save /org/site/doc.html', SAVE_ERROR]);
       expect(args.join(' ')).to.not.include('secret');
       p.detach();
     });

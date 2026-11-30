@@ -21,13 +21,9 @@ const SAVED = Object.freeze({ ok: true });
 // Reported when an edit is not saved and no save result gives a reason.
 const NOT_SAVED = Object.freeze({ ok: false, error: SAVE_FAILED });
 
-// Makes a failure from a `save()` result that can be null or have no error.
+// Makes a failure from a save result that can be empty or have no error.
 function toFailure(result) {
-  const failure = { ok: false, error: result?.error ?? SAVE_FAILED };
-  if (result?.status) {
-    failure.status = result.status;
-  }
-  return failure;
+  return { ok: false, error: result?.error ?? SAVE_FAILED };
 }
 
 async function convertAndSave({ state, path, save }) {
@@ -49,13 +45,13 @@ async function convertAndSave({ state, path, save }) {
  * @param {{ document: object, model: object }} args.state One editor state.
  * @param {string} args.path The document path.
  * @param {Function} args.save Saves the HTML.
- * @returns {Promise<{ ok: boolean, error?: string, status?: number }>}
+ * @returns {Promise<{ ok: boolean, error?: string }>}
  */
 async function saveDocument({ state, path, save }) {
   const result = await convertAndSave({ state, path, save });
   if (!result.ok) {
     // eslint-disable-next-line no-console
-    console.warn(`[form] Could not save ${path}`, result.status, result.error);
+    console.warn(`[form] Could not save ${path}`, result.error);
   }
   return result;
 }
@@ -103,7 +99,7 @@ function createSaveQueue(task) {
  * @param {object} editor The SDK engine.
  * @param {object} options
  * @param {string} options.path The document path.
- * @param {Function} [options.save] Saves the HTML. Defaults to `saveSourceHtml`.
+ * @param {Function} [options.save] Saves the HTML to the DA source by default.
  * @returns {{ notify: () => void, flush: () => Promise<object>, detach: () => void }}
  */
 export function attachPersistence(editor, { path, save = saveSourceHtml } = {}) {
@@ -115,7 +111,7 @@ export function attachPersistence(editor, { path, save = saveSourceHtml } = {}) 
   let lastFailure = null;
   let detached = false;
 
-  // True when a successful save included every edit up to `target`.
+  // True when a successful save included every edit up to the target revision.
   const isSavedThrough = (target) => savedRevision >= target;
 
   async function saveLatest() {
@@ -130,7 +126,7 @@ export function attachPersistence(editor, { path, save = saveSourceHtml } = {}) 
         lastFailure = result;
       }
     } catch (error) {
-      // `saveDocument` never rejects, so this error comes from the editor or a result listener.
+      // Only reading the editor state can throw here, so log that error with the document path.
       // eslint-disable-next-line no-console
       console.error(`[form] Autosave of ${path} failed unexpectedly`, error);
     }
@@ -154,8 +150,8 @@ export function attachPersistence(editor, { path, save = saveSourceHtml } = {}) 
 
   /**
    * Waits until the queue is empty and saves once more if the last save failed.
-   * @returns {Promise<{ ok: boolean, error?: string, status?: number }>} Ok only when a
-   *   successful save included every edit made before this call.
+   * @returns {Promise<{ ok: boolean, error?: string }>} Ok only when a successful save
+   *   included every edit made before this call.
    */
   async function flush() {
     const target = revision;

@@ -134,7 +134,7 @@ describe('persistence over the network', () => {
     }
   });
 
-  it('reports the HTTP status of a failed save and saves again on the next flush', async () => {
+  it('reports a failed save and saves again on the next flush', async () => {
     const server = createServer(createRandom(3));
     sinon.stub(window, 'fetch').callsFake(server.fetch);
     const path = '/org/site/network-failure.html';
@@ -152,7 +152,7 @@ describe('persistence over the network', () => {
     server.fail = false;
     const saved = await persistence.flush();
 
-    expect(failed).to.include({ ok: false, status: 503 });
+    expect(failed).to.deep.equal({ ok: false, error: 'Could not save source document.' });
     expect(saved).to.deep.equal({ ok: true });
     expect(titleNumber(storedHtml(server, path))).to.equal(1);
   });

@@ -208,10 +208,10 @@ this._persistence?.detach();
 
 ### Save results
 
-A save only counts when `save()` resolves `{ ok: true }`. A resolved `{ error, status }`, a signed-out `{}`, a conversion error and a thrown error are failures. Each failure logs one `console.warn` with the path, the status and the error. There is no automatic retry in the background.
+A save only counts when `save()` resolves `{ ok: true }`. A resolved `{ error, status }`, a signed-out `{}`, a conversion error and a thrown error are failures. Each failure logs one `console.warn` with the path and the error. There is no automatic retry in the background.
 
 - Every edit bumps a revision. A successful save marks the revision it sent as saved. A failed save marks nothing, and the next save covers it because every save sends the full document.
-- `flush()` waits until the queue is empty. If the last save failed, it saves one more time, except after `detach()`. It resolves `{ ok: true }` only when a successful save included every edit made before the call, otherwise `{ ok: false, error, status }`.
+- `flush()` waits until the queue is empty. If the last save failed, it saves one more time, except after `detach()`. It resolves `{ ok: true }` only when a successful save included every edit made before the call, otherwise `{ ok: false, error }`.
 
 For test details, see [test/unit/blocks/form/utils/persistence.test.js](../../../test/unit/blocks/form/utils/persistence.test.js) and [test/unit/blocks/form/utils/persistence-network.test.js](../../../test/unit/blocks/form/utils/persistence-network.test.js).
 
