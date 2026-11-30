@@ -331,7 +331,7 @@ describe('da-permissions', () => {
     expect(el.shadowRoot.textContent).to.contain('No scopes match "zz"');
   });
 
-  it('remove opens an nx-dialog with title "Remove member" and the scope/level text; Confirm PUTs, Cancel does not', async () => {
+  it('remove opens a confirm dialog with title "Remove member" and the scope/level text; Confirm PUTs, Cancel does not', async () => {
     const SITE_CONFIG_BODY = {
       ':names': ['permissions'],
       ':version': 3,
@@ -352,20 +352,23 @@ describe('da-permissions', () => {
     writePills.dispatchEvent(new CustomEvent('nx-pill-remove', { detail: { id: 'a@x.com' }, bubbles: true }));
     await el.updateComplete;
 
-    let dialog = el.shadowRoot.querySelector('nx-dialog');
+    let dialog = el.shadowRoot.querySelector('da-confirm-dialog');
     expect(dialog).to.not.equal(null);
     expect(dialog.getAttribute('title')).to.equal('Remove member');
+    expect(dialog.action).to.deep.include({ style: 'negative', label: 'Remove' });
     expect(el.shadowRoot.textContent).to.contain('Remove a@x.com from All site content · Write?');
 
-    dialog.querySelector('[slot="actions"].nx-form-btn-secondary').click();
+    await dialog.updateComplete;
+    dialog.shadowRoot.querySelector('.nx-form-btn-secondary').click();
     await el.updateComplete;
-    expect(el.shadowRoot.querySelector('nx-dialog')).to.equal(null);
+    expect(el.shadowRoot.querySelector('da-confirm-dialog')).to.equal(null);
     expect(putCalls.length).to.equal(0);
 
     writePills.dispatchEvent(new CustomEvent('nx-pill-remove', { detail: { id: 'a@x.com' }, bubbles: true }));
     await el.updateComplete;
-    dialog = el.shadowRoot.querySelector('nx-dialog');
-    dialog.querySelector('[slot="actions"].nx-form-btn-primary').click();
+    dialog = el.shadowRoot.querySelector('da-confirm-dialog');
+    await dialog.updateComplete;
+    dialog.shadowRoot.querySelector('.nx-form-btn-primary').click();
     await waitUntil(() => putCalls.length === 1);
     await el.updateComplete;
 
@@ -531,15 +534,14 @@ describe('da-permissions', () => {
 
     el._confirmRemove = { path: 'CONFIG', level: 'write', who: 'admin@example.com' };
     await el.updateComplete;
-    expect(el.shadowRoot.querySelector('nx-dialog')).to.not.equal(null);
-    expect(el.shadowRoot.querySelector('nx-dialog p').textContent)
+    expect(el.shadowRoot.querySelector('da-confirm-dialog span').textContent)
       .to.equal('Remove admin@example.com from Org configurations · Write?');
 
     el.site = 'mysite';
     await el.updateComplete;
 
     expect(el._confirmRemove).to.equal(null);
-    expect(el.shadowRoot.querySelector('nx-dialog')).to.equal(null);
+    expect(el.shadowRoot.querySelector('da-confirm-dialog')).to.equal(null);
   });
 
   it('adding only members that already exist (case-insensitive) shows a warning toast and makes no PUT', async () => {
@@ -667,6 +669,24 @@ describe('da-permissions', () => {
         ['Add', 'path-add-submit nx-form-btn-primary'],
       ]);
       expect(!!dialog.querySelector('da-folder-picker')).to.equal(false);
+    });
+
+    it('Cancel closes the dialog, which puts focus back on the button that opened it', async () => {
+      mockFetch({ configFor: () => SITE_CONFIG_BODY });
+      const el = await mount('myorg', 'mysite');
+
+      const dialog = await openPathDialog(el);
+      let closed = 0;
+      const { close } = dialog;
+      dialog.close = () => {
+        closed += 1;
+        close.call(dialog);
+      };
+      dialog.querySelector('[slot="actions"].nx-form-btn-secondary').click();
+      await el.updateComplete;
+      expect(closed).to.equal(1);
+      expect(el.shadowRoot.querySelector('nx-dialog')).to.equal(null);
+      expect(el._pendingPath).to.equal(null);
     });
 
     it('submits the folder path with Enter (form submit)', async () => {
@@ -910,7 +930,7 @@ describe('da-permissions', () => {
 
       el._onRemoveRequest({ detail: { path: '/s/promotions.html', level: 'write', who: 'legal@x.com' } });
       await el.updateComplete;
-      expect(el.shadowRoot.querySelector('nx-dialog p').textContent)
+      expect(el.shadowRoot.querySelector('da-confirm-dialog span').textContent)
         .to.equal('Remove legal@x.com from promotions.html · Write?');
       await el._confirmRemoveNow();
 
@@ -942,26 +962,21 @@ describe('da-permissions', () => {
 
       (await removeButton(el, '/s/blog/ + **')).click();
       await el.updateComplete;
-      let dialog = el.shadowRoot.querySelector('nx-dialog');
+      let dialog = el.shadowRoot.querySelector('da-confirm-dialog');
       expect(dialog.getAttribute('title')).to.equal('Remove permissions');
-      expect(dialog.querySelector('p').textContent).to.equal('Remove all permissions for blog/?');
-      // Cancel closes the dialog, which puts focus back on the button that opened it.
-      let closed = 0;
-      const { close } = dialog;
-      dialog.close = () => {
-        closed += 1;
-        close.call(dialog);
-      };
-      dialog.querySelector('[slot="actions"].nx-form-btn-secondary').click();
+      expect(dialog.action).to.deep.include({ style: 'negative', label: 'Remove' });
+      expect(dialog.querySelector('span').textContent).to.equal('Remove all permissions for blog/?');
+      await dialog.updateComplete;
+      dialog.shadowRoot.querySelector('.nx-form-btn-secondary').click();
       await el.updateComplete;
-      expect(closed).to.equal(1);
-      expect(el.shadowRoot.querySelector('nx-dialog')).to.equal(null);
+      expect(el.shadowRoot.querySelector('da-confirm-dialog')).to.equal(null);
       expect(putCalls.length).to.equal(0);
 
       (await removeButton(el, '/s/blog/ + **')).click();
       await el.updateComplete;
-      dialog = el.shadowRoot.querySelector('nx-dialog');
-      dialog.querySelector('[slot="actions"].nx-form-btn-primary').click();
+      dialog = el.shadowRoot.querySelector('da-confirm-dialog');
+      await dialog.updateComplete;
+      dialog.shadowRoot.querySelector('.nx-form-btn-primary').click();
       await waitUntil(() => putCalls.length === 1);
 
       const saved = JSON.parse(putCalls[0].opts.body.get('config'));
@@ -982,7 +997,7 @@ describe('da-permissions', () => {
 
       el._onRemoveRequest({ detail: { path: '/s/promotions.html' } });
       await el.updateComplete;
-      expect(el.shadowRoot.querySelector('nx-dialog p').textContent).to.equal('Remove all permissions for promotions.html?');
+      expect(el.shadowRoot.querySelector('da-confirm-dialog span').textContent).to.equal('Remove all permissions for promotions.html?');
       await el._confirmRemoveNow();
 
       expect(putCalls.length).to.equal(1);
