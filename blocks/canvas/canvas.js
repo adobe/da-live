@@ -38,6 +38,7 @@ import { resolveCanvasBranch } from './editor-utils/branch-state.js';
 import { installComparison } from './ew-comparison/comparison.js';
 import { docToHtml } from '../shared/version/compare.js';
 import { addRecentFile } from '../shared/recent-files.js';
+import { getDaRsLayoutPreview } from '../shared/da-rs-bootstrap.js';
 import { isDaRsBinding } from '../shared/da-rs-provider.js';
 import { checkEditorAccess, editorAccessRequired } from '../shared/da-file-item/guard.js';
 import { installDaRsNavigation } from '../shared/da-rs-navigation.js';
@@ -126,6 +127,10 @@ function editorCtxFromHashState(state, fullPath) {
   return { org: state.org, repo: state.site, path: fullPath };
 }
 
+function isCanvasContentOnly({ org, site }) {
+  return Boolean(site?.includes('~') || (isDaRsBinding() && !getDaRsLayoutPreview(org, site)));
+}
+
 function mountCanvasEditors({ mountRoot, header, session, ctx }) {
   removeNotPermitted(mountRoot);
   const canWrite = session.permissions?.some((permission) => permission === 'write') === true;
@@ -134,15 +139,11 @@ function mountCanvasEditors({ mountRoot, header, session, ctx }) {
   const docEl = ensureNxEditorDoc(mountRoot);
   docEl.session = session;
   docEl.ctx = ctx;
-  if (ctx.repo?.includes('~') || isDaRsBinding()) {
-    mountRoot.querySelector('ew-editor-wysiwyg')?.remove();
-    header.editorView = 'content';
-    header.contentBranch = true;
+  if (header.contentBranch) {
     notifyCanvasEditorActive('content');
     syncEditorSplitLayout({ mountRoot, view: 'content' });
     return;
   }
-  header.contentBranch = false;
   const wysiwygEl = ensureNxEditorWysiwyg(mountRoot);
   // Must be set before `ctx`: the ctx change reloads the iframe, and the quick-edit
   // INIT payload sent on load reads `canWrite` to decide contenteditable.
@@ -193,10 +194,24 @@ async function handleCanvasNotFound({ mountRoot, header, ctx, session, loadCount
   });
 }
 
-async function syncCanvasEditorsToHash({ mountRoot, header, state, onAccess }) {
+async function syncCanvasEditorsToHash({ mountRoot, header, state, viewSite, onAccess }) {
   editorLoadCount += 1;
   const loadCount = editorLoadCount;
   unmountCanvasInspection(mountRoot);
+  const { org, site } = state ?? {};
+  const contentOnly = isCanvasContentOnly({ org, site });
+  const changedSite = viewSite.site && site && (viewSite.org !== org || viewSite.site !== site);
+  if (contentOnly !== header.contentBranch || (!contentOnly && changedSite)) {
+    const preferredView = contentOnly ? 'content' : await readInitialCanvasEditorView({ org, site });
+    if (loadCount !== editorLoadCount) return;
+    const view = header.hasUnresolvedMergeConflicts ? 'content' : preferredView;
+    if (contentOnly) mountRoot.querySelector('ew-editor-wysiwyg')?.remove();
+    header.contentBranch = contentOnly;
+    header.editorView = view;
+    notifyCanvasEditorActive(view);
+    syncEditorSplitLayout({ mountRoot, view });
+  }
+  Object.assign(viewSite, { org, site });
   header.undoAvailable = false;
   header.redoAvailable = false;
   const fullPath = buildCanvasDocPath(state);
@@ -260,12 +275,14 @@ function hashState() {
 
 async function installCanvasHeader(block, { org, site }) {
   const header = document.createElement('ew-canvas-header');
-  header.editorView = isDaRsBinding() ? 'content' : await readInitialCanvasEditorView({ org, site });
-  if (isDaRsBinding()) header.contentBranch = true;
+  header.contentBranch = isCanvasContentOnly({ org, site });
+  header.editorView = header.contentBranch ? 'content' : await readInitialCanvasEditorView({ org, site });
   canvasBus.editorViewRequest.subscribe(({ view: rawView }) => {
-    const view = isDaRsBinding() ? 'content' : normalizeCanvasEditorView(rawView);
+    const contentOnly = header.contentBranch || header.hasUnresolvedMergeConflicts
+      || isCanvasContentOnly(hashState());
+    const view = contentOnly ? 'content' : normalizeCanvasEditorView(rawView);
     header.editorView = view;
-    persistCanvasEditorView(view);
+    if (!contentOnly) persistCanvasEditorView(view);
     notifyCanvasEditorActive(view);
     syncEditorSplitLayout({ mountRoot: canvasEditorMountRoot(block), view });
   });
@@ -322,6 +339,7 @@ document.addEventListener('keydown', (e) => {
 canvasBus.newVersionRequest.subscribe(openNewVersionRow);
 
 canvasBus.commentComposeRequest.subscribe(() => {
+  if (isDaRsBinding()) return;
   try { if (branchContext()) return; } catch {
     return;
   }
@@ -350,17 +368,25 @@ export default async function decorate(block) {
   // Make the "Preflight" side panel the responder for the publish gate's run request.
   initPreflightResponder();
 
+  let unregisterChat;
+  const removeChatSection = () => {
+    unregisterChat?.();
+    unregisterChat = undefined;
+  };
   chatAvailability.subscribe((enabled) => {
     if (enabled === undefined) return;
-    let chatEnabled = enabled && !isDaRsBinding();
+    const bound = isDaRsBinding();
+    let chatEnabled = enabled && !bound;
     try { if (branchContext()) chatEnabled = false; } catch {
       chatEnabled = false;
     }
     if (!chatEnabled) {
+      if (bound) removeChatSection();
       document.dispatchEvent(new CustomEvent(PANEL_EVENT.CLOSE, { detail: { section: 'chat' } }));
       return;
     }
-    registerPanelSection('chat', {
+    if (unregisterChat) return;
+    unregisterChat = registerPanelSection('chat', {
       position: 'before',
       width: '400px',
       getContent: getChatPanelContent(),
@@ -435,7 +461,9 @@ export default async function decorate(block) {
   });
 
   initBranchBridge();
+  const viewSite = { org, site };
   hashChange.subscribe((hashStateValue) => {
+    if (unregisterChat && isDaRsBinding()) removeChatSection();
     let state = hashStateValue;
     let context;
     try {
@@ -455,6 +483,7 @@ export default async function decorate(block) {
       mountRoot,
       header,
       state,
+      viewSite,
       onAccess(allowed) {
         const active = allowed ? state : undefined;
         selector.org = active?.org;
@@ -485,7 +514,7 @@ export default async function decorate(block) {
     blockIndex, blockName, proseIndex, innerText, source,
     selectionType, selectedHTML, selFrom, selTo,
   }) => {
-    if (source !== 'doc') return;
+    if (source !== 'doc' || isDaRsBinding()) return;
     const isBlock = selectionType === SEL_BLOCK && blockIndex >= 0 && !!blockName;
     const isContent = selectionType === SEL_TEXT || selectionType === SEL_ITEM;
     if (!isBlock && !isContent) {

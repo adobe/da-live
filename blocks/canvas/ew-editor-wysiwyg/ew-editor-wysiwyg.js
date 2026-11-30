@@ -2,6 +2,7 @@ import { LitElement, html } from 'da-lit';
 import { getNx } from '../../../scripts/utils.js';
 import { getPreviewOrigin, fetchWysiwygCookie } from '../editor-utils/editor-utils.js';
 import { initIms as loadIms } from '../../shared/utils.js';
+import { getDaRsLayoutPreview } from '../../shared/da-rs-bootstrap.js';
 import { toolbarController } from '../editor-utils/toolbar-controller.js';
 import { MESSAGE_TYPES } from '../utils/quick-edit-messages.js';
 import { canvasBus } from '../utils/canvas-bus.js';
@@ -28,6 +29,7 @@ function buildQuickEditInitPayload({ org, repo, path, branch = 'main', canWrite 
 }
 
 async function tryLoadWysiwygPreviewCookies({ org, repo, path, branch, getCurrentCtx }) {
+  if (getDaRsLayoutPreview(org, repo)) return true;
   try {
     const token = (await loadIms())?.accessToken?.token;
     if (!token) {

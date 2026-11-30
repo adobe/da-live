@@ -6,7 +6,7 @@ import { daFetch, getAuthToken } from '../../shared/utils.js';
 import { CON_ORIGIN } from '../../shared/constants.js';
 import { isDaRsSelected } from '../../shared/da-rs-bootstrap.js';
 import { getPreviewProxyDetails, ensurePreviewProxySession, toPreviewProxyUrl } from '../../shared/preview-proxy.js';
-import { getPreviewOrigin } from '../editor-utils/editor-utils.js';
+import { getDaPreviewOrigin } from '../editor-utils/editor-utils.js';
 import { getCanvasBranch } from '../utils/branch.js';
 import { htmlToProse } from '../../edit/utils/helpers.js';
 import { getExtensionsBridge } from '../editor-utils/extensions-bridge.js';
@@ -143,7 +143,7 @@ function decorateImages(element) {
 // ---------------------------------------------------------------------------
 
 function libraryProxyOptions({ org, site, branch: sourceBranch = branch } = {}) {
-  return { org, site, currentOrg: org, branch: sourceBranch, getUrl: getPreviewOrigin };
+  return { org, site, currentOrg: org, branch: sourceBranch, getUrl: getDaPreviewOrigin };
 }
 
 function libraryContentUrl(path, { org, site, branch: sourceBranch = branch } = {}) {
@@ -810,7 +810,7 @@ export function getItemPreviewUrl(item, { org, site }) {
   if (target.org) {
     // Item previews render with the canvas branch, not the library source's branch.
     const { pathname, search, hash } = new URL(target.url);
-    target.url = `${getPreviewOrigin(target.org, target.site, previewBranch)}${pathname}${search}${hash}`;
+    target.url = `${getDaPreviewOrigin(target.org, target.site, previewBranch)}${pathname}${search}${hash}`;
   } else if (metadata.org) {
     // Cross-org item previews still need rendered HTML, not a raw DA source endpoint.
     const { search, hash } = new URL(input);
@@ -940,7 +940,7 @@ export function createMetadataView() {
 }
 
 export function extensionToPanelView(ext, section) {
-  const proxyOpts = { getUrl: getPreviewOrigin, currentOrg: ext.org };
+  const proxyOpts = { getUrl: getDaPreviewOrigin, currentOrg: ext.org };
   if (ext.name === 'blocks') {
     return {
       id: ext.name,

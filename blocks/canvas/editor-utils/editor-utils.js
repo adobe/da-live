@@ -3,6 +3,7 @@ import prose2aem from '../../shared/prose2aem.js';
 import { wrapTablesInWrappers } from '../../shared/version/compare.js';
 import { getNx, getNx2 } from '../../../scripts/utils.js';
 import { daFetch, fetchDaConfigs, getFirstSheet } from '../../shared/utils.js';
+import { getDaRsLayoutPreview } from '../../shared/da-rs-bootstrap.js';
 import { toolbarController } from './toolbar-controller.js';
 import {
   diffTopLevel,
@@ -378,16 +379,11 @@ export function getInstrumentedHTML(view, options) {
   return htmlString;
 }
 
-export function getInstrumentedHTMLForSDK(view, options) {
-  const doc = new DOMParser().parseFromString(getInstrumentedHTML(view, options), 'text/html');
-  doc.querySelectorAll('[data-cursor-remote], [data-cursor-remote-color]').forEach((element) => {
-    element.removeAttribute('data-cursor-remote');
-    element.removeAttribute('data-cursor-remote-color');
-  });
-  doc.querySelectorAll('img[data-image-index]').forEach((image) => {
+function restoreImageSources(root, doc) {
+  root.querySelectorAll('img[data-image-index]').forEach((image) => {
     try {
       const pos = Number(image.getAttribute('data-image-index'));
-      const node = view.state.doc.nodeAt(pos);
+      const node = doc.nodeAt(pos);
       if (node?.type.name !== 'image') throw new Error(`No editor image at position ${pos}`);
       image.setAttribute('src', node.attrs.src);
       image.closest('picture')?.querySelectorAll('source').forEach((source) => {
@@ -398,6 +394,15 @@ export function getInstrumentedHTMLForSDK(view, options) {
       console.warn('Could not preserve original image URL:', e);
     }
   });
+}
+
+export function getInstrumentedHTMLForSDK(view, options) {
+  const doc = new DOMParser().parseFromString(getInstrumentedHTML(view, options), 'text/html');
+  doc.querySelectorAll('[data-cursor-remote], [data-cursor-remote-color]').forEach((element) => {
+    element.removeAttribute('data-cursor-remote');
+    element.removeAttribute('data-cursor-remote-color');
+  });
+  restoreImageSources(doc, view.state.doc);
   return doc.body.outerHTML;
 }
 
@@ -557,14 +562,26 @@ function clearMetadataRerenderTimer(ctx) {
 
 const getBaseline = (ctx) => (ctx.useConfirmedBaseline ? ctx.confirmedDoc : ctx.syncedDoc);
 
+function getLayoutShellBody(body, doc) {
+  // Restore after prose2aem normalizes preview URLs and creates the picture sources.
+  // Inert template content keeps the original URLs from loading in the parent page.
+  const template = document.createElement('template');
+  template.innerHTML = body;
+  restoreImageSources(template.content, doc);
+  return `<body>${template.innerHTML}</body>`;
+}
+
 function postBody(ctx) {
   clearMetadataRerenderTimer(ctx);
   const { doc } = ctx.view.state;
   const body = getInstrumentedHTML(ctx.view, ctx.previewOptions);
   const rerenderScope = getRerenderScope({ previousDoc: getBaseline(ctx), doc, body });
+  const iframeBody = getDaRsLayoutPreview(ctx.owner, ctx.repo)
+    ? getLayoutShellBody(body, doc) : body;
+  const documentVersion = getImageDocumentVersion(doc);
   ctx.port.postMessage({
     type: MESSAGE_TYPES.SET_BODY,
-    payload: { body, rerenderScope, documentVersion: getImageDocumentVersion(doc) },
+    payload: { body: iframeBody, rerenderScope, documentVersion },
   });
   ctx.syncedDoc = doc;
   ctx.confirmedDoc = doc;
@@ -598,7 +615,7 @@ export function updateCursors(ctx) {
 
 // --- preview.js ---
 
-export function getPreviewOrigin(org, repo, branch = 'main') {
+export function getDaPreviewOrigin(org, repo, branch = 'main') {
   const hostname = window?.location?.hostname ?? '';
   const domain = hostname.endsWith('aem.page') || hostname.endsWith('localhost')
     ? 'stage-preview.da.live'
@@ -606,8 +623,12 @@ export function getPreviewOrigin(org, repo, branch = 'main') {
   return `https://${normalizeBranch(branch)}--${repo}--${org}.${domain}`;
 }
 
+export function getPreviewOrigin(org, repo, branch = 'main') {
+  return getDaRsLayoutPreview(org, repo) ?? getDaPreviewOrigin(org, repo, branch);
+}
+
 export async function fetchWysiwygBranch({ org, site, path }) {
-  if (!org || !site) return 'main';
+  if (!org || !site || getDaRsLayoutPreview(org, site)) return 'main';
   const branchParam = new URLSearchParams(window.location.search).get('ref');
   if (branchParam && branchParam !== 'local') return normalizeBranch(branchParam);
 
@@ -642,10 +663,11 @@ export async function fetchWysiwygBranch({ org, site, path }) {
 }
 
 export async function fetchWysiwygCookie({ org, repo, token, branch = 'main' }) {
+  if (getDaRsLayoutPreview(org, repo)) return;
   if (!org || !repo || !token) {
     throw new Error('fetchWysiwygCookie: org, repo, and token required');
   }
-  const previewUrl = `${getPreviewOrigin(org, repo, branch)}/gimme_cookie`;
+  const previewUrl = `${getDaPreviewOrigin(org, repo, branch)}/gimme_cookie`;
   const contentUrl = `${DA_CONTENT}/${org}/${repo}/.gimme_cookie`;
 
   const previewResp = await daFetch(previewUrl, { method: 'GET', credentials: 'include', headers: { Authorization: `Bearer ${token}` } });

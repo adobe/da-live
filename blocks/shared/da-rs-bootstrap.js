@@ -1,17 +1,37 @@
-// Deployment-owned, same-origin demo bootstrap. It carries no tokens and no origins,
-// only allowed environment keys. It must stay free of imports: constants.js awaits it.
+// Deployment-owned, same-origin demo bootstrap. It carries no tokens or backend URLs.
+// It must stay free of imports: constants.js awaits it.
 export const DA_RS_DEMO_PATH = '/da-rs-demo.json';
 export const DA_RS_DEMO_TIMEOUT = 5000;
 
 const ADMIN_ENV_KEYS = ['local', 'stage', 'prod', 'rspoc'];
 const COLLAB_ENV_KEYS = ['local', 'stage', 'prod'];
 const CONFIG_KEYS = ['apiVersion', 'provider', 'org', 'adminEnv', 'collabEnv'];
+const OPTIONAL_CONFIG_KEYS = ['authoringMode', 'layoutPreviews'];
+const LOOPBACK_HOSTS = ['localhost', '127.0.0.1', '[::1]'];
+
+function validateLayoutPreviews(previews) {
+  if (!previews || typeof previews !== 'object'
+    || ![Object.prototype, null].includes(Object.getPrototypeOf(previews))) {
+    throw new Error('Invalid da-rs demo config');
+  }
+  const entries = Object.entries(previews).map(([site, value]) => {
+    const origin = typeof value === 'string'
+      && /^(https?):\/\/(\[[a-f0-9:.]+\]|[^\s:/\\?#@%]+)(?::\d+)?$/i.exec(value);
+    if (!/^[a-z0-9_-]+$/.test(site) || !origin
+      || (origin[1].toLowerCase() === 'http' && !LOOPBACK_HOSTS.includes(origin[2].toLowerCase()))
+      || !URL.canParse(value)) {
+      throw new Error('Invalid da-rs demo config');
+    }
+    return [site, new URL(value).origin];
+  });
+  return Object.freeze(Object.fromEntries(entries));
+}
 
 export function validateDaRsDemoConfig(raw) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error('Invalid da-rs demo config');
   const keys = Object.keys(raw);
   if (!CONFIG_KEYS.every((key) => keys.includes(key))
-    || keys.some((key) => !CONFIG_KEYS.includes(key) && key !== 'authoringMode')) {
+    || keys.some((key) => !CONFIG_KEYS.includes(key) && !OPTIONAL_CONFIG_KEYS.includes(key))) {
     throw new Error('Invalid da-rs demo config');
   }
   if (raw.apiVersion !== 1 || raw.provider !== 'da-rs'
@@ -20,10 +40,11 @@ export function validateDaRsDemoConfig(raw) {
     || (raw.authoringMode !== undefined && !['single', 'collaboration'].includes(raw.authoringMode))) {
     throw new Error('Invalid da-rs demo config');
   }
-  return Object.freeze({ ...raw });
+  const config = { ...raw };
+  if (keys.includes('layoutPreviews')) config.layoutPreviews = validateLayoutPreviews(raw.layoutPreviews);
+  return Object.freeze(config);
 }
 
-const LOOPBACK_HOSTS = ['localhost', '127.0.0.1', '[::1]'];
 const HOSTED_DEMO_ORIGIN = 'https://rspoc--da-live--adobe.aem.page';
 const HOSTED_DEMO = Object.freeze({
   apiVersion: 1,
@@ -100,6 +121,16 @@ export const isDaRsDemoActive = (href = window.location.href) => {
   const url = new URL(href);
   return matchesDemoContext(url) && daRsDemoState.status === 'ready' && isDaRsSelected(href);
 };
+
+export function getDaRsLayoutPreview(org, site) {
+  const { config } = daRsDemoState;
+  const previews = config?.layoutPreviews;
+  if (!previews || org !== config.org || typeof site !== 'string'
+    || !Object.hasOwn(previews, site) || !isDaRsDemoActive()) {
+    return undefined;
+  }
+  return previews[site];
+}
 
 // Single-author is the default for the selected demo, unless it explicitly enables collaboration.
 export const isSingleAuthorDemo = () => isDaRsDemoActive()

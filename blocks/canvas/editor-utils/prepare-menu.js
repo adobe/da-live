@@ -2,7 +2,7 @@ import { LitElement, html, nothing } from 'da-lit';
 import { getNx } from '../../../scripts/utils.js';
 import { fetchDaConfigs, getPostMessageTargetOrigin } from '../../shared/utils.js';
 import { ensurePreviewProxySession, toPreviewProxyUrl } from '../../shared/preview-proxy.js';
-import { getPreviewOrigin } from './editor-utils.js';
+import { getDaPreviewOrigin } from './editor-utils.js';
 import { canvasBus } from '../utils/canvas-bus.js';
 import { getCanvasBranch } from '../utils/branch.js';
 import { routeComparisonMessage } from '../ew-comparison/comparison.js';
@@ -17,7 +17,7 @@ function resolveMenuItem(item, details) {
   const branch = getCanvasBranch({ org, site });
   if (!branch) return { ...item, disabled: Boolean(item.path && !item.render) };
   const fallback = { org, site, branch, currentOrg: org };
-  fallback.getUrl = getPreviewOrigin;
+  fallback.getUrl = getDaPreviewOrigin;
   return {
     ...item,
     path: item.path ? toPreviewProxyUrl(item.path, fallback) : item.path,
@@ -175,7 +175,7 @@ export default class PrepareMenu extends LitElement {
       site: this.details?.site,
       branch,
       currentOrg: this.details?.org,
-      getUrl: getPreviewOrigin,
+      getUrl: getDaPreviewOrigin,
     });
     if (item.experience === 'fullsize-dialog') {
       this._fullsizeDialogItem = item;

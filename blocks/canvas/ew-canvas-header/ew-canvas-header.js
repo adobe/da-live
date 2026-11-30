@@ -3,6 +3,7 @@ import { LitElement, html, nothing } from 'da-lit';
 import { getNx, getNx2 } from '../../../scripts/utils.js';
 import getSheet from '../../shared/sheet.js';
 import { chatAvailability } from '../../shared/chat-panel.js';
+import { isDaRsSelected } from '../../shared/da-rs-bootstrap.js';
 import { canvasBus } from '../utils/canvas-bus.js';
 import { getCommentsBridge, toggleComments, getCommentsVisible } from '../editor-utils/comments-bridge.js';
 
@@ -126,10 +127,11 @@ class EWCanvasHeader extends LitElement {
 
   render() {
     if (!this.authorized) return nothing;
+    const hideCollaboration = this.contentBranch || isDaRsSelected();
     return html`
       <header class="bar" part="bar">
         <div class="group group-start" part="group-start">
-          ${this._chatDisabled !== false || this.contentBranch ? nothing : html`
+          ${this._chatDisabled !== false || hideCollaboration ? nothing : html`
           <button type="button" class="nx-action-btn-icon" part="btn toggle-before" data-action="open-panel-before" aria-label="Open before panel" @click=${() => this._openPanel('before')}>
             ${this._renderIcon('splitLeft')}
           </button>
@@ -182,7 +184,7 @@ class EWCanvasHeader extends LitElement {
         </div>
 
         <div class="group group-end" part="group-end">
-          ${this.contentBranch ? nothing : html`<button
+          ${hideCollaboration ? nothing : html`<button
             type="button"
             class="nx-action-btn-icon comments-toggle ${this._commentsVisible ? 'is-active' : ''}"
             part="btn comments-toggle"

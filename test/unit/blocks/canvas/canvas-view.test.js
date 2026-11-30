@@ -31,7 +31,10 @@ describe('canvas editor view visibility', () => {
       wrapper.append(block);
       setPanelMocks({
         wasOpen: () => true,
-        register: (section) => registrations.push(section),
+        register(section) {
+          registrations.push(section);
+          return () => {};
+        },
       });
       setChatAvailability(async ({ org }) => org === 'allowed');
       hashChange._set({ org: 'disabled' });
@@ -67,6 +70,54 @@ describe('canvas editor view visibility', () => {
         listeners.forEach(({ type, listener }) => document.removeEventListener(type, listener));
         setPanelMocks();
         setChatAvailability(async () => false);
+        hashChange._set({});
+      }
+    });
+
+    it('unregisters Chat on da-rs entry so panel events cannot reopen it', async () => {
+      const savedHref = window.location.href;
+      const wrapper = document.createElement('div');
+      const block = document.createElement('div');
+      wrapper.append(block);
+      const sections = new Set();
+      setPanelMocks({
+        register(section) {
+          sections.add(section);
+          return () => sections.delete(section);
+        },
+      });
+      const openedChat = sinon.spy();
+      // Like da-nx, only registered sections can be opened through the event.
+      const onOpen = ({ detail }) => {
+        if (detail.section === 'chat' && sections.has('chat')) openedChat();
+      };
+      const requestChat = () => {
+        document.dispatchEvent(new CustomEvent(PANEL_EVENT.OPEN, { detail: { section: 'chat' } }));
+      };
+      document.addEventListener(PANEL_EVENT.OPEN, onOpen);
+      setChatAvailability(async () => true);
+      const state = { org: 'allowed' };
+      window.history.replaceState(null, '', '/canvas?da-source=hosted#/allowed');
+      hashChange._set(state);
+      const subscribe = sinon.spy(hashChange, 'subscribe');
+      try {
+        await decorate(block);
+        requestChat();
+        expect(openedChat.callCount).to.equal(1);
+
+        // Keep the org unchanged so chat flags do not emit another availability update.
+        window.history.replaceState(null, '', '/canvas?da-source=da-rs#/allowed');
+        hashChange._set(state);
+        requestChat();
+        expect(sections.has('chat')).to.be.false;
+        expect(openedChat.callCount).to.equal(1);
+      } finally {
+        subscribe.lastCall?.returnValue();
+        subscribe.restore();
+        document.removeEventListener(PANEL_EVENT.OPEN, onOpen);
+        setPanelMocks();
+        setChatAvailability(async () => false);
+        window.history.replaceState(null, '', savedHref);
         hashChange._set({});
       }
     });

@@ -1,7 +1,7 @@
 import { LitElement, html, nothing, repeat } from 'da-lit';
 import { getNx } from '../../../scripts/utils.js';
 import { ensurePreviewProxySession, toPreviewProxyUrl } from '../../shared/preview-proxy.js';
-import { getPreviewOrigin } from '../editor-utils/editor-utils.js';
+import { getDaPreviewOrigin } from '../editor-utils/editor-utils.js';
 import { getExtensionsBridge } from '../editor-utils/extensions-bridge.js';
 import './ew-panel-library.js';
 
@@ -61,7 +61,7 @@ class EwPanelExtension extends LitElement {
       this._iframeSrc = source;
       return;
     }
-    const proxyOpts = { getUrl: getPreviewOrigin, currentOrg: this.extension?.org };
+    const proxyOpts = { getUrl: getDaPreviewOrigin, currentOrg: this.extension?.org };
     const iframeSrc = toPreviewProxyUrl(source, proxyOpts);
     await ensurePreviewProxySession(iframeSrc, proxyOpts);
     if (source === this.extension?.sources?.[0]) this._iframeSrc = iframeSrc;

@@ -1,6 +1,6 @@
 import { LitElement, html, nothing } from 'da-lit';
 import { getNx, getNx2 } from '../../../scripts/utils.js';
-import { getPreviewOrigin } from '../editor-utils/editor-utils.js';
+import { getDaPreviewOrigin } from '../editor-utils/editor-utils.js';
 import { whenCanvasBranch } from '../utils/branch.js';
 import { canvasBus } from '../utils/canvas-bus.js';
 import { reportPreflightStatus } from '../editor-utils/preflight-bridge.js';
@@ -83,7 +83,7 @@ class EwPreflight extends LitElement {
       error.detail = 'Could not determine the preview branch for this page. Try again.';
       throw error;
     }
-    const origin = getPreviewOrigin(org, site, branch);
+    const origin = getDaPreviewOrigin(org, site, branch);
     return relPath ? `${origin}/${relPath}` : origin;
   }
 

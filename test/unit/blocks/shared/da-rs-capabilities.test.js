@@ -32,6 +32,39 @@ describe('da-rs demo bootstrap', () => {
     ].forEach((bad) => expect(() => validateDaRsDemoConfig(bad)).to.throw());
   });
 
+  it('accepts and freezes an optional map of layout preview origins', () => {
+    const layoutPreviews = {
+      harbor: 'http://localhost:3002',
+      'site-one': 'http://127.0.0.1:8080',
+      site_two: 'http://[::1]:8080',
+      secure: 'https://shell.example',
+    };
+    const config = validateDaRsDemoConfig({ ...DEMO, layoutPreviews });
+    expect(config.layoutPreviews).to.deep.equal(layoutPreviews);
+    expect(Object.isFrozen(config.layoutPreviews)).to.equal(true);
+    const empty = validateDaRsDemoConfig({ ...DEMO, layoutPreviews: {} });
+    expect(empty.layoutPreviews).to.deep.equal({});
+  });
+
+  it('rejects invalid layout preview maps, names, and origins', () => {
+    [
+      undefined, null, [], 'http://localhost:3002', new Date(),
+      { Harbor: 'http://localhost:3002' },
+      { 'harbor~draft': 'http://localhost:3002' },
+      ...[
+        false, 3002, '/preview', 'localhost:3002', 'file://localhost',
+        'http://shell.example', 'http://127.1', 'http://sub.localhost:3002',
+        'http://localhost:65536', 'http://localhost:3002/',
+        'https://shell.example/a/..',
+        'https://shell.example?', 'https://shell.example#', 'https://user@shell.example',
+        'https://shell.example\\path',
+      ].map((value) => ({ harbor: value })),
+    ].forEach((layoutPreviews) => {
+      expect(() => validateDaRsDemoConfig({ ...DEMO, layoutPreviews }))
+        .to.throw('Invalid da-rs demo config');
+    });
+  });
+
   it('keeps native behavior on local 404 and fails closed on a bad local config', async () => {
     expect((await loader(() => new Response('', { status: 404 }))).status).to.equal('absent');
     const ready = await loader(() => new Response(JSON.stringify(DEMO)));
@@ -39,6 +72,8 @@ describe('da-rs demo bootstrap', () => {
     expect(ready.config.org).to.equal('demo');
     expect((await loader(() => new Response('', { status: 503 }))).status).to.equal('failed');
     expect((await loader(() => new Response('{not json'))).status).to.equal('failed');
+    const invalidLayout = { ...DEMO, layoutPreviews: { harbor: 'http://shell.example' } };
+    expect((await loader(() => Response.json(invalidLayout))).status).to.equal('failed');
     expect((await loader(() => { throw new Error('offline'); })).status).to.equal('failed');
     expect((await loadDaRsDemoState({ protocol: 'file:', origin: 'null' })).status).to.equal('absent');
   });
