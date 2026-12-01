@@ -4,8 +4,8 @@ import { fetchDaConfigs, getEditorConfigs } from '../../shared/utils.js';
 import { getSiteFavorites, toggleFavorite } from '../shared/favorites.js';
 import { getRecentFileEntries } from '../../shared/recent-files.js';
 import { getListItems, loadFilesByPath } from '../../landing/utils.js';
-import { getBrowseSettings, updateBrowseSettings } from '../v2/shared/settings.js';
-import '../v2/da-list/da-list.js';
+import { getBrowseSettings, updateBrowseSettings } from '../shared/settings.js';
+import '../da-browse/da-list/da-list.js';
 
 const { loadStyle } = await import(`${getNx()}/utils/utils.js`);
 await import(`${getNx()}/blocks/shared/segmented-btn/segmented.js`);
