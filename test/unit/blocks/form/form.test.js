@@ -237,4 +237,48 @@ describe('ew-form-editor', () => {
     const { tags } = el._editor.getState().document.data;
     expect(tags === undefined || tags.length === 0).to.equal(true);
   });
+
+  describe('forceSave()', () => {
+    // A ready form that saves through the real persistence to `window.fetch`.
+    async function mountSaving() {
+      const form = await mountReady();
+      form._start({ schema: demoSchema, json: validDoc({ name: 'Ada' }) });
+      await form.updateComplete;
+      return form;
+    }
+
+    const respond = (status) => sinon.stub(window, 'fetch')
+      .callsFake(async () => new Response('', { status }));
+
+    const savedHtml = (fetch) => fetch.lastCall.args[1].body.get('data').text();
+
+    it('resolves ok when no document is loaded', async () => {
+      const form = makeForm();
+
+      const result = await form.forceSave();
+
+      expect(result).to.deep.equal({ ok: true });
+    });
+
+    it('saves input that waits in the debounce', async () => {
+      const fetch = respond(200);
+      const form = await mountSaving();
+      await typeName(form, 'Grace');
+
+      const result = await form.forceSave();
+
+      expect(result).to.deep.equal({ ok: true });
+      expect(await savedHtml(fetch)).to.include('Grace');
+    });
+
+    it('resolves the error of a failed save', async () => {
+      respond(403);
+      const form = await mountSaving();
+      await typeName(form, 'Grace');
+
+      const result = await form.forceSave();
+
+      expect(result).to.deep.equal({ ok: false, error: 'Could not save source document.' });
+    });
+  });
 });

@@ -130,6 +130,20 @@ class Form extends LitElement {
     }
   }
 
+  /**
+   * Saves the latest input and waits until the save ends.
+   * @returns {Promise<{ ok: boolean, error?: string }>} Ok only when the document is saved,
+   *   or when no document is loaded.
+   */
+  async forceSave() {
+    this._applyPendingInput();
+    if (!this._persistence) {
+      // No document is loaded, so there is nothing to save.
+      return { ok: true };
+    }
+    return this._persistence.flush();
+  }
+
   _applyPendingInput() {
     this.shadowRoot?.querySelector('ew-form-fields')?.applyPendingInput();
   }

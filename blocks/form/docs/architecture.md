@@ -162,7 +162,7 @@ _applyDebounced(pointer) {
 
 Debouncing lives in the UI component, not the SDK. The SDK's mutations are synchronous and assume the caller has already decided when to apply them.
 
-`applyPendingInput()` applies at once every mutation that waits in the debounce. The shell calls it before it loads another document. Thus the form keeps the last input when the author opens another document within the debounce window. A full page unload still drops it.
+`applyPendingInput()` applies at once every mutation that waits in the debounce. The shell calls it before it loads another document. `forceSave()` also calls it. Thus the form keeps the last input when the author opens another document within the debounce window. A full page unload still drops it.
 
 ---
 
@@ -212,6 +212,7 @@ A save only counts when `save()` resolves `{ ok: true }`. A resolved `{ error, s
 
 - Every edit bumps a revision. A successful save marks the revision it sent as saved. A failed save marks nothing, and the next save covers it because every save sends the full document.
 - `flush()` waits until the queue is empty. If the last save failed, it saves one more time, except after `detach()`. It resolves `{ ok: true }` only when a successful save included every edit made before the call, otherwise `{ ok: false, error }`.
+- `ew-form-editor.forceSave()` applies pending input, then returns `flush()`. Without a document, it resolves `{ ok: true }`. Preview and Publish in `ew-actions` call it before they read the document from the source.
 
 For test details, see [test/unit/blocks/form/utils/persistence.test.js](../../../test/unit/blocks/form/utils/persistence.test.js) and [test/unit/blocks/form/utils/persistence-network.test.js](../../../test/unit/blocks/form/utils/persistence-network.test.js).
 
