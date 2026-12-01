@@ -1,3 +1,10 @@
+## [1.40.1](https://github.com/adobe/da-live/compare/v1.40.0...v1.40.1) (2026-12-01)
+
+
+### Bug Fixes
+
+* remove nav override ([#1823](https://github.com/adobe/da-live/issues/1823)) ([6b140e5](https://github.com/adobe/da-live/commit/6b140e5553abd9d1dba34a3e9c73c17ea3ee77be))
+
 # [1.40.0](https://github.com/adobe/da-live/compare/v1.39.0...v1.40.0) (2026-11-30)
 
 
