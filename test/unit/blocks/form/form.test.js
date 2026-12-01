@@ -4,7 +4,7 @@ import '../../setup-nx.js';
 import { createEngine } from '../../../../deps/da-sc-sdk/dist/index.js';
 import '../../../../blocks/form/editor.js';
 import { formEvents } from '../../../../blocks/form/events.js';
-import { attachPersistence } from '../../../../blocks/form/utils/persistence.js';
+import { attachPersistence } from '../../../../blocks/form/persistence/index.js';
 
 // ew-form-preview lazy-imports the (heavy) Prism bundle on its first paint. Stub it
 // so the render smoke tests stay light and don't starve other test files that

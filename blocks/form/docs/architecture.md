@@ -29,6 +29,10 @@ blocks/form/
   events.js               formEvents, the observable channels between ew-form-editor and its tool panel views
   icons.js                sprite-backed icon() helper
   fields/                 Spectrum 2 field components (ew-form-input, ew-form-picker, ew-form-checkbox, ...)
+  persistence/
+    index.js              attachPersistence — saves after each edit, flush(), detach()
+    queue.js              createSaveQueue — runs one save at a time
+    save.js               saveDocument — converts one editor state to HTML and saves it
   tool-panel/
     host.js               toolPanelHost, the form's delegate for the shared tool panel
     outline/
@@ -38,7 +42,6 @@ blocks/form/
     context.js            loadFormContext — routes documents to ready / blocked / select-schema
     da-api.js             fetch/save against DA source via the nx2 source api
     schemas.js            loadSchemas — schema discovery + module cache
-    persistence.js        attachPersistence — saves after each edit, flush(), detach()
     safe-href.js          safeHref — drops links that run script or local programs
     rich-text/            rich-text schema with its HTML conversion, commands and toolset
   views/
@@ -61,12 +64,14 @@ form.js (workspace) →  editor.js          (mounts the ew-form-editor element; 
 form.js (workspace) →  tool-panel/host.js (the tools panel views)
 tool-panel/host.js →  tool-panel/outline/ (the Outline view, loaded lazily)
 editor.js (element) →  da-sc-sdk          (createEngine, convertJsonToHtml)
-editor.js          →  utils/              (loadFormContext, attachPersistence)
+editor.js          →  utils/              (loadFormContext)
+editor.js          →  persistence/        (attachPersistence)
 editor.js          →  views/ + fields/    (editor, preview, S2 field components)
 editor.js          →  events.js           (publishes state and selection, handles jumps)
 tool-panel/outline/ →  events.js           (subscribes to state and selection, publishes jumps)
 utils/context.js   →  da-sc-sdk          (convertHtmlToJson)
-utils/persistence.js → da-sc-sdk        (convertJsonToHtml)
+persistence/        →  utils/da-api.js    (saveSourceHtml)
+persistence/save.js →  da-sc-sdk          (convertJsonToHtml)
 views/editor.js  →  fields/rich-text.js (loaded once a form renders a rich-text field)
 fields/rich-text.js → utils/rich-text/  (schema, commands, tools)
 fields/rich-text.js → da-y-wrapper      (ProseMirror)
@@ -98,7 +103,7 @@ The toolbar in `fields/rich-text-toolbar.js` renders a toolset that `utils/rich-
 ></ew-form-fields>
 ```
 
-Components call the engine directly (`engine.setField(...)`, `engine.addItem(...)`). They do not signal the shell — the engine calls its `onChange` callback after every mutation, and the shell pulls a fresh snapshot in response. The engine has only one notification path (mutations); save-status updates live entirely in the form block's `persistence.js` and are not signalled through the SDK. Selection changes go through `onSelect(pointer, origin)`.
+Components call the engine directly (`engine.setField(...)`, `engine.addItem(...)`). They do not signal the shell — the engine calls its `onChange` callback after every mutation, and the shell pulls a fresh snapshot in response. The engine has only one notification path (mutations); save-status updates live entirely in the form block's `persistence/` folder and are not signalled through the SDK. Selection changes go through `onSelect(pointer, origin)`.
 
 Shell ↔ direct-child communication uses property bindings and callbacks. CustomEvents are used only for bubbled signals from nested components that cross a shadow root (e.g. `array-menu` → editor).
 
@@ -181,13 +186,13 @@ Schema discovery (`utils/schemas.js`) and DA storage (`utils/da-api.js`) live in
 
 ## 7. Persistence — owned by the form block
 
-The SDK engine is a pure state machine; it does not persist. The form block owns persistence entirely via [`utils/persistence.js`](../utils/persistence.js), which exposes a `notify()` method that the shell's `onChange` handler calls. When a mutation has actually changed the document, the persistence serializes and POSTs to DA. Single-flight with re-queue prevents out-of-order overwrites.
+The SDK engine is a pure state machine; it does not persist. The form block owns persistence entirely via [`persistence/index.js`](../persistence/index.js), which exposes a `notify()` method that the shell's `onChange` handler calls. When a mutation has actually changed the document, the persistence serializes and POSTs to DA. Single-flight with re-queue prevents out-of-order overwrites.
 
 Wiring (in `editor.js`):
 
 ```js
 import { createEngine } from '../../deps/da-sc-sdk/dist/index.js';
-import { attachPersistence } from './utils/persistence.js';
+import { attachPersistence } from './persistence/index.js';
 
 // In _start — single synchronous creation. The SDK's createEngine doesn't
 // fire onChange at init, so we never see a spurious "save" from the load
@@ -200,11 +205,10 @@ this._persistence = attachPersistence(this._editor, { path: this._details?.fullp
 this._persistence?.detach();
 ```
 
-`utils/persistence.js` has three parts:
+`persistence/index.js` counts the edits and answers `flush()`. Two small modules in the same folder do the rest:
 
-- A save queue runs one save at a time. Edits made during a save share one follow-up save. A failed save does not stop later saves.
-- `saveDocument` converts one editor state to HTML and saves it through `save` (default `saveSourceHtml` from `./da-api.js`). It turns every outcome into a result and never rejects.
-- `attachPersistence` counts the edits and answers `flush()`.
+- `queue.js` runs one save at a time. Edits made during a save share one follow-up save. A failed save does not stop later saves.
+- `save.js` converts one editor state to HTML and saves it through `save` (default `saveSourceHtml` from `utils/da-api.js`). It turns every outcome into a result and never rejects.
 
 ### Save results
 
@@ -214,7 +218,7 @@ A save only counts when `save()` resolves `{ ok: true }`. A resolved `{ error, s
 - `flush()` waits until the queue is empty. If the last save failed, it saves one more time, except after `detach()`. It resolves `{ ok: true }` only when a successful save included every edit made before the call, otherwise `{ ok: false, error }`.
 - `ew-form-editor.forceSave()` applies pending input, then returns `flush()`. Without a document, it resolves `{ ok: true }`. Preview and Publish in `ew-actions` call it before they read the document from the source.
 
-For test details, see [test/unit/blocks/form/utils/persistence.test.js](../../../test/unit/blocks/form/utils/persistence.test.js) and [test/unit/blocks/form/utils/persistence-network.test.js](../../../test/unit/blocks/form/utils/persistence-network.test.js).
+For test details, see [test/unit/blocks/form/persistence/index.test.js](../../../test/unit/blocks/form/persistence/index.test.js), [test/unit/blocks/form/persistence/network.test.js](../../../test/unit/blocks/form/persistence/network.test.js), [test/unit/blocks/form/persistence/queue.test.js](../../../test/unit/blocks/form/persistence/queue.test.js).
 
 ---
 

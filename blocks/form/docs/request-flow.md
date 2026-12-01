@@ -104,7 +104,7 @@ Immediate because there is no per-keystroke noise to coalesce — a single discr
 
 ## 4. Save lifecycle
 
-Lives in [`utils/persistence.js`](../utils/persistence.js). The SDK has no save concept. Persistence observes the engine through the shell's `onChange` handler and saves through its own queue.
+Lives in [`persistence/`](../persistence/index.js). The SDK has no save concept. Persistence observes the engine through the shell's `onChange` handler and saves through its own queue.
 
 Triggered every time the shell's `onChange` fires (after every real mutation).
 
@@ -115,12 +115,12 @@ shell._onChange()
        │    (the engine replaces the document on every edit → new ref = new content)
        ├─ if same reference: return (no-op)
        ├─ revision += 1
-       └─ saves.request()                      ← the save queue, NOT awaited by notify
+       └─ saves.request()                      ← queue.js, NOT awaited by notify
             ├─ a run waits in the queue → share it
             └─ else → queue one run after the current run
                  └─ saveLatest()               ← one run at a time
                       ├─ sentRevision = revision
-                      ├─ saveDocument({ state: engine.getState(), path, save })
+                      ├─ saveDocument({ state: engine.getState(), path, save })   ← save.js
                       │    ├─ convertJsonToHtml({ json: state.document, model: state.model })
                       │    └─ await save({ path, html })   ← source.save({ body }) (nx2 api)
                       ├─ ok     → savedRevision = sentRevision
@@ -137,7 +137,7 @@ shell._onChange()
 - **`detach()` stops new saves.** After a teardown, `notify()` does nothing. Saves that were requested before it still run, so the last edits of the old document are kept.
 - **No save status in the SDK.** The engine never emits a `saveStatus` field. If a save-indicator UI is added later, the form block's persistence would gain a status callback at that layer — the SDK stays uninvolved.
 
-Contract details verified by [test/unit/blocks/form/utils/persistence.test.js](../../../test/unit/blocks/form/utils/persistence.test.js) and [test/unit/blocks/form/utils/persistence-network.test.js](../../../test/unit/blocks/form/utils/persistence-network.test.js).
+Contract details verified by [test/unit/blocks/form/persistence/index.test.js](../../../test/unit/blocks/form/persistence/index.test.js), [test/unit/blocks/form/persistence/network.test.js](../../../test/unit/blocks/form/persistence/network.test.js), [test/unit/blocks/form/persistence/queue.test.js](../../../test/unit/blocks/form/persistence/queue.test.js).
 
 ---
 
@@ -203,7 +203,7 @@ this._onChange = () => {
 };
 ```
 
-That's the entire seam. The shell's reactive Lit property `_state` triggers re-render; `notify()` runs single-flight save (§4). No `requestUpdate`, no events, no manual diffing — every mutation reaches both UI and persistence through this one callback. The engine has no save-status concept of its own; that lives entirely in the form block's `persistence.js`.
+That's the entire seam. The shell's reactive Lit property `_state` triggers re-render; `notify()` runs single-flight save (§4). No `requestUpdate`, no events, no manual diffing — every mutation reaches both UI and persistence through this one callback. The engine has no save-status concept of its own; that lives entirely in the form block's `persistence/` folder.
 
 ---
 

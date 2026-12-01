@@ -2,7 +2,7 @@ import { LitElement, html, nothing } from 'da-lit';
 
 import { createEngine } from '../../deps/da-sc-sdk/dist/index.js';
 import { loadFormContext } from './utils/context.js';
-import { attachPersistence } from './utils/persistence.js';
+import { attachPersistence } from './persistence/index.js';
 import { getNx2 } from '../../scripts/utils.js';
 import { addRecentFile } from '../shared/recent-files.js';
 import { isJsonPreviewEnabled } from './utils/config.js';

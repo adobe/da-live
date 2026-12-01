@@ -5,11 +5,11 @@ import {
   convertJsonToHtml,
   convertHtmlToJson,
 } from '../../../../deps/da-sc-sdk/dist/index.js';
-import { attachPersistence } from '../../../../blocks/form/utils/persistence.js';
+import { attachPersistence } from '../../../../blocks/form/persistence/index.js';
 
 // These tests create a real engine with the bundled SDK in
 // deps/da-sc-sdk/dist/index.js. The persistence tests in
-// utils/persistence.test.js use a stub editor and a stub save instead.
+// persistence/index.test.js use a stub editor and a stub save instead.
 
 const demoSchema = {
   type: 'object',
@@ -233,7 +233,7 @@ describe('SDK converters', () => {
   });
 
   it('convertJsonToHtml returns { error } on input without schemaName', () => {
-    // utils/persistence.js turns this error into a failed save.
+    // persistence/save.js turns this error into a failed save.
     const result = convertJsonToHtml({ json: { metadata: {}, data: {} } });
     expect(result.html).to.equal(undefined);
     expect(result.error).to.be.a('string');

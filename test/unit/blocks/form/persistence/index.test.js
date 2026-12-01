@@ -1,7 +1,7 @@
 import { expect } from '@esm-bundle/chai';
 import sinon from 'sinon';
 import '../../../setup-nx.js';
-import { attachPersistence } from '../../../../../blocks/form/utils/persistence.js';
+import { attachPersistence } from '../../../../../blocks/form/persistence/index.js';
 import { createEngine } from '../../../../../deps/da-sc-sdk/dist/index.js';
 
 // Minimal editor stub. `setValues(next)` simulates a real mutation by

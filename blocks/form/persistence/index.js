@@ -10,92 +10,9 @@
  * governing permissions and limitations under the License.
  */
 
-import { convertJsonToHtml } from '../../../deps/da-sc-sdk/dist/index.js';
-import { saveSourceHtml } from './da-api.js';
-
-const SAVE_FAILED = 'Could not save source document.';
-const CONVERT_FAILED = 'Could not convert document to HTML';
-
-const SAVED = Object.freeze({ ok: true });
-
-// Reported when an edit is not saved and no save result gives a reason.
-const NOT_SAVED = Object.freeze({ ok: false, error: SAVE_FAILED });
-
-// Makes a failure from a save result that can be empty or have no error.
-function toFailure(result) {
-  return { ok: false, error: result?.error ?? SAVE_FAILED };
-}
-
-async function convertAndSave({ state, path, save }) {
-  try {
-    const { html, error } = convertJsonToHtml({ json: state.document, model: state.model });
-    if (error) {
-      return toFailure({ error: `${CONVERT_FAILED}: ${error}` });
-    }
-    const result = await save({ path, html });
-    if (result?.ok) {
-      return SAVED;
-    }
-    return toFailure(result);
-  } catch (thrown) {
-    return toFailure({ error: thrown?.message });
-  }
-}
-
-/**
- * Converts the document of one editor state to HTML and saves it.
- * @param {object} args
- * @param {{ document: object, model: object }} args.state One editor state.
- * @param {string} args.path The document path.
- * @param {Function} args.save Saves the HTML.
- * @returns {Promise<{ ok: boolean, error?: string }>}
- */
-async function saveDocument({ state, path, save }) {
-  const result = await convertAndSave({ state, path, save });
-  if (!result.ok) {
-    // eslint-disable-next-line no-console
-    console.warn(`[form] Could not save ${path}`, result.error);
-  }
-  return result;
-}
-
-/**
- * Runs a save task one at a time, so an older save never overwrites a newer one.
- *
- * A request queues one run after the current run. All requests made before that
- * run starts share it. The promises of the queue never reject, so a run that
- * throws does not stop the runs after it.
- *
- * @param {() => Promise<void>} task Saves the latest state when it runs.
- * @returns {{ request: () => Promise<void>, whenIdle: () => Promise<void> }}
- */
-function createSaveQueue(task) {
-  let tail = Promise.resolve();
-  let queued = false;
-
-  function runQueued() {
-    queued = false;
-    return task();
-  }
-
-  // Queues a run, or shares the run that waits in the queue.
-  function request() {
-    if (!queued) {
-      queued = true;
-      tail = tail.then(runQueued).catch((error) => {
-        // eslint-disable-next-line no-console
-        console.error('[form] A save run failed unexpectedly', error);
-      });
-    }
-    return tail;
-  }
-
-  return {
-    request,
-    // Resolves after every run requested so far.
-    whenIdle: () => tail,
-  };
-}
+import { saveSourceHtml } from '../utils/da-api.js';
+import { createSaveQueue } from './queue.js';
+import { NOT_SAVED, SAVED, saveDocument } from './save.js';
 
 /**
  * Saves the document of an editor after each edit, one save at a time.
