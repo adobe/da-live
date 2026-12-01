@@ -40,7 +40,10 @@ function mockFetch({
   window.fetch = async (url, opts = {}) => {
     const href = String(url);
     if (href.includes('/ping/')) return new Response('', { status: 200 });
-    if (href.includes('/list/')) return toResponse(await sitesFor(href.split('/list/')[1].split('/')[0]));
+    if (href.includes('/list/')) {
+      const listing = href.split('/list/')[1];
+      return toResponse(await sitesFor(listing.split('/')[0], href));
+    }
     const src = href.match(/\/source\/([^/]+)\/([^/]+)(\/[^?]*)/);
     if (src) {
       const [, org, site, path] = src;
@@ -339,7 +342,7 @@ describe('da-config', () => {
     expect(leave()).to.equal(true);
   });
 
-  it('shows only org tabs at org scope, and no secondary row for single-section tabs', async () => {
+  it('shows the org-only Structured Content section under Workspace', async () => {
     el.org = 'dc1';
     await ready();
     expect(values('.config-tabs-primary')).to.deep.equal(['extensions', 'workspace', 'integrations']);
@@ -349,16 +352,21 @@ describe('da-config', () => {
 
     q('.config-tabs-primary').dispatchEvent(new CustomEvent('change', { detail: { value: 'workspace' } }));
     await el.updateComplete;
-    // Compare to a boolean: a failing expect() on a live element hangs while chai formats it.
-    expect(has('.config-tabs-secondary')).to.equal(false);
+    expect(values('.config-tabs-secondary')).to.deep.equal(['experience-workspace', 'structured-content']);
   });
 
-  it('shows site tabs and the secondary row at site scope', async () => {
+  it('keeps Experience Workspace as the only Workspace section at site scope', async () => {
     el.org = 'dc2';
     el.site = 'alpha';
     await ready();
     expect(values('.config-tabs-primary')).to.deep.equal(['library', 'extensions', 'workspace', 'integrations']);
     expect(values('.config-tabs-secondary')).to.deep.equal(['blocks', 'templates', 'icons', 'placeholders']);
+    el._sectionId = 'experience-workspace';
+    await el.updateComplete;
+    q('.config-tabs-primary').dispatchEvent(new CustomEvent('change', { detail: { value: 'workspace' } }));
+    await el.updateComplete;
+    expect(has('.config-tabs-secondary')).to.equal(false);
+    expect(q('.config-panel').getAttribute('aria-label')).to.equal('Experience Workspace');
   });
 
   it('switches sections from both tab rows and records it in ?tab=', async () => {
@@ -426,6 +434,118 @@ describe('da-config', () => {
     el.site = null;
     await ready();
     expect(q('.config-tabs-primary').value).to.equal('extensions');
+  });
+
+  it('falls back to Experience Workspace when Structured Content is hidden at site scope', async () => {
+    el.org = 'dc5';
+    el._sectionId = 'structured-content';
+    await ready();
+    el.site = 'alpha';
+    await ready();
+    expect(el._selection.section.id).to.equal('experience-workspace');
+    expect(new URL(window.location.href).searchParams.get('tab')).to.equal('experience-workspace');
+  });
+
+  it('browses, adds and edits folder mappings without replacing other editor.path values', async () => {
+    const custom = { key: 'editor.path', value: '/org/alpha/blog=https://example.com/editor' };
+    const existing = { key: 'editor.path', value: '/org/alpha/docs=https://da.live/form#' };
+    const puts = mockFetch({
+      configFor: () => multi('data', [custom, existing]),
+      sitesFor: (org, href) => {
+        const path = href.split('/list/')[1].split('/').slice(1).join('/').replace(/\/$/, '');
+        if (!path) return [{ name: 'alpha' }];
+        if (path === 'alpha') return [{ name: 'assets' }, { name: 'docs' }];
+        return [];
+      },
+    });
+    el.org = 'org';
+    el._sectionId = 'structured-content';
+    await ready();
+
+    const browse = async (path) => {
+      const picker = q('da-config-folder-picker');
+      await waitUntil(() => picker._status !== 'loading-sites', picker);
+      if (picker._site) {
+        picker.querySelector('.config-folder-back').click();
+        await waitUntil(() => picker._status === 'sites-ready' && !picker._site, picker);
+      }
+      picker.querySelector('.config-folder-site-entry').click();
+      await waitUntil(() => picker._status === 'folders-ready' && picker._site === 'alpha' && !picker._path, picker);
+      const parts = path.split('/').filter(Boolean);
+      for (let i = 0; i < parts.length; i += 1) {
+        const folderPath = parts.slice(0, i + 1).join('/');
+        const folder = [...picker.querySelectorAll('.config-folder-entry')]
+          .find((button) => button.getAttribute('aria-label') === `Open ${parts[i]}`);
+        folder.click();
+        await waitUntil(() => picker._status === 'folders-ready' && picker._path === folderPath, picker);
+      }
+      expect(el.shadowRoot.querySelectorAll('.config-table tbody tr')).to.have.length(1);
+      expect(picker.querySelector('nx-dialog .nx-form-btn-primary').textContent.trim())
+        .to.equal(picker.initialPath ? 'Update folder' : 'Add this folder');
+      picker.querySelector('nx-dialog .nx-form-btn-primary').click();
+      await el.updateComplete;
+    };
+
+    buttonIn(q('.config-table tbody tr'), 'Edit').click();
+    await el.updateComplete;
+    await waitUntil(() => q('da-config-folder-picker')?._status === 'folders-ready', q('da-config-folder-picker'));
+    expect(q('da-config-folder-picker')._path).to.equal('docs');
+    expect(q('da-config-folder-picker').querySelector('.config-folder-breadcrumbs').textContent.replace(/\s/g, ''))
+      .to.equal('/alpha/docs');
+    await browse('assets');
+    expect(q('.config-table tbody th').textContent).to.include('/org/alpha/assets');
+
+    q('.config-add-btn').click();
+    await el.updateComplete;
+    await browse('docs');
+    expect(el.shadowRoot.querySelectorAll('.config-table tbody tr')).to.have.length(2);
+
+    q('.config-savebar .nx-form-btn-primary').click();
+    await waitUntil(() => !el._busy, el);
+    expect(puts[0].body.data.data).to.deep.equal([
+      custom,
+      { key: 'editor.path', value: '/org/alpha/assets/=https://da.live/form#' },
+      { key: 'editor.path', value: '/org/alpha/docs/=https://da.live/form#' },
+    ]);
+  });
+
+  it('does not save a folder mapping if a custom editor was added before Save', async () => {
+    let current = multi('data', []);
+    const conflicting = { key: 'editor.path', value: '/org/alpha/docs=https://example.com/editor' };
+    const puts = mockFetch({
+      configFor: () => current,
+      sitesFor: (org, href) => {
+        const path = href.split('/list/')[1].split('/').slice(1).join('/').replace(/\/$/, '');
+        if (!path) return [{ name: 'alpha' }];
+        if (path === 'alpha') return [{ name: 'docs' }];
+        return [];
+      },
+    });
+    window.daTestToasts.length = 0;
+    el.org = 'org';
+    el._sectionId = 'structured-content';
+    await ready();
+
+    q('.config-add-btn').click();
+    await el.updateComplete;
+    const picker = q('da-config-folder-picker');
+    await waitUntil(() => picker._status === 'sites-ready', picker);
+    picker.querySelector('.config-folder-site-entry').click();
+    await waitUntil(() => picker._status === 'folders-ready' && picker._site === 'alpha', picker);
+    picker.querySelector('[aria-label="Open docs"]').click();
+    await waitUntil(() => picker._status === 'folders-ready' && picker._path === 'docs', picker);
+    picker.querySelector('nx-dialog .nx-form-btn-primary').click();
+    await el.updateComplete;
+
+    current = multi('data', [conflicting]);
+    q('.config-savebar .nx-form-btn-primary').click();
+    await waitUntil(() => !el._busy, el);
+
+    expect(puts).to.have.length(0);
+    expect(window.daTestToasts.map((toast) => [toast.text, toast.variant]))
+      .to.deep.equal([[SHELL.saveFailed({ status: 409, conflict: true }), 'error']]);
+    expect([has('.config-savebar'), q('.config-table tbody th').textContent.trim()])
+      .to.deep.equal([true, '/org/alpha/docs']);
   });
 
   it('adds the tab design to both segmented controls once', async () => {
