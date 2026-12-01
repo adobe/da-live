@@ -61,7 +61,7 @@ async function loadComponent(el, cmpName, pathDetails, surface, { greeting, tile
   // Swapping views — remove whichever component is currently mounted.
   el.querySelector('da-sites, da-browse, .landing')?.remove();
   if (cmpName === 'da-sites') await import('./da-sites/da-sites.js');
-  else await import('./v2/da-browse/da-browse.js');
+  else await import('./da-browse/da-browse.js');
   const cmp = document.createElement(cmpName);
   cmp.details = pathDetails;
   if (cmpName === 'da-sites') {
