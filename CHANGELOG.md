@@ -1,3 +1,24 @@
+## [1.40.2](https://github.com/adobe/da-live/compare/v1.40.1...v1.40.2) (2026-12-01)
+
+
+### Bug Fixes
+
+* confirm replacement for New Media uploads ([#1824](https://github.com/adobe/da-live/issues/1824)) ([ffffb2b](https://github.com/adobe/da-live/commit/ffffb2be72effecf6d4d3006b11cf8cb8fdb6094))
+
+## [1.40.1](https://github.com/adobe/da-live/compare/v1.40.0...v1.40.1) (2026-12-01)
+
+
+### Bug Fixes
+
+* remove nav override ([#1823](https://github.com/adobe/da-live/issues/1823)) ([6b140e5](https://github.com/adobe/da-live/commit/6b140e5553abd9d1dba34a3e9c73c17ea3ee77be))
+
+# [1.40.0](https://github.com/adobe/da-live/compare/v1.39.0...v1.40.0) (2026-11-30)
+
+
+### Features
+
+* **permissions:** add page rules to the permissions UI ([#1657](https://github.com/adobe/da-live/issues/1657)) ([97f1e54](https://github.com/adobe/da-live/commit/97f1e54c3e86400f910d3c273a5ec5535a5c8941))
+
 # [1.39.0](https://github.com/adobe/da-live/compare/v1.38.2...v1.39.0) (2026-11-30)
 
 
