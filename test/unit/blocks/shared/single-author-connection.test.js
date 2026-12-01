@@ -27,7 +27,7 @@ describe('configured single-author Source connection', () => {
       if (url.pathname === '/da-rs-demo.json') {
         return Response.json({ apiVersion: 1, provider: 'da-rs', org: 'demo', adminEnv: 'local', collabEnv: 'local' });
       }
-      if (url.pathname === '/ping/demo/site') {
+      if (['/ping/demo/site', '/ping/test/test-site'].includes(url.pathname)) {
         return new Response('', { headers: { 'x-api-upgrade-available': 'true' } });
       }
       if (url.pathname === '/branches/demo/site/capabilities') {
@@ -55,7 +55,7 @@ describe('configured single-author Source connection', () => {
         };
         return new Response('<body><header></header><main><div><p>original</p></div></main><footer></footer></body>', { headers });
       }
-      if (url.pathname === '/demo/sites/site/source/page.html') {
+      if (['/demo/sites/site/source/page.html', '/test/sites/test-site/source/index.html'].includes(url.pathname)) {
         return new Response('<body><header></header><main><div><p>original</p></div></main><footer></footer></body>', { headers: { ETag: options.method === 'PUT' ? '"v2"' : '"v1"', 'X-da-actions': '/page.html=read,write', 'X-DA-Content-Profile': profile } });
       }
       if (url.origin === window.location.origin && (!options.method || options.method === 'GET')) {
@@ -132,12 +132,12 @@ describe('configured single-author Source connection', () => {
     result.view.destroy();
   });
 
-  it('also saves the default branch without collab', async () => {
+  it('opens and saves a default-branch page in a different org without collab', async () => {
     connection.wsProvider.disconnect();
     connection.wsProvider.destroy();
     connection.ydoc.destroy();
-    window.history.replaceState(null, '', `${window.location.pathname}#/demo/site/page`);
-    connection = await createConnection('http://localhost:8787/source/demo/site/page.html');
+    window.history.replaceState(null, '', `${window.location.pathname}#/test/test-site/index`);
+    connection = await createConnection('http://localhost:8787/test/sites/test-site/source/index.html');
     connection.wsProvider.singleAuthor.setWritable(true);
     const fragment = connection.ydoc.getXmlFragment('prosemirror');
     const paragraph = new Y.XmlElement('paragraph');
@@ -147,11 +147,21 @@ describe('configured single-author Source connection', () => {
     text.insert(0, 'default edit');
     expect((await connection.wsProvider.singleAuthor.save()).ok).to.equal(true);
     const write = requests.filter(({ method }) => method === 'PUT').at(-1);
-    expect(write.path).to.equal('/demo/sites/site/source/page.html');
+    expect(write.path).to.equal('/test/sites/test-site/source/index.html');
     expect(write.options.headers['If-Match']).to.equal('"v1"');
   });
 
+  it('rejects a Source URL from another org when it does not match the page in the editor', async () => {
+    window.history.replaceState(null, '', `${window.location.pathname}#/test/test-site/index`);
+    const requestCount = requests.length;
+    const error = await createConnection('http://localhost:8787/source/demo/site/page.html')
+      .catch((failure) => failure);
+    expect(error.message).to.equal('The editor context changed.');
+    expect(requests).to.have.length(requestCount);
+  });
+
   it('refuses to open imported content as an editable native page', async () => {
+    window.history.replaceState(null, '', `${window.location.pathname}#/demo/site/page`);
     profile = 'aem-import';
     try {
       await createConnection('http://localhost:8787/source/demo/site/page.html');

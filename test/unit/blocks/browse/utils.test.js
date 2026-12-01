@@ -19,6 +19,21 @@ describe('Home landing toggle', () => {
         .to.equal('da-browse');
     });
   });
+
+  it('uses the catalog for an explicitly selected da-rs provider even with landing enabled', () => {
+    const { href } = window.location;
+    const url = new URL(href);
+    url.searchParams.set('da-source', 'da-rs');
+    url.searchParams.set('landing', 'true');
+    window.history.replaceState(null, '', url);
+    try {
+      expect(getBrowseComponent({ search: url.search })).to.equal('da-sites');
+      expect(getBrowseComponent({ search: url.search, pathDetails: { org: 'x', site: 'y' } }))
+        .to.equal('da-browse');
+    } finally {
+      window.history.replaceState(null, '', href);
+    }
+  });
 });
 
 describe('browse implementation selection', () => {

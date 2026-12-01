@@ -52,7 +52,7 @@ describe('da-sites render', () => {
     try {
       el._catalogAuthRequired = true;
       render(el.renderCatalog(), container);
-      expect(container.querySelector('[role="alert"]').textContent).to.contain('Adobe.com Stage IMS');
+      expect(container.querySelector('[role="alert"]').textContent).to.contain('Sign in');
       expect(container.querySelector('button').textContent).to.equal('Sign in');
       await el.signInToDemo();
       expect(signedIn).to.equal(true);
@@ -75,6 +75,129 @@ describe('da-sites render', () => {
     const addNew = el.shadowRoot.querySelector('.da-double-card-add-new');
     expect(sandbox).to.exist;
     expect(addNew).to.exist;
+  });
+
+  it('uses the selected provider inventory, including non-openable metadata and org-aware links', async () => {
+    const url = window.location.href;
+    const { fetch } = window;
+    const selected = new URL(url);
+    selected.searchParams.set('da-source', 'da-rs');
+    window.history.replaceState(null, '', selected);
+    const calls = [];
+    window.fetch = async (target) => {
+      calls.push(target);
+      if (target.endsWith('/site-admin/api/orgs')) {
+        return new Response(JSON.stringify({
+          items: [
+            { name: 'alpha', canCreateSite: true }, { name: 'zeta', canCreateSite: false },
+          ],
+          nextCursor: null,
+        }));
+      }
+      return new Response(JSON.stringify({
+        items: target.includes('/zeta/') ? [
+          { name: 'hidden', title: 'Imported', transport: 'legacy', contentProfile: 'aem-import', canOpen: false },
+          { name: 'open', title: 'Open', transport: 'helix6', contentProfile: 'native-da', canOpen: true },
+        ] : [],
+        nextCursor: null,
+      }));
+    };
+    try {
+      el = document.createElement('da-sites');
+      await el.loadCatalog();
+      expect(el._selectedOrg).to.equal('alpha');
+      expect(el._catalog).to.deep.equal([]);
+      await el.loadOrg('zeta');
+      const container = document.createElement('div');
+      render(el.renderCatalog(), container);
+      expect(container.querySelector('select').options.length).to.equal(2);
+      expect(container.querySelectorAll('.da-site-outer a')).to.have.length(1);
+      expect(container.querySelector('.da-site-outer a').getAttribute('href')).to.equal('#/zeta/open');
+      expect(container.textContent).to.contain('aem-import · Not accessible');
+      expect(calls.some((target) => target.includes('/list/'))).to.equal(false);
+      const full = document.createElement('div');
+      render(el.render(), full);
+      expect(full.querySelector('.da-site-header button').textContent).to.equal('Site Admin');
+    } finally {
+      window.fetch = fetch;
+      window.history.replaceState(null, '', url);
+    }
+  });
+
+  it('ignores a stale org response after another org is selected', async () => {
+    const url = window.location.href;
+    const { fetch } = window;
+    const selected = new URL(url);
+    selected.searchParams.set('da-source', 'da-rs');
+    window.history.replaceState(null, '', selected);
+    let release;
+    window.fetch = async (target) => {
+      if (target.includes('/alpha/')) return new Promise((resolve) => { release = resolve; });
+      return new Response(JSON.stringify({ items: [], nextCursor: null }));
+    };
+    try {
+      el = document.createElement('da-sites');
+      const pending = el.loadOrg('alpha');
+      for (let i = 0; i < 50 && !release; i += 1) {
+        // eslint-disable-next-line no-await-in-loop
+        await nextFrame();
+      }
+      expect(release).to.be.a('function');
+      await el.loadOrg('zeta');
+      release(new Response(JSON.stringify({ items: [{ name: 'old', title: 'Old', transport: 'legacy', contentProfile: 'native-da', canOpen: true }], nextCursor: null })));
+      await pending;
+      expect(el._selectedOrg).to.equal('zeta');
+      expect(el._catalog).to.deep.equal([]);
+    } finally {
+      window.fetch = fetch;
+      window.history.replaceState(null, '', url);
+    }
+  });
+
+  it('keeps Site Admin forms and their organization targets separate from browsing', async () => {
+    const { href, fetch } = window.location;
+    const url = new URL(href);
+    url.searchParams.set('da-source', 'da-rs');
+    url.searchParams.set('site-admin', '1');
+    window.history.replaceState(null, '', url);
+    const writes = [];
+    window.fetch = async (target, options) => {
+      const { pathname } = new URL(target);
+      if (options.method === 'POST') {
+        writes.push(pathname);
+        return new Response(null, { status: pathname.endsWith('/layout-preview') ? 204 : 201 });
+      }
+      const items = pathname.endsWith('/orgs')
+        ? [{ name: 'alpha', canCreateSite: true }, { name: 'zeta', canCreateSite: true }]
+        : [{ name: 'existing', title: 'Existing', transport: 'helix6', contentProfile: 'native-da', canOpen: true }];
+      return Response.json({ items, nextCursor: null });
+    };
+    try {
+      el = document.createElement('da-sites');
+      el._selectedOrg = 'browse-org';
+      await el.loadCatalog();
+      el._provisionOrg = 'zeta';
+      const container = document.createElement('div');
+      render(el.render(), container);
+      expect(container.querySelector('.da-sites-list')).to.be.null;
+      expect([...container.querySelectorAll('h2')].map((heading) => heading.textContent)).to.deep.equal([
+        'Create an organization', 'Create a site', 'Configure an existing site',
+      ]);
+      const [, createSite, configure] = container.querySelectorAll('form');
+      expect(createSite.elements.org.value).to.equal('zeta');
+      expect(configure.elements.org.value).to.equal('alpha');
+      createSite.elements.name.value = 'new-site';
+      await el.submitSiteAdmin({ preventDefault() {}, currentTarget: createSite }, 'site');
+      await el.submitSiteAdmin({ preventDefault() {}, currentTarget: configure }, 'preview');
+      expect(writes).to.deep.equal([
+        '/site-admin/api/orgs/zeta/sites', '/site-admin/api/orgs/alpha/sites/existing/layout-preview',
+      ]);
+      expect(el._selectedOrg).to.equal('browse-org');
+      expect(el._settingsOrg).to.equal('alpha');
+    } finally {
+      window.fetch = fetch;
+      window.history.replaceState(null, '', href);
+    }
   });
 
   it('Renders the form alongside the recents list', async () => {

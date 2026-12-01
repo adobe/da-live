@@ -15,7 +15,7 @@ const config = {
 const originalFetch = window.fetch;
 window.fetch = (url, opts) => (new URL(url, shellOrigin).pathname === '/da-rs-demo.json'
   ? Promise.resolve(Response.json(config)) : originalFetch.call(window, url, opts));
-const { getDaRsLayoutPreview } = await import('../../../../blocks/shared/da-rs-bootstrap.js');
+const { getDaRsLayoutPreview, setDaRsLayoutPreview } = await import('../../../../blocks/shared/da-rs-bootstrap.js');
 window.fetch = originalFetch;
 
 const { getNx, getNx2Api, setNx } = await import('../../../../scripts/utils.js');
@@ -61,16 +61,22 @@ describe('da-rs layout previews', () => {
   });
 
   afterEach(() => {
+    setDaRsLayoutPreview();
     window.history.replaceState(null, '', savedHref);
     if (savedView === null) sessionStorage.removeItem(viewKey);
     else sessionStorage.setItem(viewKey, savedView);
     sinon.restore();
   });
 
-  it('only uses a configured origin for listed sites of the active demo org', () => {
+  it('uses the active site preview and scopes deployment defaults to the demo org', () => {
     expect(getDaRsLayoutPreview('demo', 'harbor')).to.equal(shellOrigin);
     expect(getDaRsLayoutPreview('demo', 'marina')).to.equal('http://localhost:3002');
     expect(getDaRsLayoutPreview('other', 'harbor')).to.be.undefined;
+    expect(getDaRsLayoutPreview('test', 'test-site')).to.be.undefined;
+    setDaRsLayoutPreview('test', 'test-site', 'http://localhost:3003');
+    expect(getDaRsLayoutPreview('test', 'test-site')).to.equal('http://localhost:3003');
+    expect(getDaRsLayoutPreview('demo', 'test-site')).to.be.undefined;
+    expect(getDaRsLayoutPreview('test', 'test-site~draft')).to.be.undefined;
     expect(getDaRsLayoutPreview('demo', 'wknd')).to.be.undefined;
     expect(getDaRsLayoutPreview('demo', 'frescopa')).to.be.undefined;
     expect(getDaRsLayoutPreview('demo', 'constructor')).to.be.undefined;
@@ -82,7 +88,15 @@ describe('da-rs layout previews', () => {
     url.searchParams.set('da-source', 'hosted');
     window.history.replaceState(null, '', url);
     expect(getDaRsLayoutPreview('demo', 'harbor')).to.be.undefined;
+    expect(getDaRsLayoutPreview('test', 'test-site')).to.be.undefined;
     expect(getPreviewOrigin('demo', 'harbor', 'feature')).to.include('feature--harbor--demo.');
+  });
+
+  it('rejects same-origin and invalid site previews', () => {
+    setDaRsLayoutPreview('test', 'test-site', shellOrigin);
+    expect(getDaRsLayoutPreview('test', 'test-site')).to.be.undefined;
+    setDaRsLayoutPreview('test', 'test-site', 'http://public.example');
+    expect(getDaRsLayoutPreview('test', 'test-site')).to.be.undefined;
   });
 
   it('skips cookie and branch-config requests for a layout preview', async () => {
@@ -219,7 +233,7 @@ describe('da-rs layout previews', () => {
       const preview = await waitForElement(block, 'ew-editor-wysiwyg');
       await preview.updateComplete;
       const iframe = await waitForElement(preview.shadowRoot, 'iframe');
-      expect(iframe.src).to.equal(`${shellOrigin}/${path}?rum=off&consent=disabled&quick-edit=on&controller=parent`);
+      expect(iframe.src).to.equal(`${shellOrigin}/${path}?rum=off&consent=disabled&quick-edit=on&controller=parent&da-layout-site=demo%2Fharbor`);
       expect(fetch.getCalls().some(({ args }) => args[0].includes('gimme_cookie'))).to.be.false;
       expect(header.editorView).to.equal('split');
       expect(layout().disabled).to.be.false;

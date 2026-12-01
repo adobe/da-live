@@ -1,4 +1,5 @@
-import { DA_ORIGIN, SUPPORTED_FILES, SUPPORTED_IMAGE_TYPES } from './constants.js';
+import { DA_ORIGIN, getDaAdminEnvironment, SUPPORTED_FILES, SUPPORTED_IMAGE_TYPES } from './constants.js';
+import { getDaRsDemoState, isDaRsDemoActive, isDaRsDemoEligible } from './da-rs-bootstrap.js';
 import { daFetch } from './utils.js';
 import { encodeDaRsAliasPath } from './da-rs-alias-path.js';
 import {
@@ -72,52 +73,134 @@ function normalizeListing(org, site, path, items, siteCaps, permissions) {
 
 const CATALOG_PAGES = 100;
 
-export async function listDaRsCatalog(org) {
+async function listCatalog(path, validateRecord, demo = false) {
   const { href } = window.location;
-  if (!isDaRsBinding() || !isValidDaRsSegment(org)) throw new Error('Invalid da-rs catalog request');
+  if (!isDaRsBinding()) throw new Error('Invalid da-rs catalog request');
   const generation = daRsDiscoveryGeneration();
   const names = new Map();
-  let token = null;
+  const cursors = new Set();
+  let cursor = null;
+  const checkCurrent = () => {
+    if (!isDaRsBinding() || window.location.href !== href
+      || daRsDiscoveryGeneration() !== generation) {
+      throw new Error('da-rs context changed');
+    }
+  };
   for (let page = 0; page < CATALOG_PAGES; page += 1) {
+    const url = new URL(`${DA_ORIGIN}${path}`);
+    if (!demo && cursor !== null) url.searchParams.set('cursor', cursor);
     // eslint-disable-next-line no-await-in-loop
-    const resp = await daFetch(`${DA_ORIGIN}/list/${org}?view=source-catalog`, {
-      headers: token ? { 'da-continuation-token': token } : {},
+    const resp = await daFetch(url.href, {
+      headers: demo && cursor ? { 'da-continuation-token': cursor } : {},
       noRedirect: true,
       redirect: 'error',
       cache: 'no-store',
     });
-    if (
-      !isDaRsBinding()
-      || window.location.href !== href
-      || daRsDiscoveryGeneration() !== generation
-    ) {
-      throw new Error('da-rs context changed');
-    }
+    checkCurrent();
     if (!resp.ok || resp.redirected) {
       const error = new Error(`da-rs catalog unavailable (${resp.status})`);
       error.status = resp.status;
       throw error;
     }
     // eslint-disable-next-line no-await-in-loop
-    const records = await resp.json();
-    if (!Array.isArray(records)) throw new Error('Invalid da-rs catalog response');
-    records.forEach((record) => {
-      if (!isValidDaRsSegment(record?.name) || typeof record.title !== 'string'
-        || !['helix6', 'legacy'].includes(record.transport)
-        || !['aem-import', 'native-da'].includes(record.contentProfile)) {
-        throw new Error('Invalid da-rs catalog record');
-      }
-      names.set(record.name, Object.freeze({
-        name: record.name,
-        title: record.title,
-        transport: record.transport,
-        contentProfile: record.contentProfile,
-      }));
+    const data = await resp.json();
+    const result = demo ? { items: data, nextCursor: resp.headers.get('da-continuation-token') } : data;
+    checkCurrent();
+    if (!Array.isArray(result?.items)
+      || !(result.nextCursor === null || (typeof result.nextCursor === 'string' && result.nextCursor))) {
+      throw new Error('Invalid da-rs catalog response');
+    }
+    result.items.forEach((record) => {
+      if (!validateRecord(record) || names.has(record.name)) throw new Error('Invalid da-rs catalog record');
+      names.set(record.name, Object.freeze({ ...record }));
     });
-    token = resp.headers.get('da-continuation-token');
-    if (!token) return [...names.values()].sort((a, b) => (a.name < b.name ? -1 : 1));
+    cursor = result.nextCursor;
+    if (cursor === null) return [...names.values()].sort((a, b) => a.name.localeCompare(b.name));
+    if (cursors.has(cursor)) throw new Error('Invalid da-rs catalog cursor');
+    cursors.add(cursor);
   }
   throw new Error('da-rs catalog exceeded its page limit');
+}
+
+export function listDaRsOrgs() {
+  return listCatalog('/site-admin/api/orgs', (record) => (
+    isValidDaRsSegment(record?.name) && typeof record.canCreateSite === 'boolean'
+  ));
+}
+
+const validSiteRecord = (record) => isValidDaRsSegment(record?.name) && typeof record.title === 'string'
+  && ['helix6', 'legacy'].includes(record.transport)
+  && ['aem-import', 'native-da'].includes(record.contentProfile);
+
+export function listDaRsCatalog(org) {
+  if (!isValidDaRsSegment(org)) throw new Error('Invalid da-rs catalog request');
+  return listCatalog(`/site-admin/api/orgs/${encodeURIComponent(org)}/sites`, (record) => (
+    validSiteRecord(record) && typeof record.canOpen === 'boolean'
+    && (record.previewOrigin === undefined || typeof record.previewOrigin === 'string')
+  ));
+}
+
+async function createSiteAdminRecord(path, body) {
+  if (!isDaRsBinding()) throw new Error('Invalid da-rs Site Admin request');
+  const { href } = window.location;
+  const response = await daFetch(`${DA_ORIGIN}/site-admin/api/orgs${path}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  if (!isDaRsBinding() || window.location.href !== href) throw new Error('da-rs context changed');
+  if (response.ok) return response.status;
+  const messages = {
+    400: 'Check the name, title, or allowed preview origin and try again.',
+    401: 'Sign in with Adobe to continue.',
+    403: 'You do not have permission for this action.',
+    404: 'The organization is unavailable.',
+    409: 'That name is already in use.',
+    503: 'da-rs could not verify your Adobe session or Helix 6 is unavailable.',
+  };
+  const error = new Error(messages[response.status] || `Site Admin request failed (${response.status}).`);
+  error.status = response.status;
+  throw error;
+}
+
+export function createDaRsOrg(name) {
+  return createSiteAdminRecord('', { name });
+}
+
+export function createDaRsSite(org, name, title, previewOrigin) {
+  if (!isValidDaRsSegment(org)) throw new Error('Invalid organization');
+  const body = { name, ...(title ? { title } : {}), ...(previewOrigin ? { previewOrigin } : {}) };
+  return createSiteAdminRecord(`/${encodeURIComponent(org)}/sites`, body);
+}
+
+export function setDaRsSitePreview(org, site, previewOrigin) {
+  if (!isValidDaRsSegment(org) || !isValidDaRsSegment(site)) throw new Error('Invalid site');
+  const path = `/${encodeURIComponent(org)}/sites/${encodeURIComponent(site)}/layout-preview`;
+  return createSiteAdminRecord(path, { previewOrigin: previewOrigin || null });
+}
+
+export function localDaRsDemoOrg() {
+  const { config } = getDaRsDemoState();
+  const { search } = window.location;
+  if (!isDaRsDemoActive() || !isDaRsDemoEligible() || config.adminEnv !== 'local'
+    || getDaAdminEnvironment(DA_ORIGIN) !== 'local' || new URLSearchParams(search).has('da-source')) return null;
+  return config.org;
+}
+
+export async function listLocalDaRsDemoCatalog(org) {
+  if (!isValidDaRsSegment(org) || org !== localDaRsDemoOrg()) throw new Error('Invalid local demo catalog request');
+  const path = `/list/${encodeURIComponent(org)}`;
+  // The org listing includes registered sites whose source is currently unavailable.
+  // Only sites confirmed by the Source catalog get an authoring link.
+  const [inventory, catalog] = await Promise.all([
+    listCatalog(path, (site) => isValidDaRsSegment(site?.name), true),
+    listCatalog(`${path}?view=source-catalog`, validSiteRecord, true),
+  ]);
+  const available = new Map(catalog.map((site) => [site.name, site]));
+  return inventory.map(({ name }) => {
+    const site = available.get(name);
+    return site ? { ...site, canOpen: true } : { name, title: name, canOpen: false };
+  });
 }
 
 export async function getDaRsApi(basePromise, branch = null, expectedHref = window.location.href) {

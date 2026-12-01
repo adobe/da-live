@@ -1,7 +1,15 @@
 import { getNx, getNx2Api, sanitizePathParts } from '../../scripts/utils.js';
 import { DA_ORIGIN } from '../shared/constants.js';
+import { isDaRsSelected } from '../shared/da-rs-bootstrap.js';
 
 const { crawl } = await import(`${getNx()}/public/utils/tree.js`);
+
+function legacyContext() {
+  const { href } = window.location;
+  return () => {
+    if (isDaRsSelected() || window.location.href !== href) throw new Error('Onboarding context changed');
+  };
+}
 
 const SEND_EXT_TO_AEM = [
   'html',
@@ -40,12 +48,15 @@ async function getBlob(path) {
 }
 
 async function bulkAemAdmin(org, site, files) {
+  const check = legacyContext();
+  check();
   const paths = files.map((file) => {
     const [, , ...parts] = sanitizePathParts(file.path);
     return `/${parts.join('/')}`.replace('.html', '');
   });
 
   const { aem } = await getNx2Api();
+  check();
   const resp = await aem.preview({ org, site, path: paths, forceUpdate: true });
   if (!resp.ok) return { type: 'error', message: 'Error previewing', status: resp.status };
 
@@ -53,15 +64,22 @@ async function bulkAemAdmin(org, site, files) {
 }
 
 export async function copyConfig(sourcePath, org, site) {
+  const check = legacyContext();
+  check();
   const destText = await getText(sourcePath, org, site, `${DA_ORIGIN}/config${sourcePath}/`);
+  check();
   if (!destText) return { ok: false };
 
   const { config } = await getNx2Api();
+  check();
   return config.save({ org, site, body: destText });
 }
 
 export async function copyContent(sourcePath, org, site, setStatus) {
+  const check = legacyContext();
+  check();
   const callback = async (file) => {
+    check();
     const { path } = file;
     const ext = path.split('.').pop();
 
@@ -92,6 +110,7 @@ export async function copyContent(sourcePath, org, site, setStatus) {
     const savePath = path.replace(sourcePath, `/${org}/${site}`);
 
     const { source } = await getNx2Api();
+    check();
     const putResp = await source.save(savePath, { body: blob });
     file.ok = putResp.ok;
   };
@@ -102,6 +121,8 @@ export async function copyContent(sourcePath, org, site, setStatus) {
 }
 
 export async function previewContent(org, site, setStatus) {
+  const check = legacyContext();
+  check();
   setStatus('Bulk previewing content.');
 
   const callback = async (file) => {
@@ -114,5 +135,6 @@ export async function previewContent(org, site, setStatus) {
   const { results } = crawl(conf);
 
   const toPreview = (await results).filter((file) => file.preview);
+  check();
   return bulkAemAdmin(org, site, toPreview);
 }

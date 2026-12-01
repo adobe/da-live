@@ -2,7 +2,7 @@ import { LitElement, html } from 'da-lit';
 import { getNx } from '../../../scripts/utils.js';
 import { getPreviewOrigin, fetchWysiwygCookie } from '../editor-utils/editor-utils.js';
 import { initIms as loadIms } from '../../shared/utils.js';
-import { getDaRsLayoutPreview } from '../../shared/da-rs-bootstrap.js';
+import { getDaRsLayoutPreview, isDaRsDemoEligible } from '../../shared/da-rs-bootstrap.js';
 import { toolbarController } from '../editor-utils/toolbar-controller.js';
 import { MESSAGE_TYPES } from '../utils/quick-edit-messages.js';
 import { canvasBus } from '../utils/canvas-bus.js';
@@ -81,7 +81,12 @@ export class EwEditorWysiwyg extends LitElement {
     const encodedPath = pathWithoutOrgRepo.split('/').map(encodeURIComponent).join('/');
     const quickEdit = new URLSearchParams(window.location.search).get('quick-edit') || 'on';
     const base = `${getPreviewOrigin(org, repo, this._wysiwygBranch ?? 'main')}/${encodedPath}?rum=off&consent=disabled&quick-edit=${encodeURIComponent(quickEdit)}`;
-    return `${base}&controller=parent`;
+    const preview = getDaRsLayoutPreview(org, repo);
+    const url = new URL(`${base}&controller=parent`);
+    if (preview && isDaRsDemoEligible(new URL(preview))) {
+      url.searchParams.set('da-layout-site', `${org}/${repo}`);
+    }
+    return url.href;
   }
 
   _disposeQuickEditLocalPort() {
@@ -176,6 +181,7 @@ export class EwEditorWysiwyg extends LitElement {
       onReady(port1);
     };
     try {
+      const targetOrigin = new URL(config.mountpoint).origin;
       // @deprecated top-level init/location — prefer type/payload. Kept so the quick-edit
       // iframe script (da-nx) keeps working until it migrates.
       iframe.contentWindow.postMessage({
@@ -183,7 +189,7 @@ export class EwEditorWysiwyg extends LitElement {
         location,
         type: MESSAGE_TYPES.INIT,
         payload: { config, location },
-      }, '*', [port2]);
+      }, targetOrigin, [port2]);
     } catch (err) {
       this._disposeQuickEditLocalPort();
       // eslint-disable-next-line no-console

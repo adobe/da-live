@@ -2,10 +2,9 @@ import { Y, WebsocketProvider } from 'da-y-wrapper';
 import { aem2doc, doc2aem } from 'da-parser';
 import { DA_ORIGIN } from './constants.js';
 import { daFetch } from './utils.js';
-import { daRsSourceUrl, discoverDaRs, isStrongSourceETag } from './da-rs-provider.js';
+import { daRsSourceUrl, discoverDaRs, isStrongSourceETag, isValidDaRsSegment } from './da-rs-provider.js';
 import { parseSiteSegment } from './content-branch-context.js';
 import { validateBranch } from './branch-selector/context.js';
-import { getDaRsDemoState } from './da-rs-bootstrap.js';
 
 const SAVE_DELAY = 1200;
 
@@ -24,7 +23,7 @@ async function sourceTarget(path) {
   } else if (parts[2] === 'sites' && parts[4] === 'source') {
     [, org, , siteSegment, , ...doc] = parts;
   } else throw new Error('Invalid single-author Source path');
-  if (!org || org !== getDaRsDemoState().config?.org || !siteSegment || !doc.length
+  if (!isValidDaRsSegment(org) || !siteSegment || !doc.length
     || doc.some((part) => !part || part === '.' || part === '..')
     || /%2f|%5c|%2e|%25/i.test(url.pathname)) {
     throw new Error('Invalid single-author document');

@@ -1,4 +1,5 @@
-import { DA_ORIGIN, COLLAB_ORIGIN, getDaAdminEnvironment, getDaCollabEnvironment } from './constants.js';
+import { DA_ORIGIN, COLLAB_ORIGIN, getDaAdminEnvironment, getDaCollabEnvironment, isAllowedDaAdminOrigin } from './constants.js';
+import { isDaRsSelected } from './da-rs-bootstrap.js';
 
 const FIRST_PARTY_ROUTES = new Set(['/', '/browse', '/canvas', '/edit', '/sheet', '/media']);
 
@@ -26,6 +27,17 @@ export function withDaRsBinding(destination, currentHref = window.location.href)
   });
   return /^[a-z][a-z\d+.-]*:/i.test(destination)
     ? target.href : `${target.pathname}${target.search}${target.hash}`;
+}
+
+export function daRsSiteAdminUrl() {
+  if (!isDaRsSelected() || !isAllowedDaAdminOrigin(DA_ORIGIN)) return null;
+  const url = new URL(withDaRsBinding('/'), window.location.origin);
+  const current = new URL(window.location.href);
+  if (current.searchParams.has('da-content')) {
+    url.searchParams.set('da-content', current.searchParams.get('da-content'));
+  }
+  url.searchParams.set('site-admin', '1');
+  return url.href;
 }
 
 let installed = false;

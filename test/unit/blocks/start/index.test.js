@@ -5,6 +5,33 @@ setNx('/test/fixtures/nx', { hostname: 'example.com' });
 
 const { copyConfig, copyContent, previewContent } = await import('../../../../blocks/start/index.js');
 
+describe('da-rs onboarding boundary', () => {
+  it('does not copy or preview through legacy onboarding when da-rs is selected', async () => {
+    const { href } = window.location;
+    const { fetch } = window;
+    const selected = new URL(href);
+    selected.searchParams.set('da-source', 'da-rs');
+    window.history.replaceState(null, '', selected);
+    let calls = 0;
+    window.fetch = async () => {
+      calls += 1;
+      return new Response('');
+    };
+    try {
+      const results = await Promise.allSettled([
+        copyConfig('/source/path', 'org', 'site'),
+        copyContent('/source/path', 'org', 'site', () => {}),
+        previewContent('org', 'site', () => {}),
+      ]);
+      expect(results.map((result) => result.status)).to.deep.equal(['rejected', 'rejected', 'rejected']);
+      expect(calls).to.equal(0);
+    } finally {
+      window.fetch = fetch;
+      window.history.replaceState(null, '', href);
+    }
+  });
+});
+
 describe('start/index copyConfig', () => {
   let savedFetch;
   beforeEach(() => { savedFetch = window.fetch; });

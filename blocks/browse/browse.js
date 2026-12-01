@@ -5,7 +5,6 @@ import getPathDetails from '../shared/pathDetails.js';
 import { branchContext, validateBranch } from '../shared/branch-selector/context.js';
 import { installBranchHashGuard } from '../shared/branch-selector/navigation.js';
 import { installDaRsNavigation } from '../shared/da-rs-navigation.js';
-import { isDaRsDemoActive } from '../shared/da-rs-bootstrap.js';
 import { isDaRsBinding } from '../shared/da-rs-provider.js';
 
 const { hashChange, loadStyle } = await import(`${getNx()}/utils/utils.js`);
@@ -73,8 +72,8 @@ async function loadComponent(el, cmpName, pathDetails, surface, isCurrent) {
 
 function setRecentSite(details) {
   if (!details.site) return;
-  // Demo sites are backend-discovered, never hosted recents.
-  if (isDaRsDemoActive()) return;
+  // Bound sites are backend-discovered, never hosted recents.
+  if (isDaRsBinding()) return;
   // .trash, .da, .helix, .versions
   if (details.site.startsWith('.')) return;
   const currentSites = JSON.parse(localStorage.getItem('da-sites')) || [];

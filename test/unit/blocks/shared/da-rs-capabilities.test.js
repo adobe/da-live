@@ -3,7 +3,7 @@ import { setNx, getNx2Api } from '../../../../scripts/utils.js';
 import { DA_ORIGIN } from '../../../../blocks/shared/constants.js';
 import { validateDaRsDemoConfig, loadDaRsDemoState, isDaRsSelected } from '../../../../blocks/shared/da-rs-bootstrap.js';
 import { discoverDaRsCapabilities, getDaRsDemoConfig, invalidateDaRsDiscovery, siteItemCapabilities } from '../../../../blocks/shared/da-rs-provider.js';
-import { listDaRsCatalog } from '../../../../blocks/shared/da-rs-api.js';
+import { createDaRsOrg, createDaRsSite, listDaRsCatalog, listDaRsOrgs, setDaRsSitePreview } from '../../../../blocks/shared/da-rs-api.js';
 
 setNx('/test/fixtures/nx', { hostname: 'example.com' });
 
@@ -51,6 +51,7 @@ describe('da-rs demo bootstrap', () => {
       undefined, null, [], 'http://localhost:3002', new Date(),
       { Harbor: 'http://localhost:3002' },
       { 'harbor~draft': 'http://localhost:3002' },
+      { 'test/../test-site': 'http://localhost:3003' },
       ...[
         false, 3002, '/preview', 'localhost:3002', 'file://localhost',
         'http://shell.example', 'http://127.1', 'http://sub.localhost:3002',
@@ -136,9 +137,6 @@ describe('da-rs capability discovery and catalog', () => {
       calls.push({ target, options });
       if (target.includes('/ping/')) return new Response('', { headers: { 'x-api-upgrade-available': 'true' } });
       if (target.endsWith('/source-capabilities')) return capabilities();
-      if (target.includes('view=source-catalog')) {
-        return new Response('[]');
-      }
       return new Response(JSON.stringify([
         { name: 'articles/', 'content-type': 'application/folder', 'x-da-display-name': 'Articles', 'x-da-kind': 'folder' },
         { name: 'machine _96017153.v2.jpeg', 'content-type': 'image/jpeg', size: 512, 'x-da-display-name': 'Machine _96017153.v2.jpeg', 'x-da-kind': 'image' },
@@ -281,21 +279,24 @@ describe('da-rs capability discovery and catalog', () => {
 
   it('lists the catalog with continuation, sorted, and fails closed on bad records', async () => {
     const pages = [
-      { body: [{ name: 'wknd', title: 'wknd', transport: 'helix6', contentProfile: 'aem-import' }, { name: 'harbor', title: 'Harbor Night Market', transport: 'helix6', contentProfile: 'native-da' }], token: 'next' },
-      { body: [{ name: 'dam', title: 'dam', transport: 'helix6', contentProfile: 'aem-import' }] },
+      { items: [{ name: 'wknd', title: 'wknd', transport: 'helix6', contentProfile: 'aem-import', canOpen: false }, { name: 'harbor', title: 'Harbor Night Market', transport: 'helix6', contentProfile: 'native-da', canOpen: true }], nextCursor: 'next +/' },
+      { items: [{ name: 'dam', title: 'dam', transport: 'legacy', contentProfile: 'aem-import', canOpen: true }], nextCursor: null },
     ];
     window.fetch = async (target, options = {}) => {
       calls.push({ target, options });
       const page = pages[calls.length - 1];
-      return new Response(JSON.stringify(page.body), { headers: page.token ? { 'da-continuation-token': page.token } : {} });
+      return new Response(JSON.stringify(page));
     };
     const catalog = await listDaRsCatalog('demo');
     expect(catalog.map(({ name }) => name)).to.deep.equal(['dam', 'harbor', 'wknd']);
-    expect(catalog[1]).to.deep.equal({ name: 'harbor', title: 'Harbor Night Market', transport: 'helix6', contentProfile: 'native-da' });
-    expect(calls[0].target).to.equal(`${DA_ORIGIN}/list/demo?view=source-catalog`);
-    expect(calls[1].options.headers['da-continuation-token']).to.equal('next');
+    expect(catalog[1]).to.deep.equal({ name: 'harbor', title: 'Harbor Night Market', transport: 'helix6', contentProfile: 'native-da', canOpen: true });
+    expect(catalog[2].canOpen).to.equal(false);
+    expect(calls[0].target).to.equal(`${DA_ORIGIN}/site-admin/api/orgs/demo/sites`);
+    expect(new URL(calls[1].target).searchParams.get('cursor')).to.equal('next +/');
+    expect(calls[0].options.cache).to.equal('no-store');
+    expect(calls[0].options.redirect).to.equal('error');
 
-    window.fetch = async () => new Response(JSON.stringify([{ name: 'x', title: 't', transport: 'ftp', contentProfile: 'aem-import' }]));
+    window.fetch = async () => new Response(JSON.stringify({ items: [{ name: 'x', title: 't', transport: 'ftp', contentProfile: 'aem-import', canOpen: true }], nextCursor: null }));
     let failed = false;
     try {
       await listDaRsCatalog('demo');
@@ -311,5 +312,67 @@ describe('da-rs capability discovery and catalog', () => {
       failed = true;
     }
     expect(failed).to.equal(true);
+  });
+
+  it('lists all org pages and rejects malformed or looping cursors', async () => {
+    const pages = [
+      { items: [{ name: 'owned', canCreateSite: true }], nextCursor: 'next' },
+      { items: [{ name: 'admin', canCreateSite: false }], nextCursor: null },
+    ];
+    window.fetch = async (target, options) => {
+      calls.push({ target, options });
+      return new Response(JSON.stringify(pages[calls.length - 1]));
+    };
+    expect(await listDaRsOrgs()).to.deep.equal([{ name: 'admin', canCreateSite: false }, { name: 'owned', canCreateSite: true }]);
+    expect(calls[0].target).to.equal(`${DA_ORIGIN}/site-admin/api/orgs`);
+    window.fetch = async () => new Response(JSON.stringify({ items: [], nextCursor: 'same' }));
+    expect((await listDaRsOrgs().catch((e) => e)).message).to.include('cursor');
+    window.fetch = async () => new Response(JSON.stringify({ items: [{ name: 'x' }], nextCursor: null }));
+    expect((await listDaRsOrgs().catch((e) => e)).message).to.include('record');
+  });
+
+  it('sends the live IMS bearer to the bound origin for Site Admin', async () => {
+    const savedIms = window.adobeIMS;
+    const marker = localStorage.getItem('nx-ims');
+    localStorage.setItem('nx-ims', 'true');
+    window.adobeIMS = { getAccessToken: () => ({ token: 'test-token' }) };
+    try {
+      window.fetch = async (target, options) => {
+        calls.push({ target, options });
+        if (options.method === 'POST') return new Response(null, { status: 201 });
+        return new Response(JSON.stringify({ items: [], nextCursor: null }));
+      };
+      await listDaRsOrgs();
+      expect(await createDaRsOrg('example')).to.equal(201);
+      expect(await createDaRsSite('example', 'first-site', 'First Site', 'http://localhost:3003')).to.equal(201);
+      expect(await setDaRsSitePreview('example', 'first-site', '')).to.equal(201);
+      expect(calls.map(({ target }) => target)).to.deep.equal([
+        `${DA_ORIGIN}/site-admin/api/orgs`,
+        `${DA_ORIGIN}/site-admin/api/orgs`,
+        `${DA_ORIGIN}/site-admin/api/orgs/example/sites`,
+        `${DA_ORIGIN}/site-admin/api/orgs/example/sites/first-site/layout-preview`,
+      ]);
+      expect(calls.every(({ options }) => options.headers.Authorization === 'Bearer test-token'))
+        .to.equal(true);
+      expect(JSON.parse(calls[1].options.body)).to.deep.equal({ name: 'example' });
+      expect(JSON.parse(calls[2].options.body)).to.deep.equal({ name: 'first-site', title: 'First Site', previewOrigin: 'http://localhost:3003' });
+      expect(JSON.parse(calls[3].options.body)).to.deep.equal({ previewOrigin: null });
+    } finally {
+      window.adobeIMS = savedIms;
+      if (marker === null) localStorage.removeItem('nx-ims');
+      else localStorage.setItem('nx-ims', marker);
+    }
+  });
+
+  it('discards catalog results if context changes while parsing JSON', async () => {
+    window.fetch = async () => ({
+      ok: true,
+      redirected: false,
+      json: async () => {
+        window.history.replaceState(null, '', '#/other');
+        return { items: [], nextCursor: null };
+      },
+    });
+    expect((await listDaRsOrgs().catch((e) => e)).message).to.include('context changed');
   });
 });

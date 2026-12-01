@@ -87,6 +87,7 @@ export const daFetch = async (url, opts = {}) => {
   };
 
   const accessToken = await getAuthToken();
+  if (!selected && isDaRsSelected()) throw new Error('da-rs context changed');
   if (bound && (window.location.hash !== hash || window.location.search !== search)) {
     throw new Error('da-rs context changed');
   }

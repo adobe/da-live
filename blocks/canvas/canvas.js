@@ -38,8 +38,8 @@ import { resolveCanvasBranch } from './editor-utils/branch-state.js';
 import { installComparison } from './ew-comparison/comparison.js';
 import { docToHtml } from '../shared/version/compare.js';
 import { addRecentFile } from '../shared/recent-files.js';
-import { getDaRsLayoutPreview } from '../shared/da-rs-bootstrap.js';
-import { isDaRsBinding } from '../shared/da-rs-provider.js';
+import { getDaRsLayoutPreview, setDaRsLayoutPreview } from '../shared/da-rs-bootstrap.js';
+import { discoverDaRsCapabilities, isDaRsBinding } from '../shared/da-rs-provider.js';
 import { checkEditorAccess, editorAccessRequired } from '../shared/da-file-item/guard.js';
 import { installDaRsNavigation } from '../shared/da-rs-navigation.js';
 import { mountCanvasInspection, unmountCanvasInspection } from './utils/imported-page.js';
@@ -199,6 +199,12 @@ async function syncCanvasEditorsToHash({ mountRoot, header, state, viewSite, onA
   const loadCount = editorLoadCount;
   unmountCanvasInspection(mountRoot);
   const { org, site } = state ?? {};
+  const fullPath = buildCanvasDocPath(state);
+  if (fullPath && org && site && !site.includes('~') && isDaRsBinding()) {
+    const capabilities = await discoverDaRsCapabilities(org, site).catch(() => null);
+    if (loadCount !== editorLoadCount) return;
+    setDaRsLayoutPreview(org, site, capabilities?.previewOrigin);
+  }
   const contentOnly = isCanvasContentOnly({ org, site });
   const changedSite = viewSite.site && site && (viewSite.org !== org || viewSite.site !== site);
   if (contentOnly !== header.contentBranch || (!contentOnly && changedSite)) {
@@ -214,7 +220,6 @@ async function syncCanvasEditorsToHash({ mountRoot, header, state, viewSite, onA
   Object.assign(viewSite, { org, site });
   header.undoAvailable = false;
   header.redoAvailable = false;
-  const fullPath = buildCanvasDocPath(state);
   const name = state?.path?.split('/').pop();
   document.title = `${name ? `Edit ${name} | ` : ''}Experience Workspace`;
   const access = editorAccessRequired(state?.org, state?.site)

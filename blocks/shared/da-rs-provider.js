@@ -109,7 +109,7 @@ const isDemoContext = () => !new URL(window.location.href).searchParams.get('da-
 function parseCapabilities(data, binding) {
   const {
     apiVersion, transport, contentProfile, readOnly, openKinds, collaboration, branching,
-    generation,
+    generation, previewOrigin,
   } = data || {};
   const imported = contentProfile === 'aem-import';
   if (apiVersion !== 1 || transport !== 'helix6' || !PROFILES.includes(contentProfile)
@@ -129,6 +129,7 @@ function parseCapabilities(data, binding) {
     collaboration,
     branching,
     generation,
+    ...(!imported && typeof previewOrigin === 'string' ? { previewOrigin } : {}),
     origin: binding.origin,
     org: binding.org,
     site: binding.site,

@@ -8,6 +8,17 @@ const COLLAB_ENV_KEYS = ['local', 'stage', 'prod'];
 const CONFIG_KEYS = ['apiVersion', 'provider', 'org', 'adminEnv', 'collabEnv'];
 const OPTIONAL_CONFIG_KEYS = ['authoringMode', 'layoutPreviews'];
 const LOOPBACK_HOSTS = ['localhost', '127.0.0.1', '[::1]'];
+let activeSitePreview;
+
+function layoutPreviewOrigin(value) {
+  const origin = typeof value === 'string'
+    && /^(https?):\/\/(\[[a-f0-9:.]+\]|[^\s:/\\?#@%]+)(?::\d+)?$/i.exec(value);
+  if (!origin || !URL.canParse(value)
+    || (origin[1].toLowerCase() === 'http' && !LOOPBACK_HOSTS.includes(origin[2].toLowerCase()))) {
+    return undefined;
+  }
+  return new URL(value).origin;
+}
 
 function validateLayoutPreviews(previews) {
   if (!previews || typeof previews !== 'object'
@@ -15,14 +26,11 @@ function validateLayoutPreviews(previews) {
     throw new Error('Invalid da-rs demo config');
   }
   const entries = Object.entries(previews).map(([site, value]) => {
-    const origin = typeof value === 'string'
-      && /^(https?):\/\/(\[[a-f0-9:.]+\]|[^\s:/\\?#@%]+)(?::\d+)?$/i.exec(value);
-    if (!/^[a-z0-9_-]+$/.test(site) || !origin
-      || (origin[1].toLowerCase() === 'http' && !LOOPBACK_HOSTS.includes(origin[2].toLowerCase()))
-      || !URL.canParse(value)) {
+    const origin = layoutPreviewOrigin(value);
+    if (!/^[a-z0-9_-]+$/.test(site) || !origin) {
       throw new Error('Invalid da-rs demo config');
     }
-    return [site, new URL(value).origin];
+    return [site, origin];
   });
   return Object.freeze(Object.fromEntries(entries));
 }
@@ -123,13 +131,23 @@ export const isDaRsDemoActive = (href = window.location.href) => {
 };
 
 export function getDaRsLayoutPreview(org, site) {
+  if (activeSitePreview?.org === org && activeSitePreview?.site === site
+    && activeSitePreview?.href === window.location.href && isDaRsSelected()) {
+    return activeSitePreview.origin;
+  }
   const { config } = daRsDemoState;
   const previews = config?.layoutPreviews;
   if (!previews || org !== config.org || typeof site !== 'string'
-    || !Object.hasOwn(previews, site) || !isDaRsDemoActive()) {
-    return undefined;
-  }
+    || !Object.hasOwn(previews, site) || !isDaRsDemoActive()) return undefined;
   return previews[site];
+}
+
+export function setDaRsLayoutPreview(org, site, value) {
+  activeSitePreview = undefined;
+  const origin = layoutPreviewOrigin(value);
+  if (!origin || origin === window.location.origin) return;
+  if (LOOPBACK_HOSTS.includes(new URL(origin).hostname) && !isDaRsDemoEligible()) return;
+  activeSitePreview = { org, site, origin, href: window.location.href };
 }
 
 // Single-author is the default for the selected demo, unless it explicitly enables collaboration.

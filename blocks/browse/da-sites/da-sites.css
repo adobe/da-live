@@ -40,6 +40,14 @@ h2 {
   margin: 0 0 24px;
 }
 
+.da-site-org-picker {
+  display: grid;
+  gap: 6px;
+  width: min(280px, 100%);
+  margin-bottom: 20px;
+  font-weight: 600;
+}
+
 /* No recents well */
 .da-no-site-well {
   display: grid;
@@ -70,7 +78,7 @@ h2 {
   font-size: 18px;
 }
 
-form {
+.da-site-jump {
   position: relative;
   display: flex;
   justify-content: center;
@@ -79,7 +87,7 @@ form {
   min-width: 300px;
 }
 
-form input {
+:where(.da-site-jump) input {
   border: none;
   background: transparent;
   border-bottom: 1px solid var(--s2-gray-900);
@@ -99,14 +107,14 @@ form input {
   }
 }
 
-form input:focus-visible {
+:where(.da-site-jump) input:focus-visible {
   padding: 0 0 3px 4px;
   border-bottom: 2px solid var(--s2-gray-1000);
   outline: none;
   outline-offset: 0;
 }
 
-form input.error {
+:where(.da-site-jump) input.error {
   animation: shake 0.8s both;
   transform: translate3d(0, 0, 0);
   backface-visibility: hidden;
@@ -133,11 +141,11 @@ form input.error {
   }
 }
 
-.da-no-site-well form {
+.da-no-site-well .da-site-jump {
   width: 100%;
 }
 
-form button {
+:where(.da-site-jump) button {
   display: flex;
   justify-content: center;
   align-items: center;
@@ -148,17 +156,17 @@ form button {
   background: transparent;
 }
 
-.da-no-site-well form button {
+.da-no-site-well :where(.da-site-jump) button {
   position: absolute;
   top: -4px;
 }
 
-form button svg {
+:where(.da-site-jump) button svg {
   width: 26px;
   height: 26px;
 }
 
-form button:hover {
+:where(.da-site-jump) button:hover {
   background: var(--s2-blue-800);
   color: #FFF;
 }
@@ -353,7 +361,8 @@ form button:hover {
   box-sizing: border-box;
 }
 
-.bg-overlay a {
+.bg-overlay a,
+.bg-overlay .da-catalog-unavailable {
   display: flex;
   flex-flow: column wrap;
   justify-content: end;
@@ -482,4 +491,118 @@ form button:hover {
   height: 20px;
   background: url('/img/icons/s2-icon-infocircle-20-n.svg') center / contain no-repeat;
   filter: brightness(0) invert(1);
+}
+
+.da-site-admin {
+  display: grid;
+  gap: 20px;
+  width: min(720px, calc(100% - 32px));
+  margin: 0 auto;
+}
+
+.da-admin-heading h1 {
+  margin: 12px 0 0;
+  font-size: 1.8rem;
+}
+
+.da-admin-heading p,
+.da-admin-section > p {
+  margin: 6px 0 0;
+  color: var(--s2-gray-800, #525252);
+}
+
+.da-admin-heading a,
+.da-admin-actions a {
+  color: var(--s2-blue-800, #2155bd);
+}
+
+.da-admin-section {
+  padding: clamp(16px, 4vw, 24px);
+  border: 1px solid var(--s2-gray-300, #d5d5d5);
+  border-radius: var(--s2-corner-radius-800, 12px);
+  background: var(--s2-gray-25, #fff);
+}
+
+.da-admin-section h2 {
+  font-size: 1.15rem;
+}
+
+.da-admin-form {
+  display: grid;
+  gap: 14px;
+  margin-top: 16px;
+}
+
+.da-admin-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+  gap: 14px;
+}
+
+.da-admin-form label {
+  display: grid;
+  min-width: 0;
+  gap: 4px;
+  font-weight: 600;
+}
+
+.da-admin-form input,
+.da-admin-form select,
+.da-site-org-picker select {
+  box-sizing: border-box;
+  min-width: 0;
+  width: 100%;
+  min-height: 40px;
+  padding: 8px 10px;
+  border: 1px solid var(--s2-gray-500, #8e8e8e);
+  border-radius: 6px;
+  background: var(--s2-gray-25, #fff);
+  color: inherit;
+  font: inherit;
+  font-weight: normal;
+}
+
+.da-admin-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+
+.da-admin-actions button,
+.da-site-admin-button {
+  min-height: 40px;
+  padding: 8px 16px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--s2-blue-900, #214fbd);
+  color: #fff;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.da-admin-actions button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.da-admin-actions button:hover:not(:disabled),
+.da-site-admin-button:hover {
+  background: var(--s2-blue-1000, #173f99);
+}
+
+.da-site-admin :is(button, input, select, a):focus-visible,
+.da-site-admin-button:focus-visible,
+.da-site-org-picker select:focus-visible {
+  outline: 2px solid var(--s2-blue-800, #2155bd);
+  outline-offset: 2px;
+}
+
+.da-admin-feedback:empty {
+  display: none;
+}
+
+.da-site-admin .da-admin-error {
+  color: var(--s2-red-900, #b52323);
 }

@@ -4,6 +4,8 @@ import getSheet from '../shared/sheet.js';
 import { daFetch } from '../shared/utils.js';
 import { copyConfig, copyContent, previewContent } from './index.js';
 import { getNx2Api, sanitizePathParts } from '../../scripts/utils.js';
+import { isDaRsSelected } from '../shared/da-rs-bootstrap.js';
+import { daRsSiteAdminUrl } from '../shared/da-rs-navigation.js';
 
 const sheet = await getSheet('/blocks/start/start.css');
 
@@ -86,6 +88,8 @@ export async function loadConfig(org) {
 }
 
 export async function saveConfig(org, email, existingConfig) {
+  const { href } = window.location;
+  if (isDaRsSelected()) throw new Error('Legacy onboarding is unavailable for da-rs');
   const defConfigStr = ORG_CONFIG.replaceAll('{{EMAIL}}', email);
   const defConfig = JSON.parse(defConfigStr);
 
@@ -93,6 +97,7 @@ export async function saveConfig(org, email, existingConfig) {
   if (existingConfig?.data) defConfig.data = existingConfig;
 
   const { config } = await getNx2Api();
+  if (isDaRsSelected() || window.location.href !== href) throw new Error('Onboarding context changed');
   const resp = await config.save({ org, body: JSON.stringify(defConfig) });
 
   return { status: resp.status };
@@ -132,10 +137,14 @@ class DaStart extends LitElement {
     super.connectedCallback();
     this.shadowRoot.adoptedStyleSheets = [sheet];
     this._templates = AEM_TEMPLATES;
+    if (isDaRsSelected()) {
+      const target = daRsSiteAdminUrl();
+      if (target) window.location.replace(target);
+    }
   }
 
   async firstUpdated() {
-    if (this.autoSubmit) {
+    if (this.autoSubmit && !isDaRsSelected()) {
       const form = this.shadowRoot.querySelector('form');
       if (form) {
         const event = {
@@ -157,13 +166,18 @@ class DaStart extends LitElement {
   }
 
   async goToSite(e) {
+    const { href } = window.location;
+    const current = () => !isDaRsSelected() && window.location.href === href;
+    if (!current()) return;
     const { code, content } = this._templates.find((tpl) => tpl.selected) || this._templates[0];
     const hasDemo = !code.includes('aem-boilerplate');
     if (hasDemo) {
       this._disableCreate = true;
 
       const { source } = await getNx2Api();
+      if (!current()) return;
       const { items } = await source.list(`/${this.org}/${this.site}`);
+      if (!current()) return;
       if (items.length > 0) {
         this._errorText = 'The target site is not empty. Choose no demo content or a different site.';
         this._disableCreate = undefined;
@@ -173,6 +187,7 @@ class DaStart extends LitElement {
       const setStatus = (text) => { this._statusText = text; };
 
       const list = await copyContent(content, this.org, this.site, setStatus);
+      if (!current()) return;
       if (list.some((file) => !file.ok)) {
         this._statusText = 'There was an error copying demo content.';
         return;
@@ -180,12 +195,14 @@ class DaStart extends LitElement {
 
       setStatus('Copying library config');
       const config = await copyConfig(content, this.org, this.site);
+      if (!current()) return;
       if (!config.ok) {
         this._statusText = 'There was an error copying the library config.';
         return;
       }
 
       const previewResult = await previewContent(this.org, this.site, setStatus);
+      if (!current()) return;
       if (previewResult.type === 'error') {
         setStatus('Could not preview all content. Permissions? AEM Code Sync? fstab?');
         return;
@@ -218,6 +235,9 @@ class DaStart extends LitElement {
 
   async submitForm(e) {
     e.preventDefault();
+    const { href } = window.location;
+    const current = () => !isDaRsSelected() && window.location.href === href;
+    if (!current()) return;
     const siteUrl = e.target.action;
 
     // Check if user is signed in
@@ -229,9 +249,17 @@ class DaStart extends LitElement {
     this._loading = true;
 
     const { status: orgLoadStatus } = await loadConfig(this.org);
+    if (!current()) {
+      this._loading = false;
+      return;
+    }
     if (orgLoadStatus === 404) {
       // Check if user has an email address
       const { email } = await window.adobeIMS.getProfile();
+      if (!current()) {
+        this._loading = false;
+        return;
+      }
       if (!email) {
         this._errorText = 'Make sure your profile contains an email address.';
         this._loading = false;
@@ -239,6 +267,10 @@ class DaStart extends LitElement {
       }
 
       const { status: orgSaveStatus } = await saveConfig(this.org, email);
+      if (!current()) {
+        this._loading = false;
+        return;
+      }
       if (orgSaveStatus !== 201) {
         if (orgSaveStatus === 401 || orgSaveStatus === 403) {
           this._errorText = 'You are not authorized to create this DA organization. Check your permissions.';
@@ -250,8 +282,13 @@ class DaStart extends LitElement {
       }
     }
 
+    if (!current()) {
+      this._loading = false;
+      return;
+    }
     const resp = await daFetch(siteUrl, { method: 'PUT' });
     this._loading = false;
+    if (!current()) return;
     if (!resp.ok) {
       if (resp.status === 401 || resp.status === 403) {
         this._errorText = 'You are not authorized to create this site in the corresponding DA organization. Check with the organization administrator.';
@@ -349,6 +386,11 @@ class DaStart extends LitElement {
   }
 
   render() {
+    if (isDaRsSelected()) {
+      const target = daRsSiteAdminUrl();
+      return target ? html`<p>Continue to <a href=${target}>Site Admin</a>.</p>`
+        : html`<p role="alert">Site Admin is unavailable for this configuration.</p>`;
+    }
     return html`
       <img src="/blocks/start/dark-alley.jpg" class="background"/>
       <div class="gradient"></div>
