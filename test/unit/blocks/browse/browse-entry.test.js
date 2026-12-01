@@ -39,6 +39,7 @@ describe('Browse Content opt-in', () => {
   it('switches between site Browse and Content without reloading and keeps nav selection off the URL', async () => {
     await import('../../../../blocks/browse/v2/da-browse/da-browse.js');
     const { href } = window.location;
+    const navPath = document.head.querySelector('meta[name="nav-path"]')?.content;
     const ordinary = document.createElement('div');
     const browse = document.createElement('da-browse');
     const details = { org: 'org', site: 'site', fullpath: '/org/site' };
@@ -112,6 +113,7 @@ describe('Browse Content opt-in', () => {
       await returned.updateComplete;
       expect(returned.details).to.deep.equal(nextDetails);
       expect(document.title).to.equal('Content-authored home title');
+      expect(document.head.querySelector('meta[name="nav-path"]')?.content).to.equal(navPath);
       await whenMounted('.da-browse-content', returned.shadowRoot);
       const returnedList = returned.shadowRoot.querySelector('da-list');
       const item = await whenMounted('da-file-item', returnedList.shadowRoot);
