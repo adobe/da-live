@@ -1,17 +1,18 @@
 import { LitElement, html, nothing } from 'da-lit';
 import { getNx2Api } from '../../../scripts/utils.js';
 import { listFolders, listSites } from './api.js';
-import { conflictsWithCustomEditor } from '../panels/structured-content.js';
 
 class DaConfigFolderPicker extends LitElement {
   static properties = {
     org: { attribute: false },
     initialPath: { attribute: false },
+    initialTarget: { attribute: false },
     excludedPaths: { attribute: false },
-    conflictMappings: { attribute: false },
     _sites: { state: true },
     _site: { state: true },
     _path: { state: true },
+    _editorTarget: { state: true },
+    _searchQuery: { state: true },
     _folders: { state: true },
     _status: { state: true },
     _error: { state: true },
@@ -21,11 +22,13 @@ class DaConfigFolderPicker extends LitElement {
     super();
     this.org = '';
     this.initialPath = '';
+    this.initialTarget = '';
     this.excludedPaths = [];
-    this.conflictMappings = [];
     this._sites = [];
     this._site = '';
     this._path = '';
+    this._editorTarget = '';
+    this._searchQuery = '';
     this._folders = [];
     this._status = 'loading-sites';
     this._error = '';
@@ -38,6 +41,7 @@ class DaConfigFolderPicker extends LitElement {
 
   connectedCallback() {
     super.connectedCallback();
+    this._editorTarget = this.initialTarget;
     this._loadSites();
   }
 
@@ -70,6 +74,7 @@ class DaConfigFolderPicker extends LitElement {
   async _loadFolder(site, path) {
     this._site = site;
     this._path = path;
+    this._searchQuery = '';
     this._status = 'loading-folders';
     this._error = '';
     this._folders = [];
@@ -92,6 +97,7 @@ class DaConfigFolderPicker extends LitElement {
     this._request += 1;
     this._site = '';
     this._path = '';
+    this._searchQuery = '';
     this._folders = [];
     this._status = 'sites-ready';
     this._error = '';
@@ -105,8 +111,32 @@ class DaConfigFolderPicker extends LitElement {
     return this.excludedPaths.includes(path);
   }
 
-  _getConflicts(path) {
-    return conflictsWithCustomEditor(path, this.conflictMappings);
+  _visibleItems() {
+    const items = this._site ? this._folders : this._sites;
+    const query = this._searchQuery.trim().toLocaleLowerCase();
+    return query
+      ? items.filter((item) => (this._site ? item.name : item).toLocaleLowerCase().includes(query))
+      : items;
+  }
+
+  _renderSearch() {
+    return html`
+      <input class="nx-input config-folder-search" type="search" autocomplete="off"
+        aria-label=${this._site ? 'Search folders' : 'Search sites'}
+        placeholder=${this._site ? 'Search folders' : 'Search sites'}
+        .value=${this._searchQuery}
+        @input=${(event) => { this._searchQuery = event.target.value; }}>`;
+  }
+
+  _renderEditorTarget() {
+    return html`
+      <label class="nx-form-field config-editor-target">
+        <span class="config-field-label">Editor</span>
+        <input id="config-editor-target" class="nx-input" type="text" autocomplete="off" required
+          placeholder="/form# or https://example.com/editor" .value=${this._editorTarget}
+          @input=${(event) => { this._editorTarget = event.target.value; }}>
+        <span class="config-field-help">Enter a relative editor path or an absolute URL.</span>
+      </label>`;
   }
 
   _renderBreadcrumbs() {
@@ -130,6 +160,7 @@ class DaConfigFolderPicker extends LitElement {
   }
 
   _renderFolders() {
+    const items = this._visibleItems();
     let content;
     if (this._status === 'loading-sites' || this._status === 'loading-folders') {
       content = html`
@@ -139,6 +170,8 @@ class DaConfigFolderPicker extends LitElement {
         </div>`;
     } else if (this._status === 'sites-error' || this._status === 'folders-error') {
       content = html`<p class="config-folder-error" role="alert">${this._error}</p>`;
+    } else if (this._searchQuery.trim() && !items.length) {
+      content = html`<p class="config-message config-folder-no-results">No ${this._site ? 'folders' : 'sites'} found.</p>`;
     } else if (!this._site && !this._sites.length) {
       content = html`<p class="config-message">No sites are available to browse.</p>`;
     } else if (this._site && !this._folders.length) {
@@ -146,7 +179,7 @@ class DaConfigFolderPicker extends LitElement {
     } else if (!this._site) {
       content = html`
       <ul class="config-folder-list">
-        ${this._sites.map((site) => html`
+        ${items.map((site) => html`
           <li>
             <button type="button" class="nx-action-btn-quiet config-folder-entry config-folder-site-entry"
               aria-label=${`Browse ${site}`} @click=${() => this._loadFolder(site, '')}>
@@ -161,7 +194,7 @@ class DaConfigFolderPicker extends LitElement {
     } else {
       content = html`
       <ul class="config-folder-list">
-        ${this._folders.map((folder) => {
+        ${items.map((folder) => {
     const folderPath = [this._path, folder.name].filter(Boolean).join('/');
     return html`
           <li>
@@ -180,28 +213,27 @@ class DaConfigFolderPicker extends LitElement {
 
   render() {
     const currentPath = this._pathFor();
-    const conflicts = this._getConflicts(currentPath);
     const isExcluded = this._isExcluded(currentPath);
-    const canAdd = !!this._site && !!this._path && !isExcluded && !conflicts.length;
+    const isInitialPath = !!this.initialPath && currentPath === this.initialPath;
+    const hasSelectedPath = !!this._path || isInitialPath;
+    const canAdd = !!this._site && hasSelectedPath && !!this._editorTarget.trim() && !isExcluded;
     return html`
       <nx-dialog class="config-folder-dialog" title="Browse folders" @close=${(event) => {
     if (event.target === event.currentTarget) this._emit('folder-cancel');
   }}>
         <div class="config-folder-picker">
           ${this._site ? this._renderBreadcrumbs() : html`<p class="config-folder-heading">Choose a site</p>`}
+          ${this._site ? this._renderEditorTarget() : nothing}
+          ${this._renderSearch()}
           ${this._renderFolders()}
           ${this._site && this._path && isExcluded
     ? html`<p class="config-folder-error" role="status">This folder is already configured.</p>` : nothing}
-            ${this._site && this._path && conflicts.length ? html`
-              <p class="config-folder-error" role="status">
-                This folder is already mapped to another editor: ${conflicts[0].editor}
-              </p>` : nothing}
         </div>
         <button type="button" slot="actions" class="nx-form-btn-secondary"
           @click=${() => this._emit('folder-cancel')}>Cancel</button>
         <button type="button" slot="actions" class="nx-form-btn-primary" ?disabled=${!canAdd}
-          @click=${() => this._emit('folder-selected', { path: currentPath })}>
-          ${this.initialPath ? 'Update folder' : 'Add this folder'}
+          @click=${() => this._emit('folder-selected', { path: currentPath, target: this._editorTarget })}>
+          ${this.initialPath ? 'Update mapping' : 'Add mapping'}
         </button>
       </nx-dialog>`;
   }

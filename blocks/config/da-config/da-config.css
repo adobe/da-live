@@ -351,6 +351,11 @@
   overflow-wrap: anywhere;
 }
 
+.config-table-editor-target .config-table-text {
+  min-width: 32ch;
+  max-width: 48ch;
+}
+
 /* Pinned to the right edge so Edit and Remove stay in view while wide tables scroll. */
 .config-table-actions {
   position: sticky;
