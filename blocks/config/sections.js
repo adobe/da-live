@@ -104,7 +104,7 @@ export const TABS = [
       },
       {
         id: 'structured-content',
-        label: 'Structured Content',
+        label: 'Editor Config',
         scopes: [ORG],
         store: config(SHEETS.data),
         docs: 'https://www.aem.live/docs/ew/administering/structured-content',
@@ -154,7 +154,7 @@ export function tabsForScope(scope) {
     .filter((tab) => tab.sections.length > 0);
 }
 
-// Prefer a visible sibling when `sectionId` is hidden in this scope (e.g. Structured Content at
+// Prefer a visible sibling when `sectionId` is hidden in this scope (e.g. Editor Config at
 // site scope); otherwise fall back to the first visible section.
 export function resolveSelection(tabs, sectionId) {
   const tab = tabs.find((t) => t.sections.some((s) => s.id === sectionId));
