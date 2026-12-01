@@ -5,8 +5,6 @@ import { getBrowseComponent } from './utils.js';
 
 const { hashChange, loadStyle } = await import(`${getNx()}/utils/utils.js`);
 
-const V2_NAV_PATH = '/nx/fragments/browse2-nav';
-
 function takeGreeting(el) {
   const section = el.closest('.section')?.nextElementSibling;
   const greeting = section?.querySelector('div.greeting');
@@ -25,17 +23,6 @@ function takeBrowseBlocks(el) {
     if (!tiles.entries.length) tiles = initTiles(landing);
   }
   return { greeting: takeGreeting(el), tiles: tiles.entries.length ? tiles : undefined };
-}
-
-// to be removed when the v2 nav is fully integrated
-function useV2Nav() {
-  if (document.head.querySelector('meta[name="nav-path"]')) return;
-  const meta = document.createElement('meta');
-  meta.name = 'nav-path';
-  meta.content = V2_NAV_PATH;
-  document.head.append(meta);
-  const nav = document.querySelector('header nx-nav');
-  if (typeof nav?.loadNav === 'function') nav.loadNav();
 }
 
 async function loadLandingStyles() {
@@ -74,10 +61,7 @@ async function loadComponent(el, cmpName, pathDetails, surface, { greeting, tile
   // Swapping views — remove whichever component is currently mounted.
   el.querySelector('da-sites, da-browse, .landing')?.remove();
   if (cmpName === 'da-sites') await import('./da-sites/da-sites.js');
-  else {
-    useV2Nav();
-    await import('./da-browse/da-browse.js');
-  }
+  else await import('./da-browse/da-browse.js');
   const cmp = document.createElement(cmpName);
   cmp.details = pathDetails;
   if (cmpName === 'da-sites') {
