@@ -184,8 +184,9 @@ describe('DaNew', () => {
       const savedFetch = window.fetch;
       const sendEvents = [];
       el.sendNewItem = (item) => sendEvents.push(item);
-      window.fetch = async (url) => {
+      window.fetch = async (url, opts) => {
         if (String(url).includes('/ping/')) return new Response('', { status: 200 });
+        if (opts?.method === 'HEAD') return new Response(null, { status: 404 });
         return new Response('ok', { status: 200 });
       };
 
@@ -209,8 +210,9 @@ describe('DaNew', () => {
       const savedFetch = window.fetch;
       const sendEvents = [];
       el.sendNewItem = (item) => sendEvents.push(item);
-      window.fetch = async (url) => {
+      window.fetch = async (url, opts) => {
         if (String(url).includes('/ping/')) return new Response('', { status: 200 });
+        if (opts?.method === 'HEAD') return new Response(null, { status: 404 });
         return new Response('ok', { status: 200 });
       };
 
@@ -232,8 +234,9 @@ describe('DaNew', () => {
       const savedFetch = window.fetch;
       const sendEvents = [];
       el.sendNewItem = (item) => sendEvents.push(item);
-      window.fetch = async (url) => {
+      window.fetch = async (url, opts) => {
         if (String(url).includes('/ping/')) return new Response('', { status: 200 });
+        if (opts?.method === 'HEAD') return new Response(null, { status: 404 });
         return new Response('ok', { status: 200 });
       };
 
@@ -255,8 +258,9 @@ describe('DaNew', () => {
       el.sendNewItem = () => {};
 
       const savedFetch = window.fetch;
-      window.fetch = async (url) => {
+      window.fetch = async (url, opts) => {
         if (String(url).includes('/ping/')) return new Response('', { status: 200 });
+        if (opts?.method === 'HEAD') return new Response(null, { status: 404 });
         return new Response('ok', { status: 200 });
       };
 
@@ -268,6 +272,141 @@ describe('DaNew', () => {
       }
 
       expect(target.value).to.equal('');
+    });
+  });
+
+  describe('media replacement', () => {
+    let el;
+    let savedFetch;
+    let requests;
+    let items;
+    let headStatus;
+    let saveStatus;
+    let lookupError;
+
+    beforeEach(() => {
+      el = new DaNew();
+      el.fullpath = '/org/repo/shared-media';
+      el.permissions = ['write'];
+      requests = [];
+      items = [];
+      headStatus = 200;
+      saveStatus = 200;
+      lookupError = null;
+      el.addEventListener('newitem', ({ detail }) => items.push(detail.item));
+      savedFetch = window.fetch;
+      window.fetch = async (url, opts) => {
+        if (String(url).includes('/ping/')) return new Response('', { status: 200 });
+        requests.push({ url: String(url), method: opts?.method, body: opts?.body });
+        if (opts?.method === 'HEAD') {
+          if (lookupError) throw lookupError;
+          return new Response(null, { status: headStatus });
+        }
+        return new Response(null, { status: saveStatus });
+      };
+      document.body.append(el);
+    });
+
+    afterEach(() => {
+      el.remove();
+      window.fetch = savedFetch;
+    });
+
+    async function selectFile(name = 'ws-walkability.pdf') {
+      const file = new File(['replacement PDF'], name, { type: 'application/pdf' });
+      const target = { files: [file], value: name };
+      await el.handleAddFile({ target });
+      await el.updateComplete;
+      return target;
+    }
+
+    it('asks before writing an existing PDF, even without a loaded folder listing', async () => {
+      const target = await selectFile('WS Walkability!.pdf');
+      expect(requests.map(({ method }) => method)).to.deep.equal(['HEAD']);
+      expect(items).to.deep.equal([]);
+      const dialog = el.shadowRoot.querySelector('da-confirm-dialog');
+      expect(dialog).to.exist;
+      expect(dialog.title).to.equal('Replace 1 existing item');
+      expect(dialog.textContent).to.contain('ws-walkability.pdf');
+      expect(dialog.textContent).to.contain('already exists and will be replaced');
+      expect(el.shadowRoot.querySelector('.da-actions-new-button').disabled).to.be.true;
+      expect(target.value).to.equal('');
+    });
+
+    it('uploads once to the checked destination only after Replace', async () => {
+      await selectFile();
+      const dialog = el.shadowRoot.querySelector('da-confirm-dialog');
+      el.fullpath = '/org/repo/another-folder';
+      await Promise.all([dialog.action.click(), dialog.action.click()]);
+      await el.updateComplete;
+      expect(requests.map(({ method }) => method)).to.deep.equal(['HEAD', 'POST']);
+      expect(requests[1].url).to.equal('https://admin.da.live/source/org/repo/shared-media/ws-walkability.pdf');
+      expect(await requests[1].body.get('data').text()).to.equal('replacement PDF');
+      expect(items).to.deep.equal([{
+        name: 'ws-walkability',
+        path: '/org/repo/shared-media/ws-walkability.pdf',
+        ext: 'pdf',
+      }]);
+      expect(el.shadowRoot.querySelector('da-confirm-dialog')).to.be.null;
+    });
+
+    it('does not upload on Cancel and allows selecting the same PDF again', async () => {
+      await selectFile();
+      const dialog = el.shadowRoot.querySelector('da-confirm-dialog');
+      await dialog.updateComplete;
+      dialog.shadowRoot.querySelector('.nx-form-btn-secondary').click();
+      await el.updateComplete;
+      expect(el.shadowRoot.querySelector('da-confirm-dialog')).to.be.null;
+      expect(el.shadowRoot.querySelector('.da-actions-new-button').disabled).to.be.false;
+      expect(items).to.deep.equal([]);
+      await selectFile();
+      expect(requests.map(({ method }) => method)).to.deep.equal(['HEAD', 'HEAD']);
+      expect(el.shadowRoot.querySelector('da-confirm-dialog')).to.exist;
+    });
+
+    it('checks the sanitized destination and uploads a new PDF only after a 404', async () => {
+      headStatus = 404;
+      await selectFile('WS Walkability!.pdf');
+      expect(requests.map(({ method }) => method)).to.deep.equal(['HEAD', 'POST']);
+      expect(requests.map(({ url }) => url)).to.deep.equal([
+        'https://admin.da.live/source/org/repo/shared-media/ws-walkability.pdf',
+        'https://admin.da.live/source/org/repo/shared-media/ws-walkability.pdf',
+      ]);
+      expect(items).to.have.length(1);
+      expect(el.shadowRoot.querySelector('da-confirm-dialog')).to.be.null;
+    });
+
+    [401, 403, 500].forEach((status) => {
+      it(`refuses to upload and shows an error when the existence check returns ${status}`, async () => {
+        headStatus = status;
+        await selectFile();
+        expect(requests.map(({ method }) => method)).to.deep.equal(['HEAD']);
+        expect(items).to.deep.equal([]);
+        expect(el.shadowRoot.querySelector('[role="alert"]').textContent).to.contain(String(status));
+        expect(el.shadowRoot.querySelector('.da-actions-new-button').disabled).to.be.false;
+      });
+    });
+
+    it('surfaces network failures without uploading and clears the error on retry', async () => {
+      lookupError = new TypeError('Failed to fetch');
+      await selectFile();
+      expect(requests.map(({ method }) => method)).to.deep.equal(['HEAD']);
+      expect(el.shadowRoot.querySelector('[role="alert"]').textContent).to.contain('Failed to fetch');
+      lookupError = null;
+      headStatus = 404;
+      await selectFile();
+      expect(items).to.have.length(1);
+      expect(el.shadowRoot.querySelector('[role="alert"]')).to.be.null;
+    });
+
+    it('does not announce success when replacing the PDF fails', async () => {
+      await selectFile();
+      saveStatus = 503;
+      await el.shadowRoot.querySelector('da-confirm-dialog').action.click();
+      await el.updateComplete;
+      expect(items).to.deep.equal([]);
+      expect(el.shadowRoot.querySelector('[role="alert"]').textContent).to.contain('503');
+      expect(el.shadowRoot.querySelector('.da-actions-new-button').disabled).to.be.false;
     });
   });
 
