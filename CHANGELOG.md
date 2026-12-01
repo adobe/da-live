@@ -1,3 +1,10 @@
+## [1.40.2](https://github.com/adobe/da-live/compare/v1.40.1...v1.40.2) (2026-12-01)
+
+
+### Bug Fixes
+
+* confirm replacement for New Media uploads ([#1824](https://github.com/adobe/da-live/issues/1824)) ([ffffb2b](https://github.com/adobe/da-live/commit/ffffb2be72effecf6d4d3006b11cf8cb8fdb6094))
+
 ## [1.40.1](https://github.com/adobe/da-live/compare/v1.40.0...v1.40.1) (2026-12-01)
 
 
