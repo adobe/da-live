@@ -207,7 +207,7 @@ describe('da-permissions-cards', () => {
     expect(allPillItems(el)).to.have.length(20);
   });
 
-  it('uses each rule comment as hover text without changing group labels', async () => {
+  it('provides each rule comment separately without changing group labels', async () => {
     const rules = [
       { path: 'CONFIG', groups: 'support/group, support/other', actions: 'read', comments: ' Adobe Support ' },
       { path: 'CONFIG', groups: 'support/group', actions: 'write', comments: 'Support admins' },
@@ -223,7 +223,7 @@ describe('da-permissions-cards', () => {
     const items = (path, level) => el.shadowRoot
       .querySelector(`article[data-path="${path}"] .level-row[data-level="${level}"] nx-pills`).items;
 
-    expect(items('CONFIG', 'read').map(({ label, title }) => [label, title])).to.deep.equal([
+    expect(items('CONFIG', 'read').map(({ label, comment }) => [label, comment])).to.deep.equal([
       ['support/group', 'Adobe Support'],
       ['support/other', 'Adobe Support'],
       ['rugh@adobe.com', ''],
@@ -232,9 +232,9 @@ describe('da-permissions-cards', () => {
       ['null@example.com', ''],
       ['support/group', 'Another rule'],
     ]);
-    expect(items('CONFIG', 'write')[0].title).to.equal('Support admins');
-    expect(items('CONFIG', 'none')[0].title).to.equal('Access denied');
-    expect(items('/ + **', 'read')[0].title).to.equal('Content support');
+    expect(items('CONFIG', 'write')[0].comment).to.equal('Support admins');
+    expect(items('CONFIG', 'none')[0].comment).to.equal('Access denied');
+    expect(items('/ + **', 'read')[0].comment).to.equal('Content support');
   });
 
   it('keeps inherited comments separate from direct rules and aligned after filtering', async () => {
@@ -249,9 +249,9 @@ describe('da-permissions-cards', () => {
     const slots = buildSlots(rules, 's');
     const el = await mount({ slots });
     const row = () => el.shadowRoot.querySelector('.level-row[data-level="read"]');
-    expect(row().querySelector('.direct-pills').items.map(({ title }) => title))
+    expect(row().querySelector('.direct-pills').items.map(({ comment }) => comment))
       .to.deep.equal(['', 'First user', 'Second user']);
-    expect(row().querySelector('.inherited-pills').items.map(({ label, title }) => [label, title]))
+    expect(row().querySelector('.inherited-pills').items.map(({ label, comment }) => [label, comment]))
       .to.deep.equal([
         ['support/inherited', 'Org support'],
         ['support/other', 'Other support'],
@@ -260,12 +260,12 @@ describe('da-permissions-cards', () => {
 
     el.slots = filterSlots(slots, 'second@');
     await el.updateComplete;
-    expect(row().querySelector('.direct-pills').items.map(({ label, title }) => [label, title]))
+    expect(row().querySelector('.direct-pills').items.map(({ label, comment }) => [label, comment]))
       .to.deep.equal([['second@example.com', 'Second user']]);
 
     el.slots = filterSlots(slots, 'support/other');
     await el.updateComplete;
-    expect(row().querySelector('.inherited-pills').items.map(({ label, title }) => [label, title]))
+    expect(row().querySelector('.inherited-pills').items.map(({ label, comment }) => [label, comment]))
       .to.deep.equal([['support/other', 'Other support']]);
   });
 
