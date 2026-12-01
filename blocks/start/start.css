@@ -18,10 +18,8 @@ main:has(.start-page) {
     var(--s2-gray-25);
 }
 
-.start-page,
-.app-frame .section.start-page {
+.start-page {
   box-sizing: border-box;
-  display: flex;
   flex-direction: column;
   justify-content: safe center;
   width: 100%;
@@ -30,6 +28,11 @@ main:has(.start-page) {
   min-height: 100%;
   margin-inline: auto;
   padding: var(--s2-spacing-400);
+}
+
+.start-page:not([data-status]),
+.app-frame .section.start-page:not([data-status]) {
+  display: flex;
 }
 
 .start-page > *,

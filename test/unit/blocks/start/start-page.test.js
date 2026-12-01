@@ -77,6 +77,38 @@ describe('authored Start page', () => {
     expect(document.title).to.equal('Content-authored start title');
   });
 
+  it('keeps authored content hidden until the section finishes loading', () => {
+    const meta = document.createElement('meta');
+    meta.content = 'edge-delivery';
+    const shared = new CSSStyleSheet();
+    shared.replaceSync(`html:has(meta[content="edge-delivery"]) {
+      main > div, div[data-status] { display: none; }
+      .section { display: block; }
+    }`);
+    document.adoptedStyleSheets.push(shared);
+    container.className = 'app-frame';
+    surface.className = 'section';
+    surface.dataset.status = 'decorated';
+    surface.querySelector('da-greeting').replaceWith(Object.assign(document.createElement('div'), {
+      className: 'greeting',
+      textContent: 'user Welcome, [firstname]',
+    }));
+    document.head.append(meta);
+
+    try {
+      init(entry);
+      expect(getComputedStyle(surface).display).to.equal('none');
+      expect(surface.querySelector('.greeting').getBoundingClientRect().height).to.equal(0);
+      expect(surface.querySelector('.nx-cards').getBoundingClientRect().height).to.equal(0);
+
+      delete surface.dataset.status;
+      expect(getComputedStyle(surface).display).to.equal('flex');
+      expect(surface.querySelector('.nx-cards').getBoundingClientRect().height).to.be.greaterThan(0);
+    } finally {
+      meta.remove();
+    }
+  });
+
   it('centers content despite the shared section rule and keeps overflowing content accessible', () => {
     const meta = document.createElement('meta');
     meta.content = 'edge-delivery';
