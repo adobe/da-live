@@ -73,6 +73,104 @@
   color: var(--s2-gray-700);
 }
 
+.config-folder-picker {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2-spacing-200);
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+}
+
+.config-folder-heading {
+  margin: 0;
+}
+
+.config-folder-navigation {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--s2-spacing-100);
+  min-width: 0;
+}
+
+.config-folder-back {
+  flex: 0 0 auto;
+  padding-inline: 0 !important;
+}
+
+.config-folder-breadcrumbs {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0;
+  min-width: 0;
+}
+
+.config-folder-breadcrumbs .config-folder-crumb {
+  min-width: 0;
+  padding-inline: 0 !important;
+}
+
+.config-folder-crumb-separator {
+  flex: 0 0 auto;
+  padding-inline: 2px;
+  color: var(--s2-gray-600);
+}
+
+.config-folder-list-viewport {
+  height: 18rem;
+  max-height: 40vh;
+  overflow: auto;
+}
+
+.config-folder-list-viewport .config-folder-loading {
+  height: 100%;
+  padding: 0;
+}
+
+.config-folder-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2-spacing-100);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.config-folder-list li {
+  display: flex;
+  align-items: stretch;
+  gap: 0;
+}
+
+.config-folder-entry {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  padding: var(--s2-spacing-100);
+  justify-content: flex-start;
+  text-align: start;
+  gap: var(--s2-spacing-75);
+}
+
+.config-folder-entry-chevron {
+  flex: 0 0 auto;
+  color: var(--s2-gray-600);
+  font-size: 18px;
+}
+
+.config-folder-site-entry svg {
+  flex: 0 0 auto;
+  width: 16px;
+  height: 16px;
+}
+
+.config-folder-error {
+  margin: 0;
+  color: var(--s2-red-800, #b40000);
+}
+
 /* Bordered boxes: settings list, row list and save bar. */
 .config-settings,
 .config-table-wrap,
@@ -384,7 +482,8 @@
 }
 
 /* nx-dialog's documented way to widen it; the form then fills the panel width. */
-.config-row-dialog {
+.config-row-dialog,
+.config-folder-dialog {
   --nx-dialog-max-width: 600px;
 }
 

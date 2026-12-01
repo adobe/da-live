@@ -14,6 +14,7 @@ import experienceWorkspace from './panels/experience-workspace.js';
 import { blocks, templates, icons, placeholders } from './panels/library.js';
 import plugins from './panels/plugins.js';
 import prepare from './panels/prepare.js';
+import structuredContent from './panels/structured-content.js';
 import translation from './panels/translation.js';
 
 export const ORG = 'org';
@@ -101,6 +102,14 @@ export const TABS = [
         docs: 'https://www.aem.live/docs/ew/da-is-ew',
         panel: experienceWorkspace,
       },
+      {
+        id: 'structured-content',
+        label: 'Structured Content',
+        scopes: [ORG],
+        store: config(SHEETS.data),
+        docs: 'https://www.aem.live/docs/ew/administering/structured-content',
+        panel: structuredContent,
+      },
     ],
   },
   {
@@ -145,11 +154,14 @@ export function tabsForScope(scope) {
     .filter((tab) => tab.sections.length > 0);
 }
 
-// The first visible section when `sectionId` is unset, unknown or not shown in this scope (e.g.
-// a site-only section after switching to the org).
+// Prefer a visible sibling when `sectionId` is hidden in this scope (e.g. Structured Content at
+// site scope); otherwise fall back to the first visible section.
 export function resolveSelection(tabs, sectionId) {
   const tab = tabs.find((t) => t.sections.some((s) => s.id === sectionId));
   if (tab) return { tab, section: tab.sections.find((s) => s.id === sectionId) };
+  const parent = TABS.find((t) => t.sections.some((s) => s.id === sectionId));
+  const visibleParent = tabs.find((t) => t.id === parent?.id);
+  if (visibleParent) return { tab: visibleParent, section: visibleParent.sections[0] };
   const [first] = tabs;
   return { tab: first ?? null, section: first?.sections[0] ?? null };
 }

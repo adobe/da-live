@@ -4,11 +4,13 @@ import { fieldStates, pendingChanges, pendingBySheet } from '../../../../blocks/
 import { renderField } from '../../../../blocks/config/editors/fields.js';
 import {
   rowStates, cleanRow, rowErrors, renderRowDialog, renderRows, cellText, listColumns, matches,
-  mergeRows,
+  mergeRows, rowsToSave,
 } from '../../../../blocks/config/editors/rows.js';
 import prepare from '../../../../blocks/config/panels/prepare.js';
 import translation from '../../../../blocks/config/panels/translation.js';
 import plugins from '../../../../blocks/config/panels/plugins.js';
+import structuredContent, { isStructuredContentMapping, mappingPath, mappingValue } from '../../../../blocks/config/panels/structured-content.js';
+import { getConfiguredEditor } from '../../../../blocks/shared/da-file-item/edit-path.js';
 import { icons } from '../../../../blocks/config/panels/library.js';
 import { toPreviewProxyUrl } from '../../../../blocks/shared/preview-proxy.js';
 import { renderFileStatus, renderLibraryStatus } from '../../../../blocks/config/editors/file-status.js';
@@ -94,6 +96,49 @@ describe('rows', () => {
       { row: B, inherited: true },
       { row: C, index: 0 },
     ]);
+  });
+
+  describe('Structured Content mappings', () => {
+    const formMapping = { key: 'editor.path', value: '/org/site/docs=https://da.live/form#' };
+    const customEditor = { key: 'editor.path', value: '/org/site/blog=https://example.com/editor' };
+
+    it('owns only mappings for the Structured Content editor', () => {
+      expect([isStructuredContentMapping(formMapping), isStructuredContentMapping(customEditor)])
+        .to.deep.equal([true, false]);
+      expect(mappingPath(formMapping.value)).to.equal('/org/site/docs');
+      expect(mappingValue('/org/site/assets')).to.equal('/org/site/assets/=https://da.live/form#');
+      expect(structuredContent.validate(formMapping)).to.deep.equal({});
+      expect(structuredContent.validate({ ...formMapping, value: '/org/site=https://da.live/form#' }))
+        .to.have.keys('value');
+    });
+
+    it('preserves unrelated editor.path rows when saving mappings', () => {
+      expect(rowsToSave(structuredContent, sheet([customEditor, formMapping]), [
+        { key: 'editor.path', value: '/org/site/assets/=https://da.live/form#' },
+      ], 'data')).to.deep.equal([
+        customEditor,
+        { key: 'editor.path', value: '/org/site/assets/=https://da.live/form#' },
+      ]);
+    });
+
+    it('does not match a similarly named sibling folder', () => {
+      const mapping = mappingValue('/org/site/docs');
+      expect(getConfiguredEditor('/org/site/docs/article.html', [mapping], '/sheet')).to.equal('https://da.live/form#');
+      expect(getConfiguredEditor('/org/site/docs-archive/article.html', [mapping], '/sheet')).to.equal('/sheet');
+    });
+
+    it('allows a Structured Content mapping to override a broader custom editor', () => {
+      const custom = { key: 'editor.path', value: '/org/site=https://example.com/editor' };
+      const selectedPath = '/org/site/docs';
+      expect(structuredContent.folderPicker.conflictFor(selectedPath, [custom])).to.have.length(0);
+    });
+
+    it('reports folders already mapped to a custom editor', () => {
+      const custom = { key: 'editor.path', value: '/org/site/docs=https://example.com/editor' };
+      expect(structuredContent.folderPicker.conflictFor('/org/site/docs', [custom])).to.have.length(1);
+      expect(structuredContent.folderPicker.conflictFor('/org/site/docs/article', [custom])).to.have.length(0);
+      expect(structuredContent.folderPicker.conflictFor('/org/site/docs-archive', [custom])).to.have.length(0);
+    });
   });
 
   it('marks pending rows dirty only when they differ from the saved rows', () => {
