@@ -33,7 +33,10 @@ async function convertAndSave({ state, path, save }) {
       return toFailure({ error: `${CONVERT_FAILED}: ${error}` });
     }
     const result = await save({ path, html });
-    return result?.ok ? SAVED : toFailure(result);
+    if (result?.ok) {
+      return SAVED;
+    }
+    return toFailure(result);
   } catch (thrown) {
     return toFailure({ error: thrown?.message });
   }
@@ -163,8 +166,11 @@ export function attachPersistence(editor, { path, save = saveSourceHtml } = {}) 
     if (isSavedThrough(target)) {
       return SAVED;
     }
+    if (lastFailure) {
+      return lastFailure;
+    }
     // A save that stopped with an unexpected error leaves no failure to report.
-    return lastFailure ?? NOT_SAVED;
+    return NOT_SAVED;
   }
 
   /** Stops new saves. Saves that were already requested still run. */
