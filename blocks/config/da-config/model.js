@@ -1,7 +1,7 @@
 // What the editor shows and writes for the selected section, derived from the registry entry and
 // the loaded data. Pure functions: the element (da-config.js) owns the state and passes it in.
 
-import { getRows, getValue, SHEETS, applyValues, setRows } from '../sheets.js';
+import { getValue, applyValues, setRows } from '../sheets.js';
 import { inFile, inherits, sheetFor } from '../stores.js';
 import { fieldStates, pendingBySheet } from '../editors/settings.js';
 import { mergeRows, ownedRows, rowStates, rowsToSave } from '../editors/rows.js';
@@ -64,19 +64,6 @@ export function mutationFor({ store, part, panel }, edit) {
       const { saved: base, rows: mine } = edit.list;
       const merged = mergeRows(panel, { base, mine, theirs: ownedRows(panel, json, sheet) });
       if (merged.conflict) return { config: json, changed: false, conflict: true };
-      const { conflictFor, pathOf } = panel.folderPicker ?? {};
-      if (conflictFor && pathOf) {
-        const id = panel.idOf ?? ((row) => row[panel.idKey]);
-        const savedById = new Map(base.map((row) => [id(row), row]));
-        const changedRows = mine.filter((row) => {
-          const saved = savedById.get(id(row));
-          return !saved || JSON.stringify(saved) !== JSON.stringify(row);
-        });
-        const mappings = getRows(json, SHEETS.data);
-        if (changedRows.some((row) => conflictFor(pathOf(row), mappings).length)) {
-          return { config: json, changed: false, conflict: true };
-        }
-      }
       return setRows(json, rowsToSave(panel, json, merged.rows, sheet), sheet);
     }
     return Object.entries(pendingBySheet(edit.states, sheet)).reduce((done, [name, changes]) => {

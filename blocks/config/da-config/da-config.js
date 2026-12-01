@@ -15,7 +15,6 @@ import { siteNames } from '../../permissions/utils.js';
 import { renderSettings } from '../editors/settings.js';
 import { renderFileStatus, renderLibraryStatus } from '../editors/file-status.js';
 import { cleanRow, matches, rowErrors, renderRows, renderRowDialog } from '../editors/rows.js';
-import { getRows, SHEETS } from '../sheets.js';
 import {
   editorContext, editState, mutationFor, needsSetup, inheritanceText, panelKey,
 } from './model.js';
@@ -365,28 +364,23 @@ class DaConfig extends LitElement {
   _openFolderPicker(index, row) {
     const { folderPicker } = this._ctx.panel;
     const { rows } = this._edit.list;
-    const { pathOf } = folderPicker;
+    const { pathOf, targetOf } = folderPicker;
     const initialPath = pathOf(row);
-    const dataRows = getRows(this._configs.org, SHEETS.data);
     this._picker = {
       index,
       initialPath,
+      initialTarget: targetOf?.(row) ?? '',
       excludedPaths: rows
         .filter((_, rowIndex) => rowIndex !== index)
         .map(folderPicker.pathOf),
-      conflictMappings: dataRows,
     };
   }
 
   _onFolderSelected({ detail }) {
     if (!this._picker) return;
-    const { conflictFor } = this._ctx.panel.folderPicker;
-    const dataRows = getRows(this._configs.org, SHEETS.data);
-    const conflicts = conflictFor?.(detail.path, dataRows) ?? [];
-    if (conflicts.length) return;
     const { index } = this._picker;
     const { rows } = this._edit.list;
-    const row = this._ctx.panel.folderPicker.rowFor(detail.path);
+    const row = this._ctx.panel.folderPicker.rowFor(detail.path, detail.target);
     this._rows = index === null
       ? [...rows, row]
       : rows.map((item, rowIndex) => (rowIndex === index ? row : item));
@@ -555,8 +549,8 @@ class DaConfig extends LitElement {
         <da-config-folder-picker
           .org=${this.org}
           .initialPath=${this._picker.initialPath}
+          .initialTarget=${this._picker.initialTarget}
           .excludedPaths=${this._picker.excludedPaths}
-          .conflictMappings=${this._picker.conflictMappings}
           @folder-selected=${(e) => this._onFolderSelected(e)}
           @folder-cancel=${() => { this._picker = null; }}>
         </da-config-folder-picker>` : nothing}

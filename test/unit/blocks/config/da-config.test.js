@@ -352,7 +352,7 @@ describe('da-config', () => {
 
     q('.config-tabs-primary').dispatchEvent(new CustomEvent('change', { detail: { value: 'workspace' } }));
     await el.updateComplete;
-    expect(values('.config-tabs-secondary')).to.deep.equal(['experience-workspace', 'structured-content']);
+    expect(values('.config-tabs-secondary')).to.deep.equal(['experience-workspace', 'editor-config']);
   });
 
   it('keeps Experience Workspace as the only Workspace section at site scope', async () => {
@@ -446,9 +446,89 @@ describe('da-config', () => {
     expect(new URL(window.location.href).searchParams.get('tab')).to.equal('experience-workspace');
   });
 
-  it('browses, adds and edits folder mappings without replacing other editor.path values', async () => {
-    const custom = { key: 'editor.path', value: '/org/alpha/blog=https://example.com/editor' };
-    const existing = { key: 'editor.path', value: '/org/alpha/docs=https://da.live/form#' };
+  it('searches loaded sites and immediate folders, resetting search on navigation', async () => {
+    mockFetch({
+      sitesFor: (org, href) => {
+        const parts = href.split('/list/')[1].split('/').filter(Boolean);
+        if (parts.length === 1) return [{ name: 'alpha' }, { name: 'beta' }];
+        if (parts[1] === 'alpha' && parts.length === 2) return [{ name: 'assets' }, { name: 'docs' }];
+        return [];
+      },
+    });
+    el.org = 'search';
+    el._sectionId = 'editor-config';
+    await ready();
+
+    q('.config-add-btn').click();
+    await el.updateComplete;
+    const picker = q('da-config-folder-picker');
+    await waitUntil(() => picker._status === 'sites-ready', picker);
+    const submit = () => picker.querySelector('nx-dialog .nx-form-btn-primary');
+    const search = () => picker.querySelector('.config-folder-search');
+    const enterSearch = async (value) => {
+      search().value = value;
+      search().dispatchEvent(new Event('input', { bubbles: true }));
+      await picker.updateComplete;
+    };
+
+    expect(search().getAttribute('placeholder')).to.equal('Search sites');
+    expect(submit().textContent.trim()).to.equal('Add mapping');
+    expect(submit().disabled).to.equal(true);
+    await enterSearch('BETA');
+    expect([...picker.querySelectorAll('.config-folder-site-entry')]
+      .map((button) => button.getAttribute('aria-label'))).to.deep.equal(['Browse beta']);
+    await enterSearch('not-a-site');
+    expect(picker.querySelector('.config-folder-no-results').textContent.trim()).to.equal('No sites found.');
+
+    await enterSearch('alpha');
+    picker.querySelector('[aria-label="Browse alpha"]').click();
+    await waitUntil(() => picker._status === 'folders-ready' && picker._site === 'alpha', picker);
+    expect(search().value).to.equal('');
+    expect(search().getAttribute('placeholder')).to.equal('Search folders');
+    expect(submit().disabled).to.equal(true);
+
+    await enterSearch('doc');
+    expect([...picker.querySelectorAll('.config-folder-entry')]
+      .map((button) => button.getAttribute('aria-label'))).to.deep.equal(['Open docs']);
+    await enterSearch('not-a-folder');
+    expect(picker.querySelector('.config-folder-no-results').textContent.trim()).to.equal('No folders found.');
+
+    await enterSearch('docs');
+    picker.querySelector('[aria-label="Open docs"]').click();
+    await waitUntil(() => picker._status === 'folders-ready' && picker._path === 'docs', picker);
+    expect(search().value).to.equal('');
+    expect(search().getAttribute('placeholder')).to.equal('Search folders');
+    picker.excludedPaths = ['/search/alpha/docs'];
+    picker.requestUpdate();
+    await picker.updateComplete;
+    const target = picker.querySelector('#config-editor-target');
+    target.value = '   ';
+    target.dispatchEvent(new Event('input', { bubbles: true }));
+    await picker.updateComplete;
+    expect(submit().disabled).to.equal(true);
+    target.value = '/form#';
+    target.dispatchEvent(new Event('input', { bubbles: true }));
+    await picker.updateComplete;
+    expect(submit().disabled).to.equal(true);
+    picker.excludedPaths = [];
+    picker.requestUpdate();
+    await picker.updateComplete;
+    expect(submit().disabled).to.equal(false);
+    expect(submit().textContent.trim()).to.equal('Add mapping');
+
+    picker.querySelector('.config-folder-crumb').click();
+    await waitUntil(() => picker._status === 'folders-ready' && !picker._path, picker);
+    expect(search().value).to.equal('');
+    await enterSearch('alpha');
+    picker.querySelector('.config-folder-back').click();
+    await picker.updateComplete;
+    expect(search().value).to.equal('');
+    expect(search().getAttribute('placeholder')).to.equal('Search sites');
+  });
+
+  it('browses, adds and edits generic editor.path mappings', async () => {
+    const custom = { key: 'editor.path', value: '/org/alpha/blog/=/blog-editor?token=a=b#' };
+    const existing = { key: 'editor.path', value: '/org/alpha/docs/=https://example.com/editor?token=a=b' };
     const puts = mockFetch({
       configFor: () => multi('data', [custom, existing]),
       sitesFor: (org, href) => {
@@ -459,10 +539,14 @@ describe('da-config', () => {
       },
     });
     el.org = 'org';
-    el._sectionId = 'structured-content';
+    el._sectionId = 'editor-config';
     await ready();
+    expect([...el.shadowRoot.querySelectorAll('.config-table thead th')]
+      .slice(0, 2).map((header) => header.textContent.trim())).to.deep.equal(['Folder', 'Editor']);
+    expect(q('.config-add-btn').textContent.trim()).to.equal('Add mapping');
+    expect(q('nx-search.config-search').getAttribute('placeholder')).to.equal('Search folders or editors');
 
-    const browse = async (path) => {
+    const browse = async (path, target) => {
       const picker = q('da-config-folder-picker');
       await waitUntil(() => picker._status !== 'loading-sites', picker);
       if (picker._site) {
@@ -479,39 +563,89 @@ describe('da-config', () => {
         folder.click();
         await waitUntil(() => picker._status === 'folders-ready' && picker._path === folderPath, picker);
       }
-      expect(el.shadowRoot.querySelectorAll('.config-table tbody tr')).to.have.length(1);
-      expect(picker.querySelector('nx-dialog .nx-form-btn-primary').textContent.trim())
-        .to.equal(picker.initialPath ? 'Update folder' : 'Add this folder');
+      const targetInput = picker.querySelector('#config-editor-target');
+      if (target !== undefined) {
+        targetInput.value = target;
+        targetInput.dispatchEvent(new Event('input', { bubbles: true }));
+        await picker.updateComplete;
+      }
+      if (!picker.initialPath) expect(picker.querySelector('nx-dialog .nx-form-btn-primary').disabled).to.equal(!target);
       picker.querySelector('nx-dialog .nx-form-btn-primary').click();
       await el.updateComplete;
     };
 
-    buttonIn(q('.config-table tbody tr'), 'Edit').click();
+    const docsRow = [...el.shadowRoot.querySelectorAll('.config-table tbody tr')]
+      .find((row) => row.textContent.includes('/org/alpha/docs'));
+    buttonIn(docsRow, 'Edit').click();
     await el.updateComplete;
     await waitUntil(() => q('da-config-folder-picker')?._status === 'folders-ready', q('da-config-folder-picker'));
+    expect(q('da-config-folder-picker').querySelector('nx-dialog .nx-form-btn-primary').textContent.trim())
+      .to.equal('Update mapping');
+    expect(q('da-config-folder-picker').querySelector('.config-field-label').textContent.trim()).to.equal('Editor');
     expect(q('da-config-folder-picker')._path).to.equal('docs');
+    expect(q('da-config-folder-picker').querySelector('#config-editor-target').value)
+      .to.equal('https://example.com/editor?token=a=b');
     expect(q('da-config-folder-picker').querySelector('.config-folder-breadcrumbs').textContent.replace(/\s/g, ''))
       .to.equal('/alpha/docs');
     await browse('assets');
-    expect(q('.config-table tbody th').textContent).to.include('/org/alpha/assets');
+    expect(q('.config-table tbody').textContent).to.include('/org/alpha/assets');
+    expect(q('.config-table tbody').textContent).to.include('https://example.com/editor?token=a=b');
 
     q('.config-add-btn').click();
     await el.updateComplete;
-    await browse('docs');
-    expect(el.shadowRoot.querySelectorAll('.config-table tbody tr')).to.have.length(2);
+    await browse('docs', '/form?source=a=b#');
+    expect(el.shadowRoot.querySelectorAll('.config-table tbody tr')).to.have.length(3);
 
     q('.config-savebar .nx-form-btn-primary').click();
     await waitUntil(() => !el._busy, el);
     expect(puts[0].body.data.data).to.deep.equal([
       custom,
-      { key: 'editor.path', value: '/org/alpha/assets/=https://da.live/form#' },
-      { key: 'editor.path', value: '/org/alpha/docs/=https://da.live/form#' },
+      { key: 'editor.path', value: '/org/alpha/assets/=https://example.com/editor?token=a=b' },
+      { key: 'editor.path', value: '/org/alpha/docs/=/form?source=a=b#' },
     ]);
   });
 
-  it('does not save a folder mapping if a custom editor was added before Save', async () => {
+  it('updates a site-root mapping without changing its path', async () => {
+    const rootMapping = { key: 'editor.path', value: '/org/alpha/=/form#' };
+    const puts = mockFetch({
+      configFor: () => multi('data', [rootMapping]),
+      sitesFor: (org, href) => {
+        const path = href.split('/list/')[1].split('/').slice(1).join('/').replace(/\/$/, '');
+        if (!path) return [{ name: 'alpha' }];
+        if (path === 'alpha') return [{ name: 'docs' }];
+        return [];
+      },
+    });
+    el.org = 'org';
+    el._sectionId = 'editor-config';
+    await ready();
+
+    const rootRow = [...el.shadowRoot.querySelectorAll('.config-table tbody tr')]
+      .find((row) => row.querySelector('th').textContent.trim() === '/org/alpha');
+    buttonIn(rootRow, 'Edit').click();
+    await el.updateComplete;
+    const picker = q('da-config-folder-picker');
+    await waitUntil(() => picker._status === 'folders-ready' && picker._site === 'alpha' && !picker._path, picker);
+
+    const updateButton = picker.querySelector('nx-dialog .nx-form-btn-primary');
+    expect(updateButton.disabled).to.equal(false);
+    const targetInput = picker.querySelector('#config-editor-target');
+    targetInput.value = '/custom#';
+    targetInput.dispatchEvent(new Event('input', { bubbles: true }));
+    await picker.updateComplete;
+    updateButton.click();
+    await el.updateComplete;
+
+    q('.config-savebar .nx-form-btn-primary').click();
+    await waitUntil(() => !el._busy, el);
+    expect(puts[0].body.data.data).to.deep.equal([
+      { key: 'editor.path', value: '/org/alpha/=/custom#' },
+    ]);
+  });
+
+  it('does not save a mapping if another editor target was added to the same folder before Save', async () => {
     let current = multi('data', []);
-    const conflicting = { key: 'editor.path', value: '/org/alpha/docs=https://example.com/editor' };
+    const conflicting = { key: 'editor.path', value: '/org/alpha/docs/=https://example.com/editor' };
     const puts = mockFetch({
       configFor: () => current,
       sitesFor: (org, href) => {
@@ -523,7 +657,7 @@ describe('da-config', () => {
     });
     window.daTestToasts.length = 0;
     el.org = 'org';
-    el._sectionId = 'structured-content';
+    el._sectionId = 'editor-config';
     await ready();
 
     q('.config-add-btn').click();
@@ -534,6 +668,10 @@ describe('da-config', () => {
     await waitUntil(() => picker._status === 'folders-ready' && picker._site === 'alpha', picker);
     picker.querySelector('[aria-label="Open docs"]').click();
     await waitUntil(() => picker._status === 'folders-ready' && picker._path === 'docs', picker);
+    const targetInput = picker.querySelector('#config-editor-target');
+    targetInput.value = '/form#';
+    targetInput.dispatchEvent(new Event('input', { bubbles: true }));
+    await picker.updateComplete;
     picker.querySelector('nx-dialog .nx-form-btn-primary').click();
     await el.updateComplete;
 
@@ -946,6 +1084,7 @@ describe('da-config', () => {
       await open({ org: 'pr8' });
       const names = () => [...el.shadowRoot.querySelectorAll('.config-table tbody th')].map((t) => t.textContent.trim());
       const search = q('nx-search.config-search');
+      expect(search.getAttribute('placeholder')).to.equal('Search menu items');
       search.value = 'target';
       search.dispatchEvent(new InputEvent('input'));
       await el.updateComplete;

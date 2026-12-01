@@ -63,7 +63,7 @@ describe('config sections', () => {
       const tabs = tabsForScope(ORG);
       expect(ids(tabs)).to.deep.equal(['extensions', 'workspace', 'integrations']);
       expect(ids(tabs[0].sections)).to.deep.equal(['plugins', 'prepare']);
-      expect(ids(tabs[1].sections)).to.deep.equal(['experience-workspace', 'structured-content']);
+      expect(ids(tabs[1].sections)).to.deep.equal(['experience-workspace', 'editor-config']);
       expect(tabs[1].sections[1].label).to.equal('Editor Config');
       expect(ids(tabs[2].sections)).to.deep.equal(['aem-assets']);
     });
@@ -95,6 +95,11 @@ describe('config sections', () => {
     it('keeps the active tab when its selected section is hidden at the current scope', () => {
       const { tab, section } = resolveSelection(tabsForScope(SITE), 'structured-content');
       expect([tab.id, section.id]).to.deep.equal(['workspace', 'experience-workspace']);
+    });
+
+    it('resolves existing Structured Content tab links to Editor Config', () => {
+      const { section } = resolveSelection(tabsForScope(ORG), 'structured-content');
+      expect(section.id).to.equal('editor-config');
     });
   });
 
