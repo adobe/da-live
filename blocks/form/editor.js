@@ -2,7 +2,7 @@ import { LitElement, html, nothing } from 'da-lit';
 
 import { createEngine } from '../../deps/da-sc-sdk/dist/index.js';
 import { loadFormContext } from './utils/context.js';
-import { attachPersistence } from './utils/persistence.js';
+import { attachPersistence } from './persistence/index.js';
 import { getNx2 } from '../../scripts/utils.js';
 import { addRecentFile } from '../shared/recent-files.js';
 import { isJsonPreviewEnabled } from './utils/config.js';
@@ -130,6 +130,24 @@ class Form extends LitElement {
     }
   }
 
+  /**
+   * Saves the latest input and waits until the save ends.
+   * @returns {Promise<{ ok: boolean, error?: string }>} Ok only when the document is saved,
+   *   or when no document is loaded.
+   */
+  async forceSave() {
+    this._applyPendingInput();
+    if (!this._persistence) {
+      // No document is loaded, so there is nothing to save.
+      return { ok: true };
+    }
+    return this._persistence.flush();
+  }
+
+  _applyPendingInput() {
+    this.shadowRoot?.querySelector('ew-form-fields')?.applyPendingInput();
+  }
+
   _start({ schema, json }) {
     this._editor = createEngine({ schema, document: json, onChange: this._onChange });
     // Seed empty rows for required arrays (UI convenience). Runs before
@@ -159,6 +177,8 @@ class Form extends LitElement {
   }
 
   async _loadContext() {
+    // Pending input belongs to the current document, so apply it before another one loads.
+    this._applyPendingInput();
     this._loadVersion += 1;
     const version = this._loadVersion;
     this._pendingSchemaId = '';

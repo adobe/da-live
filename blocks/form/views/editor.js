@@ -60,7 +60,8 @@ class Editor extends LitElement {
     this._reorderConfirmed = false;
     this._issuesOpen = false;
     this._openMenuPointer = '';
-    this._inputTimers = new Map();
+    // Input that waits in the debounce, by pointer.
+    this._pendingInput = new Map();
     this._lastIssues = null;
     this._onDocClick = (e) => {
       const openEl = this.shadowRoot?.querySelector('.form-array-item.menu-open ew-form-array-menu');
@@ -86,8 +87,8 @@ class Editor extends LitElement {
   }
 
   disconnectedCallback() {
-    this._inputTimers.forEach((id) => clearTimeout(id));
-    this._inputTimers.clear();
+    this._pendingInput.forEach(({ timer }) => clearTimeout(timer));
+    this._pendingInput.clear();
     document.removeEventListener('click', this._onDocClick);
     document.removeEventListener('keydown', this._onDocKeydown);
     super.disconnectedCallback();
@@ -141,17 +142,26 @@ class Editor extends LitElement {
     fn(this.editor);
   }
 
-  _mutateDebounced(pointer, fn) {
+  _mutateDebounced(pointer, mutation) {
     this._cancelDebounced(pointer);
-    this._inputTimers.set(pointer, setTimeout(() => {
-      this._inputTimers.delete(pointer);
-      this._mutate(fn);
-    }, DEBOUNCE_MS));
+    const timer = setTimeout(() => this._applyDebounced(pointer), DEBOUNCE_MS);
+    this._pendingInput.set(pointer, { timer, mutation });
+  }
+
+  _applyDebounced(pointer) {
+    const { mutation } = this._pendingInput.get(pointer);
+    this._cancelDebounced(pointer);
+    this._mutate(mutation);
   }
 
   _cancelDebounced(pointer) {
-    clearTimeout(this._inputTimers.get(pointer));
-    this._inputTimers.delete(pointer);
+    clearTimeout(this._pendingInput.get(pointer)?.timer);
+    this._pendingInput.delete(pointer);
+  }
+
+  /** Applies debounced input now, so that callers get the latest input. */
+  applyPendingInput() {
+    [...this._pendingInput.keys()].forEach((pointer) => this._applyDebounced(pointer));
   }
 
   _error(pointer) {

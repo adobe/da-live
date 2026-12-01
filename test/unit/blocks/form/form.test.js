@@ -4,6 +4,7 @@ import '../../setup-nx.js';
 import { createEngine } from '../../../../deps/da-sc-sdk/dist/index.js';
 import '../../../../blocks/form/editor.js';
 import { formEvents } from '../../../../blocks/form/events.js';
+import { attachPersistence } from '../../../../blocks/form/persistence/index.js';
 
 // ew-form-preview lazy-imports the (heavy) Prism bundle on its first paint. Stub it
 // so the render smoke tests stay light and don't starve other test files that
@@ -61,6 +62,16 @@ async function mountReady() {
   return el;
 }
 
+// Types into the name field like an author. The edit waits in the debounce.
+async function typeName(form, value) {
+  const fields = form.shadowRoot.querySelector('ew-form-fields');
+  const field = fields.shadowRoot.querySelector('[data-pointer="/data/name"]');
+  await field.updateComplete;
+  const input = field.shadowRoot.querySelector('input');
+  input.value = value;
+  input.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
+}
+
 describe('ew-form-editor', () => {
   it('renders nothing without a ctx', async () => {
     const el = makeForm();
@@ -90,6 +101,31 @@ describe('ew-form-editor', () => {
       await loadContext.lastCall.returnValue;
     }
     expect(writes.map((entry) => entry.path)).to.deep.equal(['/org/site/docs/first.html', '/org/site/docs/second.html']);
+  });
+
+  it('saves pending input before another document loads', async () => {
+    const form = await mountReady();
+    const saves = [];
+    const save = async ({ html }) => {
+      saves.push(html);
+      return { ok: true };
+    };
+    form._editor = createEngine({
+      schema: demoSchema,
+      document: validDoc({ name: 'Ada' }),
+      onChange: form._onChange,
+    });
+    form._state = form._editor.getState();
+    form._persistence = attachPersistence(form._editor, { path: form._details.fullpath, save });
+    await form.updateComplete;
+    await typeName(form, 'Grace');
+    sinon.stub(window, 'fetch').resolves(new Response('', { status: 404 }));
+    sinon.stub(Storage.prototype, 'setItem');
+
+    await Object.getPrototypeOf(form)._loadContext.call(form);
+
+    expect(saves).to.have.lengthOf(1);
+    expect(saves[0]).to.include('Grace');
   });
 
   it('renders the editor and preview when ready', async () => {
@@ -200,5 +236,49 @@ describe('ew-form-editor', () => {
     await el.updateComplete;
     const { tags } = el._editor.getState().document.data;
     expect(tags === undefined || tags.length === 0).to.equal(true);
+  });
+
+  describe('forceSave()', () => {
+    // A ready form that saves through the real persistence to `window.fetch`.
+    async function mountSaving() {
+      const form = await mountReady();
+      form._start({ schema: demoSchema, json: validDoc({ name: 'Ada' }) });
+      await form.updateComplete;
+      return form;
+    }
+
+    const respond = (status) => sinon.stub(window, 'fetch')
+      .callsFake(async () => new Response('', { status }));
+
+    const savedHtml = (fetch) => fetch.lastCall.args[1].body.get('data').text();
+
+    it('resolves ok when no document is loaded', async () => {
+      const form = makeForm();
+
+      const result = await form.forceSave();
+
+      expect(result).to.deep.equal({ ok: true });
+    });
+
+    it('saves input that waits in the debounce', async () => {
+      const fetch = respond(200);
+      const form = await mountSaving();
+      await typeName(form, 'Grace');
+
+      const result = await form.forceSave();
+
+      expect(result).to.deep.equal({ ok: true });
+      expect(await savedHtml(fetch)).to.include('Grace');
+    });
+
+    it('resolves the error of a failed save', async () => {
+      respond(403);
+      const form = await mountSaving();
+      await typeName(form, 'Grace');
+
+      const result = await form.forceSave();
+
+      expect(result).to.deep.equal({ ok: false, error: 'Could not save source document.' });
+    });
   });
 });
