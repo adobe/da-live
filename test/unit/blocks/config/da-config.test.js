@@ -342,7 +342,7 @@ describe('da-config', () => {
     expect(leave()).to.equal(true);
   });
 
-  it('shows the org-only Structured Content section under Workspace', async () => {
+  it('shows the org-only Editor Config section under Workspace', async () => {
     el.org = 'dc1';
     await ready();
     expect(values('.config-tabs-primary')).to.deep.equal(['extensions', 'workspace', 'integrations']);
@@ -436,7 +436,7 @@ describe('da-config', () => {
     expect(q('.config-tabs-primary').value).to.equal('extensions');
   });
 
-  it('falls back to Experience Workspace when Structured Content is hidden at site scope', async () => {
+  it('falls back to Experience Workspace when Editor Config is hidden at site scope', async () => {
     el.org = 'dc5';
     el._sectionId = 'structured-content';
     await ready();

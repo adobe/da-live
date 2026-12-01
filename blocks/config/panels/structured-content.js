@@ -58,7 +58,7 @@ export default {
   idOf: (row) => mappingPath(row.value),
   owns: isStructuredContentMapping,
   noun: 'folder',
-  description: 'Choose folders whose documents should open in the Structured Content editor.',
+  description: 'Choose folders whose documents should open in an alternative editor.',
   validate: validateRow,
   folderPicker: {
     pathOf: (row) => mappingPath(row.value),
@@ -69,7 +69,7 @@ export default {
     {
       key: 'value',
       label: 'Folder',
-      hint: 'Documents in this folder and its subfolders open in the Structured Content editor.',
+      hint: 'Documents in this folder and its subfolders open in the alternative editor.',
       display: (row) => mappingPath(row.value),
     },
   ],
