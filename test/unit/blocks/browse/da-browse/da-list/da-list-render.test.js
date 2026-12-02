@@ -362,7 +362,7 @@ describe('da-list render', () => {
     expect(await closeButton()).to.exist;
   });
 
-  it('Copies result URLs and marks the clicked button as copied', async () => {
+  it('Copies result URLs: a row marks its button, Copy URLs closes the dialog with a toast', async () => {
     await fixture({ fullpath: '/o/r' });
     const savedWriteText = navigator.clipboard.writeText;
     const written = [];
@@ -389,11 +389,10 @@ describe('da-list render', () => {
       copyAll.click();
       await new Promise((resolve) => { setTimeout(resolve); });
       await rerender();
-      await dialog.updateComplete;
       expect(written[1]).to.equal('https://example.com/x\nhttps://example.com/y');
-      expect(copyAll.textContent.trim()).to.equal('Copied');
-      expect(copyAll.querySelector('svg')).to.exist;
-      expect(el._status).to.not.exist;
+      expect(el.shadowRoot.querySelector('da-confirm-dialog')).to.not.exist;
+      expect(el._aemActionState).to.be.null;
+      expect(el._status.text).to.equal('Copied');
     } finally {
       navigator.clipboard.writeText = savedWriteText;
     }

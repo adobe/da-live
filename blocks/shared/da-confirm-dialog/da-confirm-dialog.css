@@ -15,17 +15,6 @@
   border-color: var(--s2-red-1000);
 }
 
-.nx-form-btn-primary:has(svg) {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-
-  svg {
-    width: 18px;
-    height: 18px;
-  }
-}
-
 nx-dialog::part(panel) {
   position: relative;
 }

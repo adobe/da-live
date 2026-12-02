@@ -60,7 +60,6 @@ export default class DaListBase extends LitElement {
     _bulkLoading: { state: true },
     _allPagesLoaded: { state: true },
     _aemActionState: { state: true },
-    _resultsCopied: { state: true },
     _isHlx6: { state: true },
     _canDelete: { state: true },
   };
@@ -111,7 +110,6 @@ export default class DaListBase extends LitElement {
   disconnectedCallback() {
     if (this._observer) this._observer.disconnect();
     if (this._autoCheckTimer) clearTimeout(this._autoCheckTimer);
-    clearTimeout(this._resultsCopiedTimer);
     this._timers?.forEach(clearTimeout);
     this._timers?.clear();
     super.disconnectedCallback();
@@ -1129,9 +1127,14 @@ export default class DaListBase extends LitElement {
     try {
       await navigator.clipboard.writeText(results.map(({ url }) => url).filter(Boolean).join('\n'));
     } catch { return; }
-    clearTimeout(this._resultsCopiedTimer);
-    this._resultsCopied = true;
-    this._resultsCopiedTimer = setTimeout(() => { this._resultsCopied = false; }, COPIED_MS);
+    this._onCloseResults();
+    this.setStatus('Copied', 'URLs copied to clipboard.');
+    this.later(() => this.setStatus(), 3000);
+  }
+
+  _onCloseResults() {
+    this._confirm = null;
+    this._aemActionState = null;
   }
 
   renderAemConfirm() {
@@ -1148,15 +1151,10 @@ export default class DaListBase extends LitElement {
     if (type === 'results') {
       const { verb, results } = this._aemActionState;
       title = `${verb} results`;
-      closeHandler = () => {
-        this._confirm = null;
-        this._aemActionState = null;
-      };
+      closeHandler = () => this._onCloseResults();
       action = {
         style: 'accent',
-        label: this._resultsCopied
-          ? html`<svg viewBox="0 0 20 20" aria-hidden="true"><use href="${CHECKMARK_ICON_SRC}#icon"></use></svg>Copied`
-          : 'Copy URLs',
+        label: 'Copy URLs',
         click: async () => this._onCopyResults(results),
       };
       body = html`<ul class="da-results-list">${results.map(({ name, url }) => html`
