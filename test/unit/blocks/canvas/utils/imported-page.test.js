@@ -38,6 +38,8 @@ describe('Canvas imported Page inspection without route navigation', () => {
   let mountRoot;
   beforeEach(() => {
     href = window.location.href;
+    sessionStorage.removeItem('da-imported-page-view');
+    sessionStorage.removeItem('da-imported-page-split-ratio');
     saved = { ...routeDeps };
     window.history.replaceState(null, '', '/canvas?da-source=da-rs&theme=dark#/demo/wknd/a%20space_under');
     mountRoot = document.createElement('div');
@@ -45,6 +47,8 @@ describe('Canvas imported Page inspection without route navigation', () => {
   });
   afterEach(() => {
     unmountCanvasInspection(mountRoot);
+    sessionStorage.removeItem('da-imported-page-view');
+    sessionStorage.removeItem('da-imported-page-split-ratio');
     mountRoot.remove();
     setDaRsLayoutPreview();
     Object.assign(routeDeps, saved);
@@ -207,6 +211,119 @@ describe('Canvas imported Page inspection without route navigation', () => {
       });
       canvasBus.editorViewState.emit({ view: 'layout' });
     }
+  });
+
+  it('mounts the live Layout and Content together and closes the Layout port on switch', async () => {
+    routeDeps.discover = async () => ({ ...CAPS, previewOrigin: SHELL_ORIGIN });
+    const get = sinon.spy(async (path, extra, { render }) => new Response(render === 'author'
+      ? '<main>Author layout</main>' : '<main>Content inspection</main>', { headers: PAGE_HEADERS }));
+    routeDeps.source = async () => ({ get });
+    document.body.append(mountRoot);
+    const initialListeners = canvasBus.readonlyLayoutPortReady.subscriberCount;
+    const { port1, port2 } = new MessageChannel();
+    const close = sinon.spy(port1, 'close');
+    try {
+      expect(await mountCanvasInspection({ mountRoot, isCurrent: () => true })).to.equal(true);
+      const firstPreview = mountRoot.querySelector('ew-editor-wysiwyg');
+      const [, content, split] = mountRoot.querySelectorAll('button');
+      split.click();
+      for (let i = 0; i < 50 && !mountRoot.querySelector('iframe, [role="alert"]'); i += 1) {
+        await new Promise((resolve) => { setTimeout(resolve, 10); });
+      }
+
+      const [left, right] = mountRoot.querySelectorAll('.da-imported-page-pane');
+      const preview = left.querySelector('ew-editor-wysiwyg');
+      expect(firstPreview.isConnected).to.equal(false);
+      expect(mountRoot.querySelectorAll('ew-editor-wysiwyg')).to.have.length(1);
+      expect(preview.canWrite).to.equal(false);
+      expect(right.querySelector('iframe').srcdoc).to.contain('Content inspection');
+      expect(mountRoot.querySelectorAll('iframe')).to.have.length(1);
+      expect(canvasBus.readonlyLayoutPortReady.subscriberCount).to.equal(initialListeners + 1);
+
+      await preview.ctx.branchPromise;
+      await preview.updateComplete;
+      const reply = nextMessage(port2);
+      preview._dispatchWysiwygPortReady(port1);
+      expect((await reply).payload.body).to.contain('Author layout');
+
+      const splitSignals = get.getCalls().slice(-2).map(({ args }) => args[2].signal);
+      content.click();
+      expect(preview.isConnected).to.equal(false);
+      expect(close.calledOnce).to.equal(true);
+      expect(canvasBus.readonlyLayoutPortReady.subscriberCount).to.equal(initialListeners);
+      expect(splitSignals.every((signal) => signal.aborted)).to.equal(true);
+      for (let i = 0; i < 50 && !mountRoot.querySelector('iframe'); i += 1) {
+        await new Promise((resolve) => { setTimeout(resolve, 10); });
+      }
+      expect(mountRoot.querySelectorAll('iframe')).to.have.length(1);
+      expect(mountRoot.querySelector('iframe').srcdoc).to.contain('Content inspection');
+      expect(mountRoot.querySelector('ew-editor-wysiwyg')).to.equal(null);
+    } finally {
+      port1.close();
+      port2.close();
+    }
+  });
+
+  it('resizes Split, disables iframe input during drag, and removes the gutter listeners', async () => {
+    routeDeps.discover = async () => ({ ...CAPS, previewOrigin: SHELL_ORIGIN });
+    routeDeps.source = async () => ({ get: async () => new Response('<main>Page</main>', { headers: PAGE_HEADERS }) });
+    sessionStorage.setItem('da-imported-page-view', 'split');
+    mountRoot.style.width = '1000px';
+    document.body.append(mountRoot);
+    await mountCanvasInspection({ mountRoot, isCurrent: () => true });
+
+    const row = mountRoot.querySelector('.da-imported-page-split-row');
+    const gutter = row.querySelector('[role="separator"]');
+    const preview = row.querySelector('ew-editor-wysiwyg');
+    await preview.ctx.branchPromise;
+    await preview.updateComplete;
+    const layoutFrame = preview.shadowRoot.querySelector('iframe');
+    const contentFrame = row.querySelector('iframe');
+    const capture = sinon.stub(gutter, 'setPointerCapture');
+    const release = sinon.stub(gutter, 'releasePointerCapture');
+    sinon.stub(gutter, 'hasPointerCapture').returns(true);
+    const availableWidth = row.clientWidth - gutter.offsetWidth;
+    const dispatch = (type, fraction = 0.5) => {
+      gutter.dispatchEvent(new PointerEvent(type, {
+        pointerId: 1,
+        clientX: row.getBoundingClientRect().left + fraction * availableWidth,
+        cancelable: true,
+      }));
+    };
+
+    dispatch('pointerdown');
+    expect(capture.calledOnceWithExactly(1)).to.equal(true);
+    expect(getComputedStyle(layoutFrame).pointerEvents).to.equal('none');
+    expect(getComputedStyle(contentFrame).pointerEvents).to.equal('none');
+    dispatch('pointermove', 0.75);
+    expect(row.firstElementChild.getBoundingClientRect().width)
+      .to.be.closeTo(0.75 * availableWidth, 1);
+    dispatch('pointerup');
+    expect(release.calledOnceWithExactly(1)).to.equal(true);
+    expect(getComputedStyle(layoutFrame).pointerEvents).to.equal('auto');
+    expect(getComputedStyle(contentFrame).pointerEvents).to.equal('auto');
+
+    mountRoot.style.width = '320px';
+    expect(contentFrame.getBoundingClientRect().width).to.be.closeTo(120, 1);
+    mountRoot.style.width = '1000px';
+
+    const [, content, split] = mountRoot.querySelectorAll('button');
+    dispatch('pointerdown', 0.75);
+    dispatch('pointermove', 0.6);
+    content.click();
+    expect(release.callCount).to.equal(2);
+    expect(row.classList.contains('is-dragging')).to.equal(false);
+    expect(gutter.isConnected).to.equal(false);
+    expect(mountRoot.querySelector('[role="separator"]')).to.equal(null);
+    dispatch('pointerdown');
+    dispatch('pointermove', 0.3);
+    dispatch('pointerup');
+    expect(capture.callCount).to.equal(2);
+    expect(release.callCount).to.equal(2);
+
+    split.click();
+    const restoredLayout = mountRoot.querySelector('.da-imported-page-split-row > :first-child');
+    expect(restoredLayout.getBoundingClientRect().width).to.be.closeTo(0.75 * availableWidth, 1);
   });
 
   it('aborts the pending request and shows an error when the preview never becomes ready', async () => {

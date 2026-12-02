@@ -1,4 +1,5 @@
 import { getNx2Api } from '../../../scripts/utils.js';
+import { normalizeCanvasEditorView } from '../../canvas/utils/view.js';
 import { SUPPORTED_IMAGE_TYPES } from '../../shared/constants.js';
 import { discoverDaRsCapabilities, siteItemCapabilities } from '../../shared/da-rs-provider.js';
 import { getDaRsLayoutPreview, isDaRsSelected, setDaRsLayoutPreview } from '../../shared/da-rs-bootstrap.js';
@@ -9,6 +10,7 @@ import {
   serializeLayoutBody,
 } from './sanitize.js';
 import { FRAME_CSP, AUTHOR_FONT_CSP, WKND_FONT_STYLESHEET, FRAME_CSS, PARENT_CSS } from './styles.js';
+import { createSplitLayout } from './split.js';
 
 export const IMAGE_LIMITS = Object.freeze({
   concurrency: 4,
@@ -22,8 +24,23 @@ export const routeDeps = {
 };
 
 const MARK = 'data-imported-page';
+const VIEW_KEY = 'da-imported-page-view';
 let active;
 let styled = false;
+
+function readView() {
+  try {
+    return normalizeCanvasEditorView(sessionStorage.getItem(VIEW_KEY));
+  } catch {
+    return 'layout';
+  }
+}
+
+function persistView(view) {
+  try {
+    sessionStorage.setItem(VIEW_KEY, view);
+  } catch { /* ignore if browser disallows session storage */ }
+}
 
 function ensureStyles() {
   if (styled) return;
@@ -291,8 +308,8 @@ function showError(container, message) {
 export async function mountImportedPage({ el, details, caps, isCurrent }) {
   unmountImportedPage(el);
   ensureStyles();
-  let pending;
-  const state = { cleanup: () => pending?.abort() };
+  let cleanupView;
+  const state = { cleanup: () => cleanupView?.() };
   active = state;
   const current = () => active === state && isCurrent();
   const { org, site, fullpath } = details;
@@ -311,40 +328,21 @@ export async function mountImportedPage({ el, details, caps, isCurrent }) {
   toggle.setAttribute('role', 'group');
   toggle.setAttribute('aria-label', 'Editor view');
   const buttons = new Map();
-  let loadView;
-  ['layout', 'content'].forEach((view) => {
-    const button = document.createElement('button');
-    button.type = 'button';
-    button.className = 'da-imported-page-segment';
-    button.textContent = view === 'layout' ? 'Layout' : 'Content';
-    button.addEventListener('click', () => { loadView(view); });
-    buttons.set(view, button);
-    toggle.append(button);
-  });
   toolbar.append(toggle);
   const container = document.createElement('div');
   container.setAttribute(MARK, '');
   container.className = 'da-imported-page';
-  el.replaceChildren(daTitle, toolbar, container);
-  document.title = `View page ${details.name} - DA`;
 
-  loadView = async (view) => {
-    pending?.abort();
-    const controller = new AbortController();
-    pending = controller;
-    const viewCurrent = () => current() && pending === controller && !controller.signal.aborted;
-    buttons.forEach((button, name) => {
-      button.classList.toggle('is-selected', name === view);
-      button.setAttribute('aria-pressed', String(name === view));
-    });
-    container.replaceChildren();
+  async function loadPane(view, pane, controller) {
+    const { signal } = controller;
+    const viewCurrent = () => current() && !signal.aborted;
+    if (!viewCurrent()) return;
     try {
-      const { signal } = controller;
       if (view === 'layout' && layoutPreviewOrigin) {
         const { mountReadonlyLayout } = await import('../../canvas/utils/readonly-layout.js');
         if (!viewCurrent()) return;
         mountReadonlyLayout({
-          container,
+          container: pane,
           ctx: { org, repo: site, path: fullpath.slice(1).replace(/\.html$/, ''), branchPromise: Promise.resolve('main'), layoutPreviewOrigin },
           signal,
           isCurrent: viewCurrent,
@@ -352,12 +350,13 @@ export async function mountImportedPage({ el, details, caps, isCurrent }) {
           onError: (error) => {
             controller.abort();
             const message = error instanceof ImportedPageError ? error.message : error;
-            showError(container, typeof message === 'string' ? message : 'Unable to open imported page.');
+            showError(pane, typeof message === 'string' ? message : 'Unable to open imported page.');
           },
         });
         return;
       }
       const source = await routeDeps.source();
+      if (!viewCurrent()) return;
       const options = view === 'layout' ? { signal, render: 'author' } : { signal };
       const text = await readPage(await source.get(details.fullpath, undefined, options), signal);
       if (!viewCurrent()) return;
@@ -371,12 +370,57 @@ export async function mountImportedPage({ el, details, caps, isCurrent }) {
       const routes = new Map(references.map((ref, index) => [`ref-${index}`, routeFor(caps, ref)]));
       const body = serializeImportedPage(result.root, dataUrls, undefined, routes);
       const frame = buildFrame(body, view, result.allowWkndFonts);
-      if (view === 'layout') container.replaceChildren(frame);
-      else container.replaceChildren(frame, referenceList(references, caps));
+      if (view === 'layout') pane.replaceChildren(frame);
+      else pane.replaceChildren(frame, referenceList(references, caps));
     } catch (error) {
       if (!viewCurrent()) return;
-      showError(container, error instanceof ImportedPageError ? error.message : 'Unable to open imported page.');
+      showError(pane, error instanceof ImportedPageError ? error.message : 'Unable to open imported page.');
     }
-  };
-  await loadView('layout');
+  }
+
+  async function loadView(view, remember = false) {
+    if (!current()) return;
+    cleanupView?.();
+    if (remember) persistView(view);
+    buttons.forEach((button, name) => {
+      button.classList.toggle('is-selected', name === view);
+      button.setAttribute('aria-pressed', String(name === view));
+    });
+
+    const split = view === 'split';
+    const panes = (split ? ['layout', 'content'] : [view]).map((name) => {
+      const pane = document.createElement('div');
+      pane.className = 'da-imported-page-pane';
+      return { name, pane, controller: new AbortController() };
+    });
+    const paneElements = panes.map(({ pane }) => pane);
+    const splitLayout = split ? createSplitLayout(paneElements) : undefined;
+    cleanupView = () => {
+      splitLayout?.cleanup();
+      panes.forEach(({ controller }) => controller.abort());
+    };
+    container.classList.toggle('da-imported-page-split', split);
+    container.replaceChildren(...(splitLayout ? [splitLayout.row] : paneElements));
+    await Promise.all(panes.map(({ name, pane, controller }) => loadPane(name, pane, controller)));
+  }
+
+  const views = { layout: 'Layout', content: 'Content', split: 'Split view' };
+  Object.entries(views).forEach(([view, label]) => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'da-imported-page-segment';
+    if (view === 'split') {
+      button.classList.add('da-imported-page-segment-icon');
+      button.setAttribute('aria-label', label);
+      button.title = label;
+    } else {
+      button.textContent = label;
+    }
+    button.addEventListener('click', () => { loadView(view, true); });
+    buttons.set(view, button);
+    toggle.append(button);
+  });
+  el.replaceChildren(daTitle, toolbar, container);
+  document.title = `View page ${details.name} - DA`;
+  await loadView(readView());
 }

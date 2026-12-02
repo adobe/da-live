@@ -465,6 +465,7 @@ describe('imported page route', () => {
   };
   beforeEach(() => {
     href = window.location.href;
+    sessionStorage.removeItem('da-imported-page-view');
     window.history.replaceState(null, '', '/edit?da-source=da-rs#/o/s/a/b');
     saved = { ...routeDeps };
     el = document.createElement('div');
@@ -472,6 +473,7 @@ describe('imported page route', () => {
   });
   afterEach(() => {
     unmountImportedPage(el);
+    sessionStorage.removeItem('da-imported-page-view');
     el.remove();
     Object.assign(routeDeps, saved);
     window.history.replaceState(null, '', href);
@@ -525,7 +527,8 @@ describe('imported page route', () => {
     expect(frame.contentDocument).to.equal(null);
     expect(gets).to.deep.equal(['/o/s/a/b.html', '/o/s/a/b.html', '/o/s/i.png']);
     expect(el.querySelector('.da-imported-page-references a').getAttribute('href')).to.match(/^\/sheet(\?[^#]*)?#\/o\/s\/m\/model%20a$/);
-    expect([...el.querySelectorAll('button')].map((button) => button.textContent)).to.deep.equal(['Layout', 'Content']);
+    expect([...el.querySelectorAll('button')].map((button) => button.getAttribute('aria-label') || button.textContent))
+      .to.deep.equal(['Layout', 'Content', 'Split view']);
     expect(el.querySelector('input')).to.equal(null);
     unmountImportedPage(el);
     expect(frame.isConnected).to.equal(false);
@@ -569,6 +572,78 @@ describe('imported page route', () => {
     expect(layout.getAttribute('aria-pressed')).to.equal('true');
     expect(el.querySelector('iframe').srcdoc).to.contain('Author layout');
     expect(gets.map((call) => call.render)).to.deep.equal(['author', 'author-image', undefined, 'author', 'author-image']);
+  });
+
+  it('shows both static panes side by side, restores Split, and switches back to Layout', async () => {
+    const headers = { 'content-type': 'text/html', 'x-da-content-profile': 'aem-import', 'x-da-source-kind': 'page', 'x-da-source-collaboration': 'false' };
+    const get = sinon.spy(async (path, extra, { render }) => new Response(render === 'author'
+      ? '<main>Author layout</main>' : '<main>Content inspection</main>', { headers }));
+    routeDeps.source = async () => ({ get });
+    document.body.append(el);
+    el.style.width = '320px';
+    await mountImportedPage({ el, details, caps: CAPS, isCurrent: () => true });
+    const [layout, content, split] = el.querySelectorAll('button');
+    expect(split.title).to.equal('Split view');
+    expect(split.textContent).to.equal('');
+    expect(split.getAttribute('aria-pressed')).to.equal('false');
+
+    split.click();
+    for (let i = 0; i < 50 && el.querySelectorAll('iframe').length < 2; i += 1) {
+      await new Promise((resolve) => { setTimeout(resolve, 10); });
+    }
+    const frames = el.querySelectorAll('iframe');
+    expect(frames).to.have.length(2);
+    expect(frames[0].srcdoc).to.contain('Author layout');
+    expect(frames[1].srcdoc).to.contain('Content inspection');
+    expect(frames[0].getBoundingClientRect().right)
+      .to.be.below(frames[1].getBoundingClientRect().left);
+    expect(frames[1].getBoundingClientRect().right).to.be.at.most(el.getBoundingClientRect().right);
+    expect([layout, content, split].map((button) => button.getAttribute('aria-pressed')))
+      .to.deep.equal(['false', 'false', 'true']);
+
+    await mountImportedPage({ el, details, caps: CAPS, isCurrent: () => true });
+    expect(el.querySelector('[aria-label="Split view"]').getAttribute('aria-pressed')).to.equal('true');
+    expect(el.querySelectorAll('iframe')).to.have.length(2);
+    expect([...frames].every((frame) => !frame.isConnected)).to.equal(true);
+
+    const splitSignals = get.getCalls().slice(-2).map(({ args }) => args[2].signal);
+    el.querySelector('button').click();
+    for (let i = 0; i < 50 && !el.querySelector('iframe'); i += 1) {
+      await new Promise((resolve) => { setTimeout(resolve, 10); });
+    }
+    expect(splitSignals.every((signal) => signal.aborted)).to.equal(true);
+    expect(el.querySelectorAll('iframe')).to.have.length(1);
+    expect(el.querySelector('iframe').srcdoc).to.contain('Author layout');
+  });
+
+  it('discards an in-flight Split response after switching to Content', async () => {
+    const headers = { 'content-type': 'text/html', 'x-da-content-profile': 'aem-import', 'x-da-source-kind': 'page', 'x-da-source-collaboration': 'false' };
+    const page = (text) => new Response(`<main>${text}</main>`, { headers });
+    const get = sinon.stub().callsFake(async (path, extra, { render }) => page(render === 'author'
+      ? 'Author layout' : 'Content inspection'));
+    let releaseLayout;
+    let startLayout;
+    const layoutStarted = new Promise((resolve) => { startLayout = resolve; });
+    get.onSecondCall().callsFake((path, extra, { signal }) => new Promise((resolve) => {
+      releaseLayout = () => resolve(page('Stale Layout'));
+      startLayout(signal);
+    }));
+    routeDeps.source = async () => ({ get });
+
+    await mountImportedPage({ el, details, caps: CAPS, isCurrent: () => true });
+    const [, content, split] = el.querySelectorAll('button');
+    split.click();
+    const pendingSignal = await layoutStarted;
+    const staleLayoutPane = el.querySelector('.da-imported-page-pane');
+    content.click();
+    expect(pendingSignal.aborted).to.equal(true);
+    releaseLayout();
+    for (let i = 0; i < 50 && !el.querySelector('iframe'); i += 1) {
+      await new Promise((resolve) => { setTimeout(resolve, 10); });
+    }
+    expect(staleLayoutPane.children).to.have.length(0);
+    expect(el.querySelectorAll('iframe')).to.have.length(1);
+    expect(el.querySelector('iframe').srcdoc).to.contain('Content inspection');
   });
 
   it('displays Franklin block table content and authenticated images in Content view', async () => {
