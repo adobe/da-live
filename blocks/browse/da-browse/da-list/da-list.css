@@ -468,6 +468,10 @@ da-file-item.is-expanded::after {
 }
 
 /* Results dialog */
+da-confirm-dialog:has(.da-results-list) {
+  --nx-dialog-max-height: 600px;
+}
+
 .da-results-list {
   display: flex;
   flex-direction: column;
