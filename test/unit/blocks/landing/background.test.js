@@ -88,4 +88,48 @@ describe('landing background with Content', () => {
     expect(loadIms.called).to.equal(false);
     expect(container.querySelector('da-greeting')).to.equal(null);
   });
+
+  it('disables the authored Landing block for da-rs on Browse and Site Admin', () => {
+    const { href } = window.location;
+    try {
+      for (const [search, hash, history] of [
+        ['?da-source=da-rs', '', null],
+        ['?da-source=da-rs', '#/demo/harbor', '["org/site"]'],
+        ['?da-source=da-rs&site-admin=1', '', null],
+      ]) {
+        const url = new URL(href);
+        url.search = search;
+        url.hash = hash;
+        window.history.replaceState(null, '', url);
+        if (history === null) localStorage.removeItem('da-sites');
+        else localStorage.setItem('da-sites', history);
+        const authored = document.createElement('div');
+        authored.className = 'landing';
+        authored.textContent = 'Authored Landing';
+        container.querySelector('.block-content').append(authored);
+        const before = window.location.href;
+        expect(init(authored)).to.equal(null);
+        expect(authored.isConnected).to.equal(false);
+        expect(window.location.href).to.equal(before);
+      }
+      expect(initialize.called).to.equal(false);
+      expect(loadIms.called).to.equal(false);
+    } finally {
+      window.history.replaceState(null, '', href);
+    }
+  });
+
+  it('does not remove the Browse container when Landing is disabled', () => {
+    const { href } = window.location;
+    const url = new URL(href);
+    url.searchParams.set('da-source', 'da-rs');
+    window.history.replaceState(null, '', url);
+    try {
+      expect(init(el)).to.equal(null);
+      expect(el.isConnected).to.equal(true);
+      expect(initialize.called).to.equal(false);
+    } finally {
+      window.history.replaceState(null, '', href);
+    }
+  });
 });

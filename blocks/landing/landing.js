@@ -5,6 +5,7 @@ import { fetchDaConfigs, getEditorConfigs } from '../shared/utils.js';
 import { getSiteFavorites, toggleFavorite } from '../browse/shared/favorites.js';
 import { getBrowseSettings, updateBrowseSettings } from '../browse/v2/shared/settings.js';
 import { getRecentFiles } from '../shared/recent-files.js';
+import { isDaRsSelected } from '../shared/da-rs-bootstrap.js';
 import { getBrowseHref, getListItems, loadFilesByPath } from './utils.js';
 import '../browse/v2/da-list/da-list.js';
 
@@ -295,6 +296,11 @@ export class DaLanding extends LitElement {
 customElements.define('da-landing', DaLanding);
 
 export default function init(el) {
+  // Authored Landing blocks must not start the hosted onboarding flow for da-rs.
+  if (isDaRsSelected()) {
+    if (el.classList.contains('landing')) el.remove();
+    return null;
+  }
   if (!document.adoptedStyleSheets.includes(background)) {
     document.adoptedStyleSheets.push(background);
   }
