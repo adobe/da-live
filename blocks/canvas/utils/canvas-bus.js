@@ -53,6 +53,8 @@ export const canvasBus = Object.freeze({
   // Replays because the split layout re-appends `ew-editor-doc` on every hash
   // sync, so a late resubscribe would otherwise miss an already-emitted port.
   wysiwygPortReady: createChannel({ replay: Boolean }),
+  // Inspection ports must never reach the editable canvas controller or its panels.
+  readonlyLayoutPortReady: createChannel(),
 
   commentsControllerState: createChannel(),
   versionCreatedState: createChannel(),

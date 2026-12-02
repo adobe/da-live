@@ -1,4 +1,4 @@
-import { LitElement, html } from 'da-lit';
+import { LitElement, html, nothing } from 'da-lit';
 import { getNx } from '../../../scripts/utils.js';
 import { getPreviewOrigin, fetchWysiwygCookie } from '../editor-utils/editor-utils.js';
 import { initIms as loadIms } from '../../shared/utils.js';
@@ -16,12 +16,12 @@ const QUICK_EDIT_INIT_MAX_ATTEMPTS = 25;
 
 const WYSIWYG_PORT_READY_ATTR = 'data-nx-wysiwyg-port-ready';
 
-function buildQuickEditInitPayload({ org, repo, path, branch = 'main', canWrite = false }) {
+function buildQuickEditInitPayload({ org, repo, path, previewOrigin, canWrite = false }) {
   const pathWithoutOrgRepo = path.split('/').slice(2).join('/');
   const pathname = pathWithoutOrgRepo ? `/${pathWithoutOrgRepo}` : '/';
   return {
     config: {
-      mountpoint: `${getPreviewOrigin(org, repo, branch)}/${org}/${repo}`,
+      mountpoint: `${previewOrigin}/${org}/${repo}`,
       canWrite,
     },
     location: { pathname },
@@ -74,14 +74,15 @@ export class EwEditorWysiwyg extends LitElement {
   }
 
   get _iframeSrc() {
-    const { org, repo, path } = this.ctx ?? {};
+    const { org, repo, path, layoutPreviewOrigin } = this.ctx ?? {};
     if (!org || !repo || !path || !this._cookieReady) return null;
     const segments = path.split('/');
     const pathWithoutOrgRepo = segments.slice(2).join('/');
     const encodedPath = pathWithoutOrgRepo.split('/').map(encodeURIComponent).join('/');
-    const quickEdit = new URLSearchParams(window.location.search).get('quick-edit') || 'on';
-    const base = `${getPreviewOrigin(org, repo, this._wysiwygBranch ?? 'main')}/${encodedPath}?rum=off&consent=disabled&quick-edit=${encodeURIComponent(quickEdit)}`;
-    const preview = getDaRsLayoutPreview(org, repo);
+    const quickEdit = layoutPreviewOrigin ? 'on' : new URLSearchParams(window.location.search).get('quick-edit') || 'on';
+    const origin = layoutPreviewOrigin ?? getPreviewOrigin(org, repo, this._wysiwygBranch ?? 'main');
+    const base = `${origin}/${encodedPath}?rum=off&consent=disabled&quick-edit=${encodeURIComponent(quickEdit)}`;
+    const preview = layoutPreviewOrigin ?? getDaRsLayoutPreview(org, repo);
     const url = new URL(`${base}&controller=parent`);
     if (preview && isDaRsDemoEligible(new URL(preview))) {
       url.searchParams.set('da-layout-site', `${org}/${repo}`);
@@ -111,7 +112,7 @@ export class EwEditorWysiwyg extends LitElement {
   _syncCanvasVisibility() {
     const view = this._canvasActiveView ?? 'layout';
     const showWysiwyg = view === 'layout' || view === 'split';
-    this.hidden = !showWysiwyg;
+    this.hidden = !this.ctx?.layoutPreviewOrigin && !showWysiwyg;
   }
 
   _resetCookieStateForCtxChange() {
@@ -127,13 +128,13 @@ export class EwEditorWysiwyg extends LitElement {
     this._resetCookieStateForCtxChange();
     this._syncCanvasVisibility();
     const { ctx } = this;
-    const { org, repo, path, branchPromise } = ctx ?? {};
+    const { org, repo, path, branchPromise, layoutPreviewOrigin } = ctx ?? {};
     if (!org || !repo || !path || !branchPromise) return;
 
     branchPromise.then((branch) => {
       if (this.ctx !== ctx || !this.isConnected) return false;
       this._wysiwygBranch = branch;
-      return tryLoadWysiwygPreviewCookies({
+      return Boolean(layoutPreviewOrigin) || tryLoadWysiwygPreviewCookies({
         org,
         repo,
         path,
@@ -154,7 +155,9 @@ export class EwEditorWysiwyg extends LitElement {
     this.setAttribute(WYSIWYG_PORT_READY_ATTR, '');
     this._syncCanvasVisibility();
     const iframe = this.shadowRoot?.querySelector('iframe');
-    canvasBus.wysiwygPortReady.emit({ port, iframe });
+    const channel = this.ctx?.layoutPreviewOrigin
+      ? canvasBus.readonlyLayoutPortReady : canvasBus.wysiwygPortReady;
+    channel.emit({ port, iframe });
   }
 
   _scheduleQuickEditInitRetries(send) {
@@ -199,10 +202,10 @@ export class EwEditorWysiwyg extends LitElement {
 
   _onIframeLoad(e) {
     const iframe = e?.target;
-    const { org, repo, path } = this.ctx ?? {};
+    const { org, repo, path, layoutPreviewOrigin } = this.ctx ?? {};
     if (!iframe?.contentWindow || !org || !repo || !path) return;
 
-    toolbarController.setIframe(iframe);
+    if (!layoutPreviewOrigin) toolbarController.setIframe(iframe);
     this.removeAttribute(WYSIWYG_PORT_READY_ATTR);
     this._clearQuickEditRetry();
     this._syncCanvasVisibility();
@@ -211,8 +214,8 @@ export class EwEditorWysiwyg extends LitElement {
       org,
       repo,
       path,
-      branch: this._wysiwygBranch ?? 'main',
-      canWrite: this.canWrite === true,
+      previewOrigin: layoutPreviewOrigin ?? getPreviewOrigin(org, repo, this._wysiwygBranch ?? 'main'),
+      canWrite: !layoutPreviewOrigin && this.canWrite === true,
     });
     const send = () => this._postQuickEditInitToIframe({
       iframe,
@@ -226,11 +229,13 @@ export class EwEditorWysiwyg extends LitElement {
   }
 
   _onIframeFocus() {
+    if (this.ctx?.layoutPreviewOrigin) return;
     const iframe = this.shadowRoot?.querySelector('iframe');
     canvasBus.toolbarSurfaceRequest.emit({ surface: 'wysiwyg', active: true, iframeEl: iframe });
   }
 
   _onIframeBlur() {
+    if (this.ctx?.layoutPreviewOrigin) return;
     // Defer so focus can settle. If it landed on the toolbar (button/dialog), keep
     // the wysiwyg surface active; otherwise the user has left the pane.
     setTimeout(() => {
@@ -242,13 +247,17 @@ export class EwEditorWysiwyg extends LitElement {
   }
 
   render() {
-    const { org, repo, path } = this.ctx ?? {};
+    const { org, repo, path, layoutPreviewOrigin } = this.ctx ?? {};
     const hasPath = org && repo && path;
+    const sameOrigin = layoutPreviewOrigin
+      && new URL(layoutPreviewOrigin).origin === window.location.origin;
     let body;
     if (!hasPath) {
       body = html`
         <div class="ew-editor-wysiwyg-placeholder">Select an HTML file for WYSIWYG preview.</div>
       `;
+    } else if (sameOrigin) {
+      body = html`<div class="ew-editor-wysiwyg-placeholder">Layout preview unavailable</div>`;
     } else if (this._previewError) {
       body = html`<div class="ew-editor-wysiwyg-placeholder">Unable to load preview. Reload the editor to retry.</div>`;
     } else if (!this._cookieReady) {
@@ -259,7 +268,10 @@ export class EwEditorWysiwyg extends LitElement {
         <iframe
           title="WYSIWYG preview"
           src="${src}"
-          allow="local-network-access"
+          ?credentialless=${Boolean(layoutPreviewOrigin)}
+          referrerpolicy="${layoutPreviewOrigin ? 'no-referrer' : nothing}"
+          sandbox="${layoutPreviewOrigin ? 'allow-scripts allow-same-origin allow-popups' : nothing}"
+          allow="${layoutPreviewOrigin ? nothing : 'local-network-access'}"
           class="ew-editor-wysiwyg-iframe"
           @load=${this._onIframeLoad}
           @focus=${this._onIframeFocus}

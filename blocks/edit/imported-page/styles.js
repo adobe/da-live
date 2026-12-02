@@ -37,6 +37,7 @@ export const PARENT_CSS = `
 .da-imported-page-segment:focus-visible { outline: 2px solid var(--s2-blue-800, #0265dc); outline-offset: 1px; }
 .da-imported-page { box-sizing: border-box; width: 100%; min-width: 0; max-width: 1200px; margin: 0 auto; padding: 0 24px 48px; }
 .da-imported-page iframe { box-sizing: border-box; display: block; width: 100%; height: 75vh; min-height: 400px; border: 2px solid #5258e4; background: #fff; resize: vertical; }
+.da-imported-page > ew-editor-wysiwyg { height: 75vh; min-height: 400px; }
 .da-imported-page-references { margin: 16px 0; }
 .da-imported-page-references h2 { font-size: 16px; }
 .da-imported-page-error { padding: 16px; border: 1px solid #c9252d; }

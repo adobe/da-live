@@ -1,6 +1,6 @@
 import { DA_ORIGIN, isAllowedDaAdminOrigin } from './constants.js';
 import { daFetch, getAuthToken } from './utils.js';
-import { getDaRsDemoState, isDaRsSelected } from './da-rs-bootstrap.js';
+import { getDaRsDemoState, getImportedLayoutPreviewOrigin, isDaRsSelected } from './da-rs-bootstrap.js';
 
 const discoveries = new Map();
 const capabilities = new Map();
@@ -112,6 +112,7 @@ function parseCapabilities(data, binding) {
     generation, previewOrigin,
   } = data || {};
   const imported = contentProfile === 'aem-import';
+  const layoutOrigin = imported ? getImportedLayoutPreviewOrigin(previewOrigin) : previewOrigin;
   if (apiVersion !== 1 || transport !== 'helix6' || !PROFILES.includes(contentProfile)
     || ![readOnly, collaboration, branching].every((value) => typeof value === 'boolean')
     || !Array.isArray(openKinds) || !openKinds.every((kind) => OPEN_KINDS.includes(kind))
@@ -129,7 +130,7 @@ function parseCapabilities(data, binding) {
     collaboration,
     branching,
     generation,
-    ...(!imported && typeof previewOrigin === 'string' ? { previewOrigin } : {}),
+    ...(typeof layoutOrigin === 'string' ? { previewOrigin: layoutOrigin } : {}),
     origin: binding.origin,
     org: binding.org,
     site: binding.site,

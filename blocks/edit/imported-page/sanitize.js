@@ -70,7 +70,7 @@ function validIdentity(el, scope) {
   return { kind, path: `/${parsed.parts.join('/')}` };
 }
 
-function copyAttributes(src, out, tag) {
+function copyAttributes(src, out, tag, copyAemData = true) {
   const label = src.getAttribute('aria-label');
   if (label) out.setAttribute('aria-label', clean(label, 200));
   const labelledby = src.getAttribute('aria-labelledby');
@@ -82,11 +82,13 @@ function copyAttributes(src, out, tag) {
   if (tag === 'p' && out.className === 'aem-empty-page' && src.getAttribute('role') === 'note') {
     out.setAttribute('role', 'note');
   }
-  [...src.attributes].forEach(({ name, value }) => {
-    if (/^data-aem-(?:in-between|(?:image-)?crop[a-z-]{0,30})$/.test(name) && META_VALUE.test(value)) {
-      out.setAttribute(name, value);
-    }
-  });
+  if (copyAemData) {
+    [...src.attributes].forEach(({ name, value }) => {
+      if (/^data-aem-(?:in-between|(?:image-)?crop[a-z-]{0,30})$/.test(name) && META_VALUE.test(value)) {
+        out.setAttribute(name, value);
+      }
+    });
+  }
   if (['th', 'td'].includes(tag)) {
     ['colspan', 'rowspan'].forEach((name) => {
       const value = src.getAttribute(name);
@@ -223,31 +225,64 @@ function isWkndFontStylesheet(link) {
   }
 }
 
-export function sanitizeAuthorPage(html) {
+const RESERVED_LAYOUT_DATA = new Set([
+  'data-img-id', 'data-aem-image-path', 'data-ref-id', 'data-prose-index', 'data-block-index',
+]);
+
+function copyLayoutAttributes(src, out) {
+  // Keep block configuration values, without forwarding remote URLs or resource paths.
+  [...src.attributes].forEach(({ name, value }) => {
+    if (/^data-[a-z][a-z0-9-]*$/.test(name) && /^[\w .,-]{0,512}$/.test(value)
+      && !RESERVED_LAYOUT_DATA.has(name)) {
+      out.setAttribute(name, value);
+    }
+  });
+  if (out.localName === 'a') {
+    const href = src.getAttribute('href')?.trim() || '';
+    if (/^#[^\s#]+$/.test(href)) out.setAttribute('href', href);
+  }
+}
+
+export function sanitizeAuthorPage(html, { liveLayout = false } = {}) {
   if (typeof html !== 'string') throw new ImportedPageError('Imported page has no content.');
-  const source = new DOMParser().parseFromString(html, 'text/html');
+  const template = document.createElement('template');
+  if (liveLayout) template.innerHTML = html;
+  const source = liveLayout ? template.content : new DOMParser().parseFromString(html, 'text/html');
   const out = document.implementation.createHTMLDocument('');
-  const root = out.createElement('div');
+  const main = liveLayout && source.querySelector('main');
+  if (liveLayout && !main) throw new ImportedPageError('Author layout has no main content.');
+  const root = out.createElement(liveLayout ? 'main' : 'div');
   const images = new Map();
-  const allowWkndFonts = [...source.querySelectorAll('link[rel]')].some(isWkndFontStylesheet);
+  const allowWkndFonts = !liveLayout && [...source.querySelectorAll('link[rel]')].some(isWkndFontStylesheet);
   let styleCount = 0;
   let styleBytes = 0;
   const safeCss = (value) => value.length <= 65536 && !/[<>\\]/.test(value)
     && !/(?:url\s*\(|expression\s*\(|@import)/i.test(value);
-  source.querySelectorAll('style').forEach((style) => {
-    const text = style.textContent || '';
-    if (styleCount >= 32 || styleBytes + text.length > 262144 || !safeCss(text)) return;
-    styleCount += 1;
-    styleBytes += text.length;
-    const copy = out.createElement('style');
-    copy.textContent = text;
-    root.append(copy);
-  });
+  if (!liveLayout) {
+    source.querySelectorAll('style').forEach((style) => {
+      const text = style.textContent || '';
+      if (styleCount >= 32 || styleBytes + text.length > 262144 || !safeCss(text)) return;
+      styleCount += 1;
+      styleBytes += text.length;
+      const copy = out.createElement('style');
+      copy.textContent = text;
+      root.append(copy);
+    });
+  }
   let nodes = 0;
   const count = () => {
     nodes += 1;
     if (nodes > LIMITS.maxNodes) throw new ImportedPageError('Imported page is too large to display.', 'too-many-nodes');
   };
+  function copyAuthorAttributes(src, el, tag) {
+    const cls = src.getAttribute('class') || '';
+    if (/^[A-Za-z0-9_ -]{1,512}$/.test(cls)) el.className = cls;
+    const style = src.getAttribute('style');
+    if (!liveLayout && style && safeCss(style)) el.setAttribute('style', style);
+    copyAttributes(src, el, tag, !liveLayout);
+    if (liveLayout) copyLayoutAttributes(src, el);
+  }
+
   function walk(node, parent, depth) {
     if (depth > LIMITS.maxDepth) throw new ImportedPageError('Imported page is nested too deeply.', 'too-deep');
     node.childNodes.forEach((child) => {
@@ -263,6 +298,13 @@ export function sanitizeAuthorPage(html) {
       if (tag === 'img') {
         const img = out.createElement('img');
         img.alt = clean(child.getAttribute('alt') || '', LIMITS.maxLabel);
+        if (liveLayout) {
+          copyAuthorAttributes(child, img, tag);
+          ['width', 'height'].forEach((name) => {
+            const value = child.getAttribute(name);
+            if (value && NUMBER.test(value)) img.setAttribute(name, value);
+          });
+        }
         const src = child.getAttribute('src') || '';
         if (src.length <= 2048 && /^\/content\/[A-Za-z0-9_./ -]+\/_jcr_content\/[A-Za-z0-9_./ -]+\.coreimg\.(?:jpeg|png|webp)\/[0-9]+\/[A-Za-z0-9_.-]+$/.test(src)
           && !src.split('/').some((part) => part === '.' || part === '..')) {
@@ -273,21 +315,18 @@ export function sanitizeAuthorPage(html) {
         parent.append(img);
         return;
       }
-      if (tag === 'a' || !TAGS.has(tag) || TRANSPARENT.has(tag)) {
+      if ((!liveLayout && tag === 'a') || !TAGS.has(tag) || TRANSPARENT.has(tag)) {
         walk(child, parent, depth + 1);
         return;
       }
       const el = out.createElement(tag);
-      const cls = child.getAttribute('class') || '';
-      if (/^[A-Za-z0-9_ -]{1,512}$/.test(cls)) el.className = cls;
-      const style = child.getAttribute('style');
-      if (style && safeCss(style)) el.setAttribute('style', style);
-      copyAttributes(child, el, tag);
+      copyAuthorAttributes(child, el, tag);
       parent.append(el);
       if (tag !== 'br' && tag !== 'hr') walk(child, el, depth + 1);
     });
   }
-  walk(source.body, root, 0);
+  if (main) copyAuthorAttributes(main, root, 'main');
+  walk(main || source.body, root, 0);
   return { root, images: [...images].map(([path, id]) => ({ path, id })), allowWkndFonts };
 }
 
@@ -296,8 +335,8 @@ export function sanitizeAuthorPage(html) {
 const MAX_INLINE_IMAGE_CHARS = 86 * 1024 * 1024;
 
 // Applies only viewer-generated data URLs, never any src from authored HTML.
-export function serializeImportedPage(root, dataUrls, maxImageChars, routes = new Map()) {
-  let remaining = maxImageChars === undefined ? MAX_INLINE_IMAGE_CHARS : maxImageChars;
+function applyInlineImages(root, dataUrls, fallbackNotes, maxImageChars = MAX_INLINE_IMAGE_CHARS) {
+  let remaining = maxImageChars;
   const allowed = new Map();
   dataUrls.forEach((url, id) => {
     if (url && url.length <= remaining
@@ -307,19 +346,7 @@ export function serializeImportedPage(root, dataUrls, maxImageChars, routes = ne
     }
   });
   const emitted = new Set();
-  const clone = root.cloneNode(true);
-  clone.querySelectorAll('span[data-ref-id]').forEach((span) => {
-    const href = routes.get(span.getAttribute('data-ref-id'));
-    span.removeAttribute('data-ref-id');
-    if (!href) return;
-    const link = clone.ownerDocument.createElement('a');
-    link.setAttribute('class', 'aem-ref');
-    link.setAttribute('href', href);
-    link.setAttribute('target', '_top');
-    link.append(...span.childNodes);
-    span.replaceWith(link);
-  });
-  clone.querySelectorAll('img').forEach((img) => {
+  root.querySelectorAll('img').forEach((img) => {
     const id = img.getAttribute('data-img-id');
     const url = allowed.get(id);
     const fallback = img.getAttribute('data-aem-image-path');
@@ -334,10 +361,34 @@ export function serializeImportedPage(root, dataUrls, maxImageChars, routes = ne
       img.setAttribute('loading', 'eager');
       return;
     }
-    const note = clone.ownerDocument.createElement('span');
+    if (!fallbackNotes) return;
+    const note = root.ownerDocument.createElement('span');
     note.setAttribute('class', 'aem-image-placeholder');
     note.textContent = fallback || `Image unavailable${img.getAttribute('alt') ? `: ${img.getAttribute('alt')}` : ''}`;
     img.replaceWith(note);
   });
+}
+
+export function serializeImportedPage(root, dataUrls, maxImageChars, routes = new Map()) {
+  const clone = root.cloneNode(true);
+  clone.querySelectorAll('span[data-ref-id]').forEach((span) => {
+    const href = routes.get(span.getAttribute('data-ref-id'));
+    span.removeAttribute('data-ref-id');
+    if (!href) return;
+    const link = clone.ownerDocument.createElement('a');
+    link.setAttribute('class', 'aem-ref');
+    link.setAttribute('href', href);
+    link.setAttribute('target', '_top');
+    link.append(...span.childNodes);
+    span.replaceWith(link);
+  });
+  applyInlineImages(clone, dataUrls, true, maxImageChars);
   return clone.innerHTML;
+}
+
+export function serializeLayoutBody(main, dataUrls) {
+  const clone = main.cloneNode(true);
+  applyInlineImages(clone, dataUrls, false);
+  // Preserve in-main metadata blocks; the shell owns the head, site nav and footer.
+  return `<body><header></header>${clone.outerHTML}<footer></footer></body>`;
 }

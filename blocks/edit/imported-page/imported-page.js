@@ -1,10 +1,13 @@
 import { getNx2Api } from '../../../scripts/utils.js';
 import { SUPPORTED_IMAGE_TYPES } from '../../shared/constants.js';
 import { discoverDaRsCapabilities, siteItemCapabilities } from '../../shared/da-rs-provider.js';
-import { isDaRsSelected } from '../../shared/da-rs-bootstrap.js';
+import { getDaRsLayoutPreview, isDaRsSelected, setDaRsLayoutPreview } from '../../shared/da-rs-bootstrap.js';
 import { encodeDaRsAliasPath } from '../../shared/da-rs-alias-path.js';
 import { withDaRsBinding } from '../../shared/da-rs-navigation.js';
-import { LIMITS, ImportedPageError, sanitizeImportedPage, sanitizeAuthorPage, serializeImportedPage } from './sanitize.js';
+import {
+  LIMITS, ImportedPageError, sanitizeImportedPage, sanitizeAuthorPage, serializeImportedPage,
+  serializeLayoutBody,
+} from './sanitize.js';
 import { FRAME_CSP, AUTHOR_FONT_CSP, WKND_FONT_STYLESHEET, FRAME_CSS, PARENT_CSS } from './styles.js';
 
 export const IMAGE_LIMITS = Object.freeze({
@@ -198,6 +201,17 @@ export async function hydrateImages(images, options) {
   return result;
 }
 
+async function loadLayoutBody(fullpath, signal, isCurrent) {
+  const source = await routeDeps.source();
+  if (!isCurrent()) return null;
+  const resp = await source.get(fullpath, undefined, { signal, render: 'author' });
+  const text = await readPage(resp, signal);
+  if (!isCurrent()) return null;
+  const { root, images } = sanitizeAuthorPage(text, { liveLayout: true });
+  const dataUrls = await hydrateImages(images, { source, isCurrent, signal, authorPage: fullpath });
+  return isCurrent() ? serializeLayoutBody(root, dataUrls) : null;
+}
+
 function routeFor(caps, ref) {
   const kind = ref.kind === 'image' ? 'image' : ref.kind;
   const { view } = siteItemCapabilities(caps, kind, []);
@@ -281,6 +295,9 @@ export async function mountImportedPage({ el, details, caps, isCurrent }) {
   const state = { cleanup: () => pending?.abort() };
   active = state;
   const current = () => active === state && isCurrent();
+  const { org, site, fullpath } = details;
+  if (caps.previewOrigin) setDaRsLayoutPreview(org, site, caps.previewOrigin);
+  const layoutPreviewOrigin = getDaRsLayoutPreview(org, site);
 
   const daTitle = document.createElement('da-title');
   daTitle.setAttribute(MARK, '');
@@ -322,8 +339,25 @@ export async function mountImportedPage({ el, details, caps, isCurrent }) {
     });
     container.replaceChildren();
     try {
-      const source = await routeDeps.source();
       const { signal } = controller;
+      if (view === 'layout' && layoutPreviewOrigin) {
+        const { mountReadonlyLayout } = await import('../../canvas/utils/readonly-layout.js');
+        if (!viewCurrent()) return;
+        mountReadonlyLayout({
+          container,
+          ctx: { org, repo: site, path: fullpath.slice(1).replace(/\.html$/, ''), branchPromise: Promise.resolve('main'), layoutPreviewOrigin },
+          signal,
+          isCurrent: viewCurrent,
+          loadBody: () => loadLayoutBody(fullpath, signal, viewCurrent),
+          onError: (error) => {
+            controller.abort();
+            const message = error instanceof ImportedPageError ? error.message : error;
+            showError(container, typeof message === 'string' ? message : 'Unable to open imported page.');
+          },
+        });
+        return;
+      }
+      const source = await routeDeps.source();
       const options = view === 'layout' ? { signal, render: 'author' } : { signal };
       const text = await readPage(await source.get(details.fullpath, undefined, options), signal);
       if (!viewCurrent()) return;

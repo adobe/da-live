@@ -2,7 +2,7 @@ import { expect } from '@esm-bundle/chai';
 import { getSchema } from 'da-parser';
 import { setNx, getNx2Api, getNxEWFlags } from '../../../../scripts/utils.js';
 import { DA_ORIGIN, COLLAB_ORIGIN, isAllowedDaAdminOrigin, getDaAdminEnvironment, getDaCollabEnvironment } from '../../../../blocks/shared/constants.js';
-import { discoverDaRs, invalidateDaRsDiscovery, provisionDaRsSite } from '../../../../blocks/shared/da-rs-provider.js';
+import { discoverDaRs, discoverDaRsCapabilities, invalidateDaRsDiscovery, provisionDaRsSite } from '../../../../blocks/shared/da-rs-provider.js';
 import { daFetch, saveToDa } from '../../../../blocks/shared/utils.js';
 import { withDaRsBinding } from '../../../../blocks/shared/da-rs-navigation.js';
 import getEditPath from '../../../../blocks/shared/da-file-item/edit-path.js';
@@ -55,6 +55,38 @@ describe('explicit da-rs binding', () => {
     expect(await buildSourceUrl('/demo/legacy/page')).to.equal(`${DA_ORIGIN}/source/demo/legacy/page.html`);
     expect(calls.map(({ target }) => target)).to.deep.equal([`${DA_ORIGIN}/ping/demo/work`, `${DA_ORIGIN}/ping/demo/legacy`]);
     expect(calls.every(({ options }) => options.redirect === 'error')).to.equal(true);
+  });
+
+  it('only accepts loopback and HTTPS EDS preview origins from imported capabilities', async () => {
+    const cases = [
+      ['http://localhost:3003', 'http://localhost:3003'],
+      ['https://[::1]:3003', 'https://[::1]:3003'],
+      ['https://main--frescopa--demo.aem.page', 'https://main--frescopa--demo.aem.page'],
+      ['https://main--frescopa--demo.aem.live', 'https://main--frescopa--demo.aem.live'],
+      ['https://unrelated.example', undefined],
+      ['http://main--frescopa--demo.aem.page', undefined],
+      ['https://main--frescopa--demo.aem.live.evil.example', undefined],
+      ['https://main--frescopa--demo.aem.live/path', undefined],
+      [window.location.origin, undefined],
+    ];
+    const profile = {
+      ...NATIVE_CAPABILITIES, contentProfile: 'aem-import', readOnly: true, collaboration: false, branching: false, generation: 'g1',
+    };
+    let advertisedOrigin;
+    window.fetch = async (target) => (target.endsWith('/source-capabilities')
+      ? Response.json({ ...profile, previewOrigin: advertisedOrigin })
+      : new Response('', { headers: { 'x-api-upgrade-available': 'true' } }));
+    for (const [advertised, expected] of cases) {
+      advertisedOrigin = advertised;
+      invalidateDaRsDiscovery();
+      // eslint-disable-next-line no-await-in-loop
+      expect((await discoverDaRsCapabilities('demo', 'work')).previewOrigin).to.equal(expected);
+    }
+    profile.contentProfile = 'native-da';
+    profile.readOnly = false;
+    advertisedOrigin = 'https://native-preview.example';
+    invalidateDaRsDiscovery();
+    expect((await discoverDaRsCapabilities('demo', 'work')).previewOrigin).to.equal(advertisedOrigin);
   });
 
   it('fails closed on discovery errors and retries without using the global cache', async () => {

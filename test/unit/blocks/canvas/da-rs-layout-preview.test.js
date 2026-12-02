@@ -1,7 +1,7 @@
 import { expect } from '@esm-bundle/chai';
 import sinon from 'sinon';
 
-const shellOrigin = window.location.origin;
+const shellOrigin = `http://127.0.0.1:${window.location.port}`;
 const config = {
   apiVersion: 1,
   provider: 'da-rs',
@@ -15,7 +15,7 @@ const config = {
 const originalFetch = window.fetch;
 window.fetch = (url, opts) => (new URL(url, shellOrigin).pathname === '/da-rs-demo.json'
   ? Promise.resolve(Response.json(config)) : originalFetch.call(window, url, opts));
-const { getDaRsLayoutPreview, setDaRsLayoutPreview } = await import('../../../../blocks/shared/da-rs-bootstrap.js');
+const { getDaRsLayoutPreview, setDaRsLayoutPreview, validateDaRsDemoConfig } = await import('../../../../blocks/shared/da-rs-bootstrap.js');
 window.fetch = originalFetch;
 
 const { getNx, getNx2Api, setNx } = await import('../../../../scripts/utils.js');
@@ -93,7 +93,9 @@ describe('da-rs layout previews', () => {
   });
 
   it('rejects same-origin and invalid site previews', () => {
-    setDaRsLayoutPreview('test', 'test-site', shellOrigin);
+    const sameOriginConfig = { ...config, layoutPreviews: { harbor: window.location.origin } };
+    expect(() => validateDaRsDemoConfig(sameOriginConfig)).to.throw('Invalid da-rs demo config');
+    setDaRsLayoutPreview('test', 'test-site', window.location.origin);
     expect(getDaRsLayoutPreview('test', 'test-site')).to.be.undefined;
     setDaRsLayoutPreview('test', 'test-site', 'http://public.example');
     expect(getDaRsLayoutPreview('test', 'test-site')).to.be.undefined;
@@ -205,7 +207,7 @@ describe('da-rs layout previews', () => {
       }
       if (url.endsWith('/source-capabilities')) return Response.json(nativeCapabilities);
       if (opts?.method === 'HEAD') return new Response();
-      if (url.startsWith('/') || url.startsWith(shellOrigin)) return originalFetch(url, opts);
+      if (url.startsWith('/') || url.startsWith(window.location.origin)) return originalFetch(url, opts);
       return new Response(null, { status: 404 });
     });
     sinon.stub(customElements.get('ew-editor-doc').prototype, '_loadEditor').resolves();
@@ -234,6 +236,8 @@ describe('da-rs layout previews', () => {
       await preview.updateComplete;
       const iframe = await waitForElement(preview.shadowRoot, 'iframe');
       expect(iframe.src).to.equal(`${shellOrigin}/${path}?rum=off&consent=disabled&quick-edit=on&controller=parent&da-layout-site=demo%2Fharbor`);
+      expect(iframe.getAttribute('allow')).to.equal('local-network-access');
+      expect(iframe.hasAttribute('sandbox')).to.be.false;
       expect(fetch.getCalls().some(({ args }) => args[0].includes('gimme_cookie'))).to.be.false;
       expect(header.editorView).to.equal('split');
       expect(layout().disabled).to.be.false;

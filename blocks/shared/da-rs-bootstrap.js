@@ -17,7 +17,17 @@ function layoutPreviewOrigin(value) {
     || (origin[1].toLowerCase() === 'http' && !LOOPBACK_HOSTS.includes(origin[2].toLowerCase()))) {
     return undefined;
   }
-  return new URL(value).origin;
+  const { origin: normalized } = new URL(value);
+  return normalized === window.location.origin ? undefined : normalized;
+}
+
+export function getImportedLayoutPreviewOrigin(value) {
+  const origin = layoutPreviewOrigin(value);
+  if (!origin) return undefined;
+  const { hostname, protocol } = new URL(origin);
+  if (LOOPBACK_HOSTS.includes(hostname)
+    || (protocol === 'https:' && /\.aem\.(?:page|live)$/.test(hostname))) return origin;
+  return undefined;
 }
 
 function validateLayoutPreviews(previews) {
@@ -145,7 +155,7 @@ export function getDaRsLayoutPreview(org, site) {
 export function setDaRsLayoutPreview(org, site, value) {
   activeSitePreview = undefined;
   const origin = layoutPreviewOrigin(value);
-  if (!origin || origin === window.location.origin) return;
+  if (!origin) return;
   if (LOOPBACK_HOSTS.includes(new URL(origin).hostname) && !isDaRsDemoEligible()) return;
   activeSitePreview = { org, site, origin, href: window.location.href };
 }
