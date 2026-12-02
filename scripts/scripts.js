@@ -14,8 +14,13 @@ import { initIms } from '../blocks/shared/utils.js';
 import { setNx, nxJS, nxCSS } from './utils.js';
 import { installDaRsNavigation } from '../blocks/shared/da-rs-navigation.js';
 import { installDaRsAemBridge } from '../blocks/shared/da-rs-aem-bridge.js';
+import { isDaRsSelected } from '../blocks/shared/da-rs-bootstrap.js';
 
 export function decorateArea({ area = document } = {}) {
+  if (isDaRsSelected()) {
+    // Remove authored Landing blocks before NX tries to load their module.
+    area.querySelectorAll('main > div.landing, main > div > div.landing').forEach((el) => el.remove());
+  }
   // Find all dark & light images
   const lcpImgs = [...area.querySelectorAll('[alt="light"], [alt="dark"]')].filter((img) => {
     const pic = img.parentElement;

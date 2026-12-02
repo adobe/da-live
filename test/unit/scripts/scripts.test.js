@@ -107,6 +107,48 @@ describe('decorateArea', () => {
     expect(container.querySelector('img')).to.be.null;
   });
 
+  it('removes authored Landing blocks before Browse decoration for da-rs', () => {
+    const { href } = window.location;
+    const url = new URL(href);
+    url.searchParams.set('da-source', 'da-rs');
+    url.searchParams.set('site-admin', '1');
+    url.hash = '/demo/harbor';
+    window.history.replaceState(null, '', url);
+    container.innerHTML = `<main>
+      <div><div class="browse"></div></div>
+      <div><div class="greeting">Greeting</div><div class="landing"><p>Stray text</p></div></div>
+      <div><div class="landing"><p>Another block</p></div></div>
+      <div class="landing"><p>Direct block</p></div>
+      <div><div class="content"><div class="landing">Document content</div></div></div>
+    </main>`;
+    try {
+      decorateArea({ area: container });
+      expect(container.querySelectorAll('main > div.landing, main > div > div.landing')).to.have.length(0);
+      expect(container.textContent).not.to.include('Stray text');
+      expect(container.textContent).not.to.include('Another block');
+      expect(container.textContent).not.to.include('Direct block');
+      expect(container.querySelector('.browse')).not.to.be.null;
+      expect(container.querySelector('.greeting').textContent).to.equal('Greeting');
+      expect(container.querySelector('.content .landing').textContent).to.equal('Document content');
+    } finally {
+      window.history.replaceState(null, '', href);
+    }
+  });
+
+  it('keeps authored Landing blocks for other providers', () => {
+    const { href } = window.location;
+    const url = new URL(href);
+    url.searchParams.set('da-source', 'hosted');
+    window.history.replaceState(null, '', url);
+    container.innerHTML = '<main><div><div class="landing">Landing content</div></div></main>';
+    try {
+      decorateArea({ area: container });
+      expect(container.querySelector('.landing').textContent).to.equal('Landing content');
+    } finally {
+      window.history.replaceState(null, '', href);
+    }
+  });
+
   it('skips eager-load for images inside .browse when there is a hash', () => {
     window.location.hash = '#some-path';
     container.innerHTML = '<div class="browse"><img src="bg.jpg" loading="lazy" /></div>';
