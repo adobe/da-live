@@ -362,6 +362,43 @@ describe('da-list render', () => {
     expect(await closeButton()).to.exist;
   });
 
+  it('Copies result URLs and marks the clicked button as copied', async () => {
+    await fixture({ fullpath: '/o/r' });
+    const savedWriteText = navigator.clipboard.writeText;
+    const written = [];
+    navigator.clipboard.writeText = async (text) => { written.push(text); };
+    try {
+      el._aemActionState = {
+        verb: 'Publish',
+        results: [{ name: 'x', url: 'https://example.com/x' }, { name: 'y', url: 'https://example.com/y' }],
+      };
+      el._confirm = { type: 'results' };
+      await rerender();
+
+      const rowBtn = el.shadowRoot.querySelector('button[aria-label="Copy URL for x"]');
+      rowBtn.click();
+      await new Promise((resolve) => { setTimeout(resolve); });
+      expect(written).to.deep.equal(['https://example.com/x']);
+      expect(rowBtn.classList.contains('copied')).to.be.true;
+
+      await customElements.whenDefined('da-confirm-dialog');
+      const dialog = el.shadowRoot.querySelector('da-confirm-dialog');
+      await dialog.updateComplete;
+      const copyAll = [...dialog.shadowRoot.querySelectorAll('button')]
+        .find((btn) => btn.textContent.trim() === 'Copy URLs');
+      copyAll.click();
+      await new Promise((resolve) => { setTimeout(resolve); });
+      await rerender();
+      await dialog.updateComplete;
+      expect(written[1]).to.equal('https://example.com/x\nhttps://example.com/y');
+      expect(copyAll.textContent.trim()).to.equal('Copied');
+      expect(copyAll.querySelector('svg')).to.exist;
+      expect(el._status).to.not.exist;
+    } finally {
+      navigator.clipboard.writeText = savedWriteText;
+    }
+  });
+
   it('Renders the drop area when drag is enabled', async () => {
     await fixture({ fullpath: '/o/r' });
     el._listItems = [];

@@ -16,6 +16,10 @@ export const MAX_DELETE_COUNT = 1000;
 export const DELETE_CONFIRM_THRESHOLD = 10;
 export const MAX_PREFLIGHT_COUNT = 200;
 
+const COPY_ICON_SRC = '/img/icons/s2-icon-paste-20-n.svg';
+const CHECKMARK_ICON_SRC = '/img/icons/s2-icon-checkmark-20-n.svg';
+const COPIED_MS = 1500;
+
 /**
  * Browse list behaviour: listing and pagination,
  * selection, copy/paste/delete, publish/preview, drag and drop, and the confirm dialogs.
@@ -56,6 +60,7 @@ export default class DaListBase extends LitElement {
     _bulkLoading: { state: true },
     _allPagesLoaded: { state: true },
     _aemActionState: { state: true },
+    _resultsCopied: { state: true },
     _isHlx6: { state: true },
     _canDelete: { state: true },
   };
@@ -106,6 +111,7 @@ export default class DaListBase extends LitElement {
   disconnectedCallback() {
     if (this._observer) this._observer.disconnect();
     if (this._autoCheckTimer) clearTimeout(this._autoCheckTimer);
+    clearTimeout(this._resultsCopiedTimer);
     this._timers?.forEach(clearTimeout);
     this._timers?.clear();
     super.disconnectedCallback();
@@ -1109,6 +1115,25 @@ export default class DaListBase extends LitElement {
     `);
   }
 
+  async _onCopyUrl(e, url) {
+    const btn = e.currentTarget;
+    try {
+      await navigator.clipboard.writeText(url);
+    } catch { return; }
+    clearTimeout(btn.copiedTimeoutId);
+    btn.classList.add('copied');
+    btn.copiedTimeoutId = setTimeout(() => btn.classList.remove('copied'), COPIED_MS);
+  }
+
+  async _onCopyResults(results) {
+    try {
+      await navigator.clipboard.writeText(results.map(({ url }) => url).filter(Boolean).join('\n'));
+    } catch { return; }
+    clearTimeout(this._resultsCopiedTimer);
+    this._resultsCopied = true;
+    this._resultsCopiedTimer = setTimeout(() => { this._resultsCopied = false; }, COPIED_MS);
+  }
+
   renderAemConfirm() {
     const { type, scheduled, checking } = this._confirm;
     const hasScheduled = scheduled?.length > 0;
@@ -1129,17 +1154,22 @@ export default class DaListBase extends LitElement {
       };
       action = {
         style: 'accent',
-        label: 'Copy URLs',
-        click: async () => {
-          try {
-            await navigator.clipboard.writeText(results.map(({ url }) => url).filter(Boolean).join('\n'));
-            this.setStatus('Copied', 'URLs copied to clipboard.');
-            this.later(() => this.setStatus(), 3000);
-          } catch { /* clipboard not accessible */ }
-        },
+        label: this._resultsCopied
+          ? html`<svg viewBox="0 0 20 20" aria-hidden="true"><use href="${CHECKMARK_ICON_SRC}#icon"></use></svg>Copied`
+          : 'Copy URLs',
+        click: async () => this._onCopyResults(results),
       };
       body = html`<ul class="da-results-list">${results.map(({ name, url }) => html`
-        <li><a href="${url}" target="_blank">${name}</a></li>
+        <li>
+          <a href="${url}" target="_blank">${name}</a>
+          ${url ? html`
+            <button type="button" class="nx-action-btn-icon nx-btn-sm da-results-copy"
+              title="Copy URL" aria-label="Copy URL for ${name}"
+              @click=${(e) => this._onCopyUrl(e, url)}>
+              <svg class="icon-paste" viewBox="0 0 20 20" aria-hidden="true"><use href="${COPY_ICON_SRC}#icon"></use></svg>
+              <svg class="icon-checkmark" viewBox="0 0 20 20" aria-hidden="true"><use href="${CHECKMARK_ICON_SRC}#icon"></use></svg>
+            </button>` : nothing}
+        </li>
       `)}</ul>`;
     } else if (hasScheduled) {
       title = 'Scheduled content';
