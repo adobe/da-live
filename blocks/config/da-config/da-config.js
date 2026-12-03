@@ -30,6 +30,7 @@ await import(`${getNx()}/blocks/shared/search/search.js`);
 await import(`${getNx()}/blocks/shared/segmented-btn/segmented.js`);
 await import(`${getNx()}/blocks/shared/dialog/dialog.js`);
 await import(`${getNx()}/blocks/shared/pills/pills.js`);
+await import('../folder-picker/da-config-folder-picker.js');
 
 const { loadStyle } = await import(`${getNx()}/utils/utils.js`);
 
@@ -60,6 +61,7 @@ class DaConfig extends LitElement {
     _edits: { state: true },
     _rows: { state: true },
     _draft: { state: true },
+    _picker: { state: true },
     _deleting: { state: true },
     _query: { state: true },
     _importing: { state: true },
@@ -268,6 +270,7 @@ class DaConfig extends LitElement {
     this._edits = {};
     this._rows = null;
     this._draft = null;
+    this._picker = null;
     this._deleting = null;
   }
 
@@ -341,11 +344,48 @@ class DaConfig extends LitElement {
   }
 
   _onRowAdd(row = {}) {
+    if (this._ctx.panel.folderPicker) {
+      this._openFolderPicker(null, row);
+      return;
+    }
     this._draft = { index: null, row: { ...row } };
   }
 
   _onRowEdit(index) {
-    this._draft = { index, row: { ...this._edit.list.rows[index] } };
+    if (this._ctx.panel.folderPicker) {
+      const { rows } = this._edit.list;
+      this._openFolderPicker(index, rows[index]);
+      return;
+    }
+    const { rows } = this._edit.list;
+    this._draft = { index, row: { ...rows[index] } };
+  }
+
+  _openFolderPicker(index, row) {
+    const { folderPicker } = this._ctx.panel;
+    const { rows } = this._edit.list;
+    const { pathOf, targetOf } = folderPicker;
+    const initialPath = pathOf(row);
+    this._picker = {
+      index,
+      initialPath,
+      initialTarget: targetOf?.(row) ?? '',
+      excludedPaths: rows
+        .filter((_, rowIndex) => rowIndex !== index)
+        .map(folderPicker.pathOf),
+    };
+  }
+
+  _onFolderSelected({ detail }) {
+    if (!this._picker) return;
+    const { index } = this._picker;
+    const { rows } = this._edit.list;
+    const row = this._ctx.panel.folderPicker.rowFor(detail.path, detail.target);
+    this._rows = index === null
+      ? [...rows, row]
+      : rows.map((item, rowIndex) => (rowIndex === index ? row : item));
+    if (!matches(this._ctx.panel, row, this._query)) this._query = '';
+    this._picker = null;
   }
 
   // Asks first, like deleting in the canvas outline; the row goes on Delete (and is saved on Save).
@@ -505,6 +545,15 @@ class DaConfig extends LitElement {
     };
     return html`
       ${renderRows(panel, list, handlers)}
+      ${this._picker ? html`
+        <da-config-folder-picker
+          .org=${this.org}
+          .initialPath=${this._picker.initialPath}
+          .initialTarget=${this._picker.initialTarget}
+          .excludedPaths=${this._picker.excludedPaths}
+          @folder-selected=${(e) => this._onFolderSelected(e)}
+          @folder-cancel=${() => { this._picker = null; }}>
+        </da-config-folder-picker>` : nothing}
       ${this._renderImport(list)}
       ${this._renderDraft(panel, list)}
       ${this._deleting ? renderDeleteConfirm(panel.noun, this._deleting.name, {

@@ -4,11 +4,13 @@ import { fieldStates, pendingChanges, pendingBySheet } from '../../../../blocks/
 import { renderField } from '../../../../blocks/config/editors/fields.js';
 import {
   rowStates, cleanRow, rowErrors, renderRowDialog, renderRows, cellText, listColumns, matches,
-  mergeRows,
+  mergeRows, rowsToSave,
 } from '../../../../blocks/config/editors/rows.js';
 import prepare from '../../../../blocks/config/panels/prepare.js';
 import translation from '../../../../blocks/config/panels/translation.js';
 import plugins from '../../../../blocks/config/panels/plugins.js';
+import editorConfig, { isEditorPathMapping, mappingPath, mappingTarget, mappingValue, parseEditorPath } from '../../../../blocks/config/panels/editor-config.js';
+import { getConfiguredEditor } from '../../../../blocks/shared/da-file-item/edit-path.js';
 import { icons } from '../../../../blocks/config/panels/library.js';
 import { toPreviewProxyUrl } from '../../../../blocks/shared/preview-proxy.js';
 import { renderFileStatus, renderLibraryStatus } from '../../../../blocks/config/editors/file-status.js';
@@ -94,6 +96,56 @@ describe('rows', () => {
       { row: B, inherited: true },
       { row: C, index: 0 },
     ]);
+  });
+
+  describe('Editor Config mappings', () => {
+    const formMapping = { key: 'editor.path', value: '/org/site/docs/=/form#' };
+    const customEditor = { key: 'editor.path', value: '/org/site/blog/=https://example.com/editor?token=a=b' };
+
+    it('owns editor.path mappings with relative or absolute targets and preserves the target', () => {
+      expect([isEditorPathMapping(formMapping), isEditorPathMapping(customEditor)])
+        .to.deep.equal([true, true]);
+      expect(parseEditorPath(customEditor.value)).to.deep.equal({
+        path: '/org/site/blog',
+        target: 'https://example.com/editor?token=a=b',
+      });
+      expect(mappingPath(formMapping.value)).to.equal('/org/site/docs');
+      expect(mappingTarget(customEditor.value)).to.equal('https://example.com/editor?token=a=b');
+      expect(mappingValue('/org/site/assets', '/form#')).to.equal('/org/site/assets/=/form#');
+      expect(editorConfig.validate(formMapping)).to.deep.equal({});
+      expect(editorConfig.validate({ ...formMapping, value: '/org/site/docs/=' }))
+        .to.have.keys('value');
+    });
+
+    it('accepts existing site-root editor mappings', () => {
+      expect(editorConfig.validate({ key: 'editor.path', value: '/org/site/=/form#' })).to.deep.equal({});
+    });
+
+    it('trims surrounding whitespace from editor targets when serializing', () => {
+      expect(mappingValue('/org/site/docs', '  /form#  ')).to.equal('/org/site/docs/=/form#');
+    });
+
+    it('saves all editor.path rows as owned mappings', () => {
+      const newMapping = { key: 'editor.path', value: '/org/site/assets/=https://example.com/editor' };
+      expect(rowsToSave(editorConfig, sheet([customEditor, formMapping]), [
+        customEditor, formMapping, newMapping,
+      ], 'data')).to.deep.equal([customEditor, formMapping, newMapping]);
+    });
+
+    it('does not match a similarly named sibling folder', () => {
+      const mapping = mappingValue('/org/site/docs', 'https://da.live/form#');
+      expect(getConfiguredEditor('/org/site/docs/article.html', [mapping], '/sheet')).to.equal('https://da.live/form#');
+      expect(getConfiguredEditor('/org/site/docs-archive/article.html', [mapping], '/sheet')).to.equal('/sheet');
+    });
+
+    it('treats different targets for the same folder as a concurrent conflict', () => {
+      const mine = { key: 'editor.path', value: '/org/site/docs/=/form#' };
+      const theirs = { key: 'editor.path', value: '/org/site/docs/=https://example.com/editor' };
+      expect(mergeRows(editorConfig, { base: [], mine: [mine], theirs: [theirs] }))
+        .to.deep.equal({ conflict: true });
+      expect(mergeRows(editorConfig, { base: [], mine: [mine], theirs: [mine] }))
+        .to.deep.equal({ rows: [mine] });
+    });
   });
 
   it('marks pending rows dirty only when they differ from the saved rows', () => {
