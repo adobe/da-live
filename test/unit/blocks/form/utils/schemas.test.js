@@ -1,6 +1,6 @@
 import { expect } from '@esm-bundle/chai';
 import '../../../setup-nx.js';
-import { OUTDATED_SCHEMA, loadSchemas } from '../../../../../blocks/form/utils/schemas.js';
+import { loadSchemas } from '../../../../../blocks/form/utils/schemas.js';
 
 // schemas.js has a module-level cache keyed by `${owner}/${repo}`. To keep
 // tests isolated without exposing a reset hook, each test uses a unique
@@ -37,28 +37,30 @@ const load = ({ hlx6 = false, ...opts }) => loadSchemas({
   ...opts,
 });
 
+const noSchemas = { schemas: {}, outdated: new Set() };
+
 const fetchFromMap = (byPath) => async ({ path }) => {
   if (byPath[path] === undefined) return { error: 'not found', status: 404 };
   return { html: byPath[path] };
 };
 
 describe('loadSchemas', () => {
-  it('returns {} when owner is missing', async () => {
+  it('returns no schemas when owner is missing', async () => {
     const result = await loadSchemas({ repo: 'r' });
-    expect(result).to.deep.equal({});
+    expect(result).to.deep.equal(noSchemas);
   });
 
-  it('returns {} when repo is missing', async () => {
+  it('returns no schemas when repo is missing', async () => {
     const result = await loadSchemas({ owner: 'o' });
-    expect(result).to.deep.equal({});
+    expect(result).to.deep.equal(noSchemas);
   });
 
-  it('returns {} when neither owner nor repo is provided', async () => {
+  it('returns no schemas when neither owner nor repo is provided', async () => {
     const result = await loadSchemas();
-    expect(result).to.deep.equal({});
+    expect(result).to.deep.equal(noSchemas);
   });
 
-  it('returns {} when the listing call errors', async () => {
+  it('returns no schemas when the listing call errors', async () => {
     const { owner, repo } = uniqueOrgRepo();
     const result = await load({
       owner,
@@ -66,12 +68,12 @@ describe('loadSchemas', () => {
       list: listErr(500),
       fetch: async () => ({ error: 'should never be called' }),
     });
-    expect(result).to.deep.equal({});
+    expect(result).to.deep.equal(noSchemas);
   });
 
   it('builds a map of schemas keyed by entry.name on the happy path', async () => {
     const { owner, repo } = uniqueOrgRepo();
-    const result = await load({
+    const { schemas } = await load({
       owner,
       repo,
       list: listOk([
@@ -83,14 +85,14 @@ describe('loadSchemas', () => {
         '/o/r/.da/forms/schemas/article.html': buildSchemaHtml({ type: 'object', title: 'Article' }),
       }),
     });
-    expect(Object.keys(result).sort()).to.deep.equal(['article', 'project']);
-    expect(result.project).to.deep.equal({ type: 'object', title: 'Project' });
-    expect(result.article).to.deep.equal({ type: 'object', title: 'Article' });
+    expect(Object.keys(schemas).sort()).to.deep.equal(['article', 'project']);
+    expect(schemas.project).to.deep.equal({ type: 'object', title: 'Project' });
+    expect(schemas.article).to.deep.equal({ type: 'object', title: 'Article' });
   });
 
   it('uses only the .json schemas of a Helix 6 site', async () => {
     const { owner, repo } = uniqueOrgRepo();
-    const result = await load({
+    const { schemas } = await load({
       owner,
       repo,
       hlx6: true,
@@ -103,13 +105,13 @@ describe('loadSchemas', () => {
         '/o/r/.da/forms/schemas/project.html': buildSchemaHtml({ type: 'object', title: 'Project' }),
       }),
     });
-    expect(result).to.deep.equal({ article: documentSchema });
+    expect(schemas).to.deep.equal({ article: documentSchema });
   });
 
   it('uses only the .html schemas of a legacy site', async () => {
     const { owner, repo } = uniqueOrgRepo();
     const fetched = [];
-    const result = await load({
+    const { schemas } = await load({
       owner,
       repo,
       list: listOk([
@@ -121,7 +123,7 @@ describe('loadSchemas', () => {
         return { html: buildSchemaHtml({ type: 'object', title: 'Project' }) };
       },
     });
-    expect(result).to.deep.equal({ project: { type: 'object', title: 'Project' } });
+    expect(schemas).to.deep.equal({ project: { type: 'object', title: 'Project' } });
     expect(fetched).to.deep.equal(['/project.html']);
   });
 
@@ -148,8 +150,8 @@ describe('loadSchemas', () => {
         '/o/r/.da/forms/schemas/old-meta.json': JSON.stringify(plainMetadata),
       }),
     });
-    expect(result['old-data']).to.equal(OUTDATED_SCHEMA);
-    expect(result['old-meta']).to.equal(OUTDATED_SCHEMA);
+    expect(result.schemas).to.deep.equal({});
+    expect([...result.outdated]).to.deep.equal(['old-data', 'old-meta']);
   });
 
   it('keeps a schema as authored, keyed by its file name', async () => {
@@ -160,18 +162,18 @@ describe('loadSchemas', () => {
       $ref: '#/$defs/Article',
       $defs: { Article: { type: 'object', properties: {} } },
     };
-    const result = await load({
+    const { schemas } = await load({
       owner,
       repo,
       list: listOk([{ name: 'article', ext: 'html', path: '/article.html' }]),
       fetch: async () => ({ html: buildSchemaHtml(article) }),
     });
-    expect(result).to.deep.equal({ article });
+    expect(schemas).to.deep.equal({ article });
   });
 
   it('keys a schema by its file name, even when the schema has an id', async () => {
     const { owner, repo } = uniqueOrgRepo();
-    const result = await load({
+    const { schemas } = await load({
       owner,
       repo,
       list: listOk([
@@ -180,7 +182,7 @@ describe('loadSchemas', () => {
       ]),
       fetch: async () => ({ html: buildSchemaHtml({ id: 'other', type: 'object', title: 'Article' }) }),
     });
-    expect(Object.keys(result)).to.deep.equal(['article']);
+    expect(Object.keys(schemas)).to.deep.equal(['article']);
   });
 
   describe('a .html and a .json file with the same name', () => {
@@ -203,22 +205,29 @@ describe('loadSchemas', () => {
           '/article.json': JSON.stringify(jsonSchema),
         }),
       });
-      return result.article;
+      return result;
     }
 
     it('a Helix 6 site uses the .json file, also when it is outdated', async () => {
-      expect(await loadArticle(true, documentSchema)).to.deep.equal(documentSchema);
-      expect(await loadArticle(true, outdated)).to.equal(OUTDATED_SCHEMA);
+      const { schemas } = await loadArticle(true, documentSchema);
+      expect(schemas.article).to.deep.equal(documentSchema);
+      expect(await loadArticle(true, outdated)).to.deep.equal({
+        schemas: {},
+        outdated: new Set(['article']),
+      });
     });
 
     it('a legacy site uses the .html file', async () => {
-      expect(await loadArticle(false, documentSchema)).to.deep.equal(legacy);
+      expect(await loadArticle(false, documentSchema)).to.deep.equal({
+        schemas: { article: legacy },
+        outdated: new Set(),
+      });
     });
   });
 
   it('skips a .json file that is not a JSON object', async () => {
     const { owner, repo } = uniqueOrgRepo();
-    const result = await load({
+    const { schemas } = await load({
       owner,
       repo,
       hlx6: true,
@@ -235,7 +244,7 @@ describe('loadSchemas', () => {
         '/ok.json': JSON.stringify(documentSchema),
       }),
     });
-    expect(Object.keys(result)).to.deep.equal(['ok']);
+    expect(Object.keys(schemas)).to.deep.equal(['ok']);
   });
 
   it('skips a .json file that the SDK cannot check, instead of marking it as outdated', async () => {
@@ -250,7 +259,7 @@ describe('loadSchemas', () => {
       list: listOk([{ name: 'deep', ext: 'json', path: '/deep.json' }]),
       fetch: fetchFromMap({ '/deep.json': deep }),
     });
-    expect(result).to.deep.equal({});
+    expect(result).to.deep.equal(noSchemas);
   });
 
   it('builds the expected listing path: /<owner>/<repo>/.da/forms/schemas', async () => {
@@ -267,7 +276,7 @@ describe('loadSchemas', () => {
 
   it('skips entries whose fetch returns an error (does not poison the result)', async () => {
     const { owner, repo } = uniqueOrgRepo();
-    const result = await load({
+    const { schemas } = await load({
       owner,
       repo,
       list: listOk([
@@ -279,13 +288,13 @@ describe('loadSchemas', () => {
         return { html: buildSchemaHtml({ type: 'object', title: 'OK' }) };
       },
     });
-    expect(Object.keys(result)).to.deep.equal(['ok']);
-    expect(result.ok.title).to.equal('OK');
+    expect(Object.keys(schemas)).to.deep.equal(['ok']);
+    expect(schemas.ok.title).to.equal('OK');
   });
 
   it('skips entries with no <code> tag in the HTML', async () => {
     const { owner, repo } = uniqueOrgRepo();
-    const result = await load({
+    const { schemas } = await load({
       owner,
       repo,
       list: listOk([
@@ -297,12 +306,12 @@ describe('loadSchemas', () => {
         '/ok.html': buildSchemaHtml({ type: 'object', title: 'OK' }),
       }),
     });
-    expect(Object.keys(result)).to.deep.equal(['ok']);
+    expect(Object.keys(schemas)).to.deep.equal(['ok']);
   });
 
   it('skips entries with invalid JSON inside <code>', async () => {
     const { owner, repo } = uniqueOrgRepo();
-    const result = await load({
+    const { schemas } = await load({
       owner,
       repo,
       list: listOk([
@@ -314,12 +323,12 @@ describe('loadSchemas', () => {
         '/ok.html': buildSchemaHtml({ type: 'object', title: 'OK' }),
       }),
     });
-    expect(Object.keys(result)).to.deep.equal(['ok']);
+    expect(Object.keys(schemas)).to.deep.equal(['ok']);
   });
 
   it('skips entries whose fetch returns html=undefined / empty', async () => {
     const { owner, repo } = uniqueOrgRepo();
-    const result = await load({
+    const { schemas } = await load({
       owner,
       repo,
       list: listOk([
@@ -331,10 +340,10 @@ describe('loadSchemas', () => {
         return { html: buildSchemaHtml({ type: 'object' }) };
       },
     });
-    expect(Object.keys(result)).to.deep.equal(['ok']);
+    expect(Object.keys(schemas)).to.deep.equal(['ok']);
   });
 
-  it('returns {} (not throws) when the listing returns an empty array', async () => {
+  it('returns no schemas (not throws) when the listing returns an empty array', async () => {
     const { owner, repo } = uniqueOrgRepo();
     const result = await load({
       owner,
@@ -342,7 +351,7 @@ describe('loadSchemas', () => {
       list: listOk([]),
       fetch: async () => ({ error: 'never called' }),
     });
-    expect(result).to.deep.equal({});
+    expect(result).to.deep.equal(noSchemas);
   });
 
   describe('caching', () => {
@@ -378,8 +387,8 @@ describe('loadSchemas', () => {
       const first = await load({ owner, repo, list, fetch: async () => ({}) });
       const second = await load({ owner, repo, list, fetch: async () => ({}) });
 
-      expect(first).to.deep.equal({});
-      expect(second).to.deep.equal({});
+      expect(first).to.deep.equal(noSchemas);
+      expect(second).to.equal(first);
       // Cached empty result — the failed listing is not retried.
       expect(listCalls).to.equal(1);
     });
@@ -397,8 +406,8 @@ describe('loadSchemas', () => {
       const first = await loadSchemas({ owner, repo, list, fetch, checkSite });
       const second = await loadSchemas({ owner, repo, list, fetch, checkSite });
 
-      expect(first).to.deep.equal({});
-      expect(second).to.deep.equal({});
+      expect(first).to.deep.equal(noSchemas);
+      expect(second).to.equal(first);
       expect(checks).to.equal(1);
     });
 
@@ -415,8 +424,8 @@ describe('loadSchemas', () => {
       const resA = await load({ owner: a.owner, repo: a.repo, list, fetch });
       const resB = await load({ owner: b.owner, repo: b.repo, list, fetch });
 
-      expect(Object.keys(resA)).to.deep.equal(['a-schema']);
-      expect(Object.keys(resB)).to.deep.equal(['b-schema']);
+      expect(Object.keys(resA.schemas)).to.deep.equal(['a-schema']);
+      expect(Object.keys(resB.schemas)).to.deep.equal(['b-schema']);
       expect(listCalls).to.equal(2); // listed once per (owner, repo)
     });
   });

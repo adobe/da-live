@@ -1,6 +1,6 @@
 import { convertHtmlToJson } from '../../../deps/da-sc-sdk/dist/index.js';
 import { fetchSourceHtml } from './da-api.js';
-import { OUTDATED_SCHEMA, loadSchemas } from './schemas.js';
+import { loadSchemas } from './schemas.js';
 
 export { convertHtmlToJson };
 
@@ -69,16 +69,10 @@ function loadErrorToBlocker(result) {
   return { type: 'load-failed' };
 }
 
-// The schemas a page can use, without the outdated ones.
-function usable(schemas) {
-  return Object.fromEntries(Object.entries(schemas ?? {})
-    .filter(([, schema]) => schema !== OUTDATED_SCHEMA));
-}
-
 function withBase(details, schemas) {
   return {
     details,
-    schemas: usable(schemas),
+    schemas: schemas ?? {},
     displayPath: displayPath(details),
   };
 }
@@ -97,7 +91,7 @@ export async function loadFormContext({
   });
 
   if (!isDocument(details)) {
-    const schemas = await schemasPromise;
+    const { schemas } = await schemasPromise;
     return {
       status: 'blocked',
       blocker: { type: 'not-document' },
@@ -105,7 +99,10 @@ export async function loadFormContext({
     };
   }
 
-  const [schemas, docResult] = await Promise.all([schemasPromise, loadHtml(details, fetchHtml)]);
+  const [{ schemas, outdated }, docResult] = await Promise.all([
+    schemasPromise,
+    loadHtml(details, fetchHtml),
+  ]);
 
   if (docResult.error) {
     return {
@@ -118,8 +115,8 @@ export async function loadFormContext({
   const html = docResult?.html ?? '';
   if (isEmptyDocumentHtml(html)) {
     let status = 'select-schema';
-    if (!Object.keys(usable(schemas)).length) {
-      status = Object.keys(schemas ?? {}).length ? 'outdated-schemas' : 'no-schemas';
+    if (!Object.keys(schemas).length) {
+      status = outdated.size ? 'outdated-schemas' : 'no-schemas';
     }
     return { status, ...withBase(details, schemas) };
   }
@@ -142,8 +139,7 @@ export async function loadFormContext({
   }
 
   const schemaName = json?.metadata?.schemaName;
-  const schema = schemaName ? schemas?.[schemaName] : null;
-  if (schema === OUTDATED_SCHEMA) {
+  if (outdated.has(schemaName)) {
     return {
       status: 'blocked',
       blocker: { type: 'outdated-schema', schemaName },
@@ -151,6 +147,7 @@ export async function loadFormContext({
       ...withBase(details, schemas),
     };
   }
+  const schema = schemaName ? schemas[schemaName] : null;
   if (!schema) {
     return {
       status: 'blocked',

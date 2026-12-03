@@ -5,7 +5,6 @@ import {
   isStructuredContentHtml,
   loadFormContext,
 } from '../../../../../blocks/form/utils/context.js';
-import { OUTDATED_SCHEMA } from '../../../../../blocks/form/utils/schemas.js';
 
 // ─── Fixtures ──────────────────────────────────────────────────────────────
 
@@ -113,9 +112,12 @@ const htmlOk = (html) => async () => ({ html });
 const htmlFail = (status) => async () => ({ error: `HTTP ${status}`, status });
 const htmlNoStatus = () => async () => ({ error: 'network down' });
 
-// Helper: build a stubbed fetchSchemas. Schemas are returned as an object
-// keyed by schemaName (matching production shape).
-const schemasOk = (schemas = {}) => async () => schemas;
+// Helper: build a stubbed fetchSchemas. Like `loadSchemas`, it returns the schemas keyed by
+// schemaName and the names of the outdated schemas.
+const schemasOk = (schemas = {}, outdated = []) => async () => ({
+  schemas,
+  outdated: new Set(outdated),
+});
 
 describe('loadFormContext', () => {
   describe('not a document (non-html path)', () => {
@@ -197,7 +199,7 @@ describe('loadFormContext', () => {
       const result = await loadFormContext({
         details: validDetails,
         fetchHtml: htmlOk(emptyDocHtml),
-        fetchSchemas: schemasOk({ project: '<schema-html/>', old: OUTDATED_SCHEMA }),
+        fetchSchemas: schemasOk({ project: '<schema-html/>' }, ['old']),
       });
       expect(result.status).to.equal('select-schema');
       expect(Object.keys(result.schemas)).to.deep.equal(['project']);
@@ -207,7 +209,7 @@ describe('loadFormContext', () => {
       const result = await loadFormContext({
         details: validDetails,
         fetchHtml: htmlOk(emptyDocHtml),
-        fetchSchemas: schemasOk({ old: OUTDATED_SCHEMA }),
+        fetchSchemas: schemasOk({}, ['old']),
       });
       expect(result.status).to.equal('outdated-schemas');
       expect(result.schemas).to.deep.equal({});
@@ -255,7 +257,7 @@ describe('loadFormContext', () => {
       const result = await loadFormContext({
         details: validDetails,
         fetchHtml: htmlOk(scHtml({ schemaName: 'project' })),
-        fetchSchemas: schemasOk({ project: OUTDATED_SCHEMA }),
+        fetchSchemas: schemasOk({}, ['project']),
       });
       expect(result.status).to.equal('blocked');
       expect(result.blocker).to.deep.equal({ type: 'outdated-schema', schemaName: 'project' });
