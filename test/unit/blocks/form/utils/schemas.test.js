@@ -60,7 +60,7 @@ describe('loadSchemas', () => {
     expect(result).to.deep.equal(noSchemas);
   });
 
-  it('returns no schemas when the listing call errors', async () => {
+  it('returns the error when the listing call errors', async () => {
     const { owner, repo } = uniqueOrgRepo();
     const result = await load({
       owner,
@@ -68,7 +68,19 @@ describe('loadSchemas', () => {
       list: listErr(500),
       fetch: async () => ({ error: 'should never be called' }),
     });
-    expect(result).to.deep.equal(noSchemas);
+    expect(result).to.deep.equal({ ...noSchemas, error: 'HTTP 500' });
+  });
+
+  it('returns the error when the site check fails', async () => {
+    const { owner, repo } = uniqueOrgRepo();
+    const result = await loadSchemas({
+      owner,
+      repo,
+      list: listOk([{ name: 'project', ext: 'html', path: '/p.html' }]),
+      fetch: async () => ({ html: buildSchemaHtml({ type: 'object' }) }),
+      checkSite: async () => ({ error: 'Could not check the site.' }),
+    });
+    expect(result).to.deep.equal({ ...noSchemas, error: 'Could not check the site.' });
   });
 
   it('builds a map of schemas keyed by entry.name on the happy path', async () => {
@@ -376,7 +388,7 @@ describe('loadSchemas', () => {
       expect(second).to.equal(first); // same reference — cache returns identity
     });
 
-    it('caches an empty result (no retry storm) when the listing fails', async () => {
+    it('caches the error (no retry storm) when the listing fails', async () => {
       const { owner, repo } = uniqueOrgRepo();
       let listCalls = 0;
       const list = async () => {
@@ -387,13 +399,13 @@ describe('loadSchemas', () => {
       const first = await load({ owner, repo, list, fetch: async () => ({}) });
       const second = await load({ owner, repo, list, fetch: async () => ({}) });
 
-      expect(first).to.deep.equal(noSchemas);
+      expect(first).to.deep.equal({ ...noSchemas, error: 'down' });
       expect(second).to.equal(first);
-      // Cached empty result — the failed listing is not retried.
+      // Cached error — the failed listing is not retried.
       expect(listCalls).to.equal(1);
     });
 
-    it('caches an empty result when the site check fails', async () => {
+    it('caches the error when the site check fails', async () => {
       const { owner, repo } = uniqueOrgRepo();
       let checks = 0;
       const checkSite = async () => {
@@ -406,7 +418,7 @@ describe('loadSchemas', () => {
       const first = await loadSchemas({ owner, repo, list, fetch, checkSite });
       const second = await loadSchemas({ owner, repo, list, fetch, checkSite });
 
-      expect(first).to.deep.equal(noSchemas);
+      expect(first).to.deep.equal({ ...noSchemas, error: 'down' });
       expect(second).to.equal(first);
       expect(checks).to.equal(1);
     });

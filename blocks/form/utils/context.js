@@ -72,7 +72,7 @@ function loadErrorToBlocker(result) {
 function withBase(details, schemas) {
   return {
     details,
-    schemas: schemas ?? {},
+    schemas,
     displayPath: displayPath(details),
   };
 }
@@ -99,15 +99,24 @@ export async function loadFormContext({
     };
   }
 
-  const [{ schemas, outdated }, docResult] = await Promise.all([
+  const [siteSchemas, docResult] = await Promise.all([
     schemasPromise,
     loadHtml(details, fetchHtml),
   ]);
+  const { schemas, outdated } = siteSchemas;
 
   if (docResult.error) {
     return {
       status: 'blocked',
       blocker: loadErrorToBlocker(docResult),
+      ...withBase(details, schemas),
+    };
+  }
+
+  if (siteSchemas.error) {
+    return {
+      status: 'blocked',
+      blocker: { type: 'load-failed' },
       ...withBase(details, schemas),
     };
   }

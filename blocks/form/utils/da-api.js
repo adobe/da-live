@@ -48,8 +48,8 @@ export async function listPath({ path }) {
 export async function checkHelix6({ owner, repo }) {
   try {
     return { hlx6: await isHlx6(owner, repo) };
-  } catch (e) {
-    return { error: 'Could not check the site.', cause: e?.message ?? String(e) };
+  } catch (error) {
+    return { error: 'Could not check the site.', cause: error?.message ?? String(error) };
   }
 }
 

@@ -118,6 +118,11 @@ const schemasOk = (schemas = {}, outdated = []) => async () => ({
   schemas,
   outdated: new Set(outdated),
 });
+const schemasFailed = () => async () => ({
+  schemas: {},
+  outdated: new Set(),
+  error: 'Could not check the site.',
+});
 
 describe('loadFormContext', () => {
   describe('not a document (non-html path)', () => {
@@ -171,6 +176,33 @@ describe('loadFormContext', () => {
       });
       expect(result.blocker.type).to.equal('load-failed');
       expect(result.blocker.status).to.equal(500);
+    });
+
+    it('blocks with load-failed when the schemas of the site cannot be loaded', async () => {
+      const empty = await loadFormContext({
+        details: validDetails,
+        fetchHtml: htmlOk(emptyDocHtml),
+        fetchSchemas: schemasFailed(),
+      });
+      expect(empty.status).to.equal('blocked');
+      expect(empty.blocker).to.deep.equal({ type: 'load-failed' });
+
+      const existing = await loadFormContext({
+        details: validDetails,
+        fetchHtml: htmlOk(scHtml()),
+        fetchSchemas: schemasFailed(),
+      });
+      expect(existing.status).to.equal('blocked');
+      expect(existing.blocker).to.deep.equal({ type: 'load-failed' });
+    });
+
+    it('blocks with the error of the document before the error of the schemas', async () => {
+      const result = await loadFormContext({
+        details: validDetails,
+        fetchHtml: htmlFail(403),
+        fetchSchemas: schemasFailed(),
+      });
+      expect(result.blocker.type).to.equal('no-access');
     });
 
     it('blocks with load-failed (no status) when fetch returns a generic error', async () => {
