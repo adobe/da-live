@@ -8,6 +8,7 @@ function cacheKey(owner, repo) {
   return `${owner}/${repo}`;
 }
 
+// The schema JSON as authored: the SDK checks every keyword, so nothing is added to it.
 async function loadSchema(entry, fetch) {
   const result = await fetch({ path: entry?.path });
   if (result.error || !result.html) return null;
@@ -16,7 +17,9 @@ async function loadSchema(entry, fetch) {
     const doc = new DOMParser().parseFromString(result.html, 'text/html');
     const jsonStr = doc.querySelector('code')?.textContent;
     if (!jsonStr) return null;
-    return { id: entry.name, ...JSON.parse(jsonStr) };
+    const schema = JSON.parse(jsonStr);
+    if (!schema || typeof schema !== 'object' || Array.isArray(schema)) return null;
+    return schema;
   } catch {
     return null;
   }
@@ -45,9 +48,11 @@ export async function loadSchemas({
 
   const loaded = await Promise.all(listed.json.map((entry) => loadSchema(entry, fetch)));
 
-  const schemas = loaded.reduce((acc, schema) => {
-    if (!schema?.id) return acc;
-    acc[schema.id] = schema;
+  // Keyed by the file name, which documents reference as their schema name.
+  const schemas = loaded.reduce((acc, schema, i) => {
+    const name = listed.json[i]?.name;
+    if (!schema || !name) return acc;
+    acc[name] = schema;
     return acc;
   }, {});
 

@@ -271,6 +271,43 @@ describe('SDK converters', () => {
   });
 });
 
+// The form edits documents of both a data schema (today's schemas) and a document schema
+// (schemas the schema editor upgrades: `metadata` from the shared schema, the fields in `data`).
+describe('SDK × data and document schemas', () => {
+  const documentSchema = {
+    type: 'object',
+    title: 'Demo',
+    required: ['metadata', 'data'],
+    additionalProperties: false,
+    properties: {
+      metadata: { title: 'Metadata', $ref: 'https://headless.adobe.net/schemas/shared/metadata/versions/1.0.0' },
+      data: { ...demoSchema, title: 'Data' },
+    },
+  };
+
+  [['data', demoSchema], ['document', documentSchema]].forEach(([kind, schema]) => {
+    it(`edits and saves a document of a ${kind} schema, reading it back`, () => {
+      const engine = createEngine({ schema, document: validDoc() });
+      const state = engine.getState();
+      expect(state.schemaIssues.filter((i) => i.severity === 'error')).to.deep.equal([]);
+      expect(state.model.root.pointer).to.equal('/data');
+      expect(findByPointer(state.model.root, '/data/name').label).to.equal('Name');
+
+      engine.setField('/data/name', 'Alice');
+      engine.addItem('/data/tags');
+      engine.setField('/data/tags/0', 'x');
+      const { document, model } = engine.getState();
+      const { html, error } = convertJsonToHtml({ json: document, model });
+      expect(error).to.equal(undefined);
+
+      const back = convertHtmlToJson({ html });
+      expect(back.json).to.deep.equal(validDoc({ name: 'Alice', tags: ['x'] }));
+      const reopened = createEngine({ schema, document: back.json }).getState();
+      expect(reopened.validation.errors).to.deep.equal({});
+    });
+  });
+});
+
 describe('SDK × attachPersistence (end-to-end)', () => {
   it('saves after a real mutation through createEngine', async () => {
     let p;
@@ -440,7 +477,9 @@ describe('SDK schemaIssues entry shape', () => {
 
   it('each entry carries a pointer and a message (read by editor.js)', () => {
     const engine = createEngine({ schema: issueSchema, document: validDoc() });
-    const [issue] = engine.getState().schemaIssues;
+    // Warnings, such as a missing title, come first. The dialog lists only errors.
+    const issue = engine.getState().schemaIssues.find((i) => i.severity === 'error');
+    expect(issue.reason).to.equal('unsupported-composition');
     expect(issue.pointer).to.be.a('string');
     expect(issue.message).to.be.a('string');
   });

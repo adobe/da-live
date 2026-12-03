@@ -68,8 +68,25 @@ describe('loadSchemas', () => {
       }),
     });
     expect(Object.keys(result).sort()).to.deep.equal(['article', 'project']);
-    expect(result.project).to.deep.include({ id: 'project', title: 'Project', type: 'object' });
-    expect(result.article).to.deep.include({ id: 'article', title: 'Article', type: 'object' });
+    expect(result.project).to.deep.equal({ type: 'object', title: 'Project' });
+    expect(result.article).to.deep.equal({ type: 'object', title: 'Article' });
+  });
+
+  it('keeps a schema as authored, keyed by its file name', async () => {
+    const { owner, repo } = uniqueOrgRepo();
+    // Next to a root $ref, any keyword the form added (such as an `id`) is a schema error.
+    const article = {
+      title: 'Article',
+      $ref: '#/$defs/Article',
+      $defs: { Article: { type: 'object', properties: {} } },
+    };
+    const result = await loadSchemas({
+      owner,
+      repo,
+      list: listOk([{ name: 'article', path: '/article.html' }]),
+      fetch: async () => ({ html: buildSchemaHtml(article) }),
+    });
+    expect(result).to.deep.equal({ article });
   });
 
   it('builds the expected listing path: /<owner>/<repo>/.da/forms/schemas', async () => {
