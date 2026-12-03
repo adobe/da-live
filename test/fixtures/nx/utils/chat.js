@@ -7,3 +7,7 @@ export const CHAT_EVENT = {
   ADD_TO_CHAT: 'nx-add-to-chat',
   SET_PROMPT: 'nx-set-prompt',
 };
+
+export async function loadChat() {
+  return document.createElement('nx-chat-ao');
+}
