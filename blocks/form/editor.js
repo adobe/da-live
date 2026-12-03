@@ -469,6 +469,18 @@ class Form extends LitElement {
           rel="noopener noreferrer"
         >Open Schema Editor</a>
       `;
+    } else if (blocker.type === 'outdated-schema') {
+      title = 'Schema not supported';
+      body = html`
+        This page uses the schema <strong>${blocker.schemaName}</strong>, which is in an older
+        format. This site only supports schemas with the shared Metadata and a Data group.
+        <a
+          class="ew-form-schema-text-link"
+          href=${schemaEditorHref}
+          target="_blank"
+          rel="noopener noreferrer"
+        >Open Schema Editor</a>
+      `;
     } else if (blocker.type === 'not-document' || blocker.type === 'not-form-content') {
       title = 'Unsupported resource';
       body = html`
@@ -536,17 +548,23 @@ class Form extends LitElement {
   }
 
   /**
-   * Asks the author to create a schema first, because the site has none.
+   * Asks the author to create a schema first, because the site has no schemas, or only
+   * schemas in an older format that the site does not support.
+   * @param {{ outdated?: boolean }} [options] Set `outdated` when the site has schemas, but
+   *   all of them are in an older format.
    * @returns {import('da-lit').TemplateResult} The message.
    */
-  _renderNoSchemas() {
+  _renderNoSchemas({ outdated = false } = {}) {
+    const hint = outdated
+      ? 'The schemas of this project are in an older format, which this site does not support. '
+        + 'Open the schema editor to add a schema with the shared Metadata and a Data group, '
+        + 'then return here.'
+      : 'This project has no schemas yet. Open the schema editor to add one, then return here.';
     return html`
       <div class="ew-form-schema-shell">
         <div class="ew-form-schema-card">
           <p class="ew-form-title">Please create a schema</p>
-          <p class="ew-form-schema-hint">
-            This project has no schemas yet. Open the schema editor to add one, then return here.
-          </p>
+          <p class="ew-form-schema-hint">${hint}</p>
           <div class="ew-form-schema-field ew-form-schema-field-link">
             <a
               class="ew-form-schema-cta"
@@ -620,6 +638,9 @@ class Form extends LitElement {
     }
     if (status === 'no-schemas') {
       return this._renderCentered(this._renderNoSchemas());
+    }
+    if (status === 'outdated-schemas') {
+      return this._renderCentered(this._renderNoSchemas({ outdated: true }));
     }
     if (status === 'ready') {
       return this._renderReady();

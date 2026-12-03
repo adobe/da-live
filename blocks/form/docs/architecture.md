@@ -176,7 +176,8 @@ Note: a navigation away within the debounce window currently drops the last keys
 - `ready` — document loaded, schema bound, mount the editor.
 - `select-schema` — empty document, project has schemas, show a picker.
 - `no-schemas` — empty document, project has no schemas, link to the schema editor.
-- `blocked` — not a document / wrong shape / no access / load failed / missing schema.
+- `outdated-schemas` — empty document, project has only schemas in an older format (Helix 6), link to the schema editor.
+- `blocked` — not a document / wrong shape / no access / load failed / missing or outdated schema.
 
 Schema discovery (`utils/schemas.js`) and DA storage (`utils/da-api.js`) live in the form block. The SDK only operates on a schema object.
 

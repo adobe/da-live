@@ -5,6 +5,7 @@ import {
   isStructuredContentHtml,
   loadFormContext,
 } from '../../../../../blocks/form/utils/context.js';
+import { OUTDATED_SCHEMA } from '../../../../../blocks/form/utils/schemas.js';
 
 // ─── Fixtures ──────────────────────────────────────────────────────────────
 
@@ -192,6 +193,26 @@ describe('loadFormContext', () => {
       expect(Object.keys(result.schemas)).to.deep.equal(['project']);
     });
 
+    it('offers no outdated schema for a new page', async () => {
+      const result = await loadFormContext({
+        details: validDetails,
+        fetchHtml: htmlOk(emptyDocHtml),
+        fetchSchemas: schemasOk({ project: '<schema-html/>', old: OUTDATED_SCHEMA }),
+      });
+      expect(result.status).to.equal('select-schema');
+      expect(Object.keys(result.schemas)).to.deep.equal(['project']);
+    });
+
+    it('routes to outdated-schemas when every schema is outdated', async () => {
+      const result = await loadFormContext({
+        details: validDetails,
+        fetchHtml: htmlOk(emptyDocHtml),
+        fetchSchemas: schemasOk({ old: OUTDATED_SCHEMA }),
+      });
+      expect(result.status).to.equal('outdated-schemas');
+      expect(result.schemas).to.deep.equal({});
+    });
+
     it('routes to no-schemas when the document is empty AND no schemas exist', async () => {
       const result = await loadFormContext({
         details: validDetails,
@@ -226,6 +247,19 @@ describe('loadFormContext', () => {
       expect(result.blocker.schemaName).to.equal('unknown-schema');
       // The parsed JSON is still surfaced so the UI can render diagnostics.
       expect(result.json?.metadata?.schemaName).to.equal('unknown-schema');
+    });
+  });
+
+  describe('outdated schema', () => {
+    it('blocks a page whose schema is in an older format', async () => {
+      const result = await loadFormContext({
+        details: validDetails,
+        fetchHtml: htmlOk(scHtml({ schemaName: 'project' })),
+        fetchSchemas: schemasOk({ project: OUTDATED_SCHEMA }),
+      });
+      expect(result.status).to.equal('blocked');
+      expect(result.blocker).to.deep.equal({ type: 'outdated-schema', schemaName: 'project' });
+      expect(result.schemas).to.deep.equal({});
     });
   });
 

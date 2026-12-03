@@ -1,6 +1,6 @@
 import { convertHtmlToJson } from '../../../deps/da-sc-sdk/dist/index.js';
 import { fetchSourceHtml } from './da-api.js';
-import { loadSchemas } from './schemas.js';
+import { OUTDATED_SCHEMA, loadSchemas } from './schemas.js';
 
 export { convertHtmlToJson };
 
@@ -69,10 +69,16 @@ function loadErrorToBlocker(result) {
   return { type: 'load-failed' };
 }
 
+// The schemas a page can use, without the outdated ones.
+function usable(schemas) {
+  return Object.fromEntries(Object.entries(schemas ?? {})
+    .filter(([, schema]) => schema !== OUTDATED_SCHEMA));
+}
+
 function withBase(details, schemas) {
   return {
     details,
-    schemas,
+    schemas: usable(schemas),
     displayPath: displayPath(details),
   };
 }
@@ -111,11 +117,11 @@ export async function loadFormContext({
 
   const html = docResult?.html ?? '';
   if (isEmptyDocumentHtml(html)) {
-    const hasSchemas = Object.keys(schemas).length > 0;
-    return {
-      status: hasSchemas ? 'select-schema' : 'no-schemas',
-      ...withBase(details, schemas),
-    };
+    let status = 'select-schema';
+    if (!Object.keys(usable(schemas)).length) {
+      status = Object.keys(schemas ?? {}).length ? 'outdated-schemas' : 'no-schemas';
+    }
+    return { status, ...withBase(details, schemas) };
   }
 
   if (!isStructuredContentHtml(html)) {
@@ -137,6 +143,14 @@ export async function loadFormContext({
 
   const schemaName = json?.metadata?.schemaName;
   const schema = schemaName ? schemas?.[schemaName] : null;
+  if (schema === OUTDATED_SCHEMA) {
+    return {
+      status: 'blocked',
+      blocker: { type: 'outdated-schema', schemaName },
+      json,
+      ...withBase(details, schemas),
+    };
+  }
   if (!schema) {
     return {
       status: 'blocked',

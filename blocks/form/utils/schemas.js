@@ -1,3 +1,4 @@
+import { validateSchema } from '../../../deps/da-sc-sdk/dist/index.js';
 import { fetchSourceByPath, listPath } from './da-api.js';
 
 const FORMS_BASE_PATH = '/.da/forms';
@@ -8,17 +9,40 @@ function cacheKey(owner, repo) {
   return `${owner}/${repo}`;
 }
 
+// A schema file this site can't use. A Helix 6 site (`.json` schemas) only supports document
+// schemas, with the shared Metadata and a Data group; its pages of an older schema are not opened.
+export const OUTDATED_SCHEMA = Object.freeze({ outdated: true });
+
+// The SDK warns about any schema that is not a document schema, `{ metadata, data }`.
+function isDocumentSchema(schema) {
+  try {
+    return !validateSchema({ schema }).schemaIssues
+      .some(({ reason }) => reason === 'missing-document-schema');
+  } catch {
+    return false;
+  }
+}
+
+// The schema JSON in a source: a Helix 6 site stores `.json` files, a legacy site HTML with the
+// JSON in a `<code>`.
+function schemaText(entry, text) {
+  if (entry?.ext === 'json') return text;
+  const doc = new DOMParser().parseFromString(text, 'text/html');
+  return doc.querySelector('code')?.textContent;
+}
+
 // The schema JSON as authored: the SDK checks every keyword, so nothing is added to it.
+// `OUTDATED_SCHEMA` for a Helix 6 schema of an older shape.
 async function loadSchema(entry, fetch) {
   const result = await fetch({ path: entry?.path });
   if (result.error || !result.html) return null;
 
   try {
-    const doc = new DOMParser().parseFromString(result.html, 'text/html');
-    const jsonStr = doc.querySelector('code')?.textContent;
+    const jsonStr = schemaText(entry, result.html);
     if (!jsonStr) return null;
     const schema = JSON.parse(jsonStr);
     if (!schema || typeof schema !== 'object' || Array.isArray(schema)) return null;
+    if (entry?.ext === 'json' && !isDocumentSchema(schema)) return OUTDATED_SCHEMA;
     return schema;
   } catch {
     return null;

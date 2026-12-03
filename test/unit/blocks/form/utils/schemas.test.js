@@ -1,6 +1,6 @@
 import { expect } from '@esm-bundle/chai';
 import '../../../setup-nx.js';
-import { loadSchemas } from '../../../../../blocks/form/utils/schemas.js';
+import { OUTDATED_SCHEMA, loadSchemas } from '../../../../../blocks/form/utils/schemas.js';
 
 // schemas.js has a module-level cache keyed by `${owner}/${repo}`. To keep
 // tests isolated without exposing a reset hook, each test uses a unique
@@ -20,6 +20,16 @@ function buildSchemaHtml(json) {
   // tolerates fragments — the DOMParser wraps in html/body automatically.
   return `<code>${JSON.stringify(json)}</code>`;
 }
+
+const documentSchema = {
+  type: 'object',
+  title: 'Article',
+  properties: {
+    metadata: { $ref: 'https://headless.adobe.net/schemas/shared/metadata/versions/1.0.0' },
+    data: { type: 'object', title: 'Data', properties: { title: { type: 'string' } } },
+  },
+  required: ['metadata', 'data'],
+};
 
 const fetchFromMap = (byPath) => async ({ path }) => {
   if (byPath[path] === undefined) return { error: 'not found', status: 404 };
@@ -70,6 +80,50 @@ describe('loadSchemas', () => {
     expect(Object.keys(result).sort()).to.deep.equal(['article', 'project']);
     expect(result.project).to.deep.equal({ type: 'object', title: 'Project' });
     expect(result.article).to.deep.equal({ type: 'object', title: 'Article' });
+  });
+
+  it('reads the .json schemas of a Helix 6 site as JSON', async () => {
+    const { owner, repo } = uniqueOrgRepo();
+    const result = await loadSchemas({
+      owner,
+      repo,
+      list: listOk([
+        { name: 'article', ext: 'json', path: '/o/r/.da/forms/schemas/article.json' },
+        { name: 'project', path: '/o/r/.da/forms/schemas/project.html' },
+      ]),
+      fetch: fetchFromMap({
+        '/o/r/.da/forms/schemas/article.json': JSON.stringify(documentSchema),
+        '/o/r/.da/forms/schemas/project.html': buildSchemaHtml({ type: 'object', title: 'Project' }),
+      }),
+    });
+    expect(result.article).to.deep.equal(documentSchema);
+    expect(result.project).to.deep.equal({ type: 'object', title: 'Project' });
+  });
+
+  it('marks a Helix 6 schema of an older shape as outdated', async () => {
+    const { owner, repo } = uniqueOrgRepo();
+    const data = { type: 'object', title: 'Data', properties: { title: { type: 'string' } } };
+    const plainMetadata = {
+      type: 'object',
+      properties: {
+        metadata: { type: 'object', properties: { author: { type: 'string' } } },
+        data,
+      },
+    };
+    const result = await loadSchemas({
+      owner,
+      repo,
+      list: listOk([
+        { name: 'old-data', ext: 'json', path: '/o/r/.da/forms/schemas/old-data.json' },
+        { name: 'old-meta', ext: 'json', path: '/o/r/.da/forms/schemas/old-meta.json' },
+      ]),
+      fetch: fetchFromMap({
+        '/o/r/.da/forms/schemas/old-data.json': JSON.stringify(data),
+        '/o/r/.da/forms/schemas/old-meta.json': JSON.stringify(plainMetadata),
+      }),
+    });
+    expect(result['old-data']).to.equal(OUTDATED_SCHEMA);
+    expect(result['old-meta']).to.equal(OUTDATED_SCHEMA);
   });
 
   it('keeps a schema as authored, keyed by its file name', async () => {
