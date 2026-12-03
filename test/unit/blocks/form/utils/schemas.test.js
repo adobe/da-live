@@ -31,6 +31,12 @@ const documentSchema = {
   required: ['metadata', 'data'],
 };
 
+// Loads the schemas of a legacy site, or of a Helix 6 site with `hlx6: true`.
+const load = ({ hlx6 = false, ...opts }) => loadSchemas({
+  checkSite: async () => ({ hlx6 }),
+  ...opts,
+});
+
 const fetchFromMap = (byPath) => async ({ path }) => {
   if (byPath[path] === undefined) return { error: 'not found', status: 404 };
   return { html: byPath[path] };
@@ -54,7 +60,7 @@ describe('loadSchemas', () => {
 
   it('returns {} when the listing call errors', async () => {
     const { owner, repo } = uniqueOrgRepo();
-    const result = await loadSchemas({
+    const result = await load({
       owner,
       repo,
       list: listErr(500),
@@ -65,12 +71,12 @@ describe('loadSchemas', () => {
 
   it('builds a map of schemas keyed by entry.name on the happy path', async () => {
     const { owner, repo } = uniqueOrgRepo();
-    const result = await loadSchemas({
+    const result = await load({
       owner,
       repo,
       list: listOk([
-        { name: 'project', path: '/o/r/.da/forms/schemas/project.html' },
-        { name: 'article', path: '/o/r/.da/forms/schemas/article.html' },
+        { name: 'project', ext: 'html', path: '/o/r/.da/forms/schemas/project.html' },
+        { name: 'article', ext: 'html', path: '/o/r/.da/forms/schemas/article.html' },
       ]),
       fetch: fetchFromMap({
         '/o/r/.da/forms/schemas/project.html': buildSchemaHtml({ type: 'object', title: 'Project' }),
@@ -82,22 +88,41 @@ describe('loadSchemas', () => {
     expect(result.article).to.deep.equal({ type: 'object', title: 'Article' });
   });
 
-  it('reads the .json schemas of a Helix 6 site as JSON', async () => {
+  it('uses only the .json schemas of a Helix 6 site', async () => {
     const { owner, repo } = uniqueOrgRepo();
-    const result = await loadSchemas({
+    const result = await load({
       owner,
       repo,
+      hlx6: true,
       list: listOk([
         { name: 'article', ext: 'json', path: '/o/r/.da/forms/schemas/article.json' },
-        { name: 'project', path: '/o/r/.da/forms/schemas/project.html' },
+        { name: 'project', ext: 'html', path: '/o/r/.da/forms/schemas/project.html' },
       ]),
       fetch: fetchFromMap({
         '/o/r/.da/forms/schemas/article.json': JSON.stringify(documentSchema),
         '/o/r/.da/forms/schemas/project.html': buildSchemaHtml({ type: 'object', title: 'Project' }),
       }),
     });
-    expect(result.article).to.deep.equal(documentSchema);
-    expect(result.project).to.deep.equal({ type: 'object', title: 'Project' });
+    expect(result).to.deep.equal({ article: documentSchema });
+  });
+
+  it('uses only the .html schemas of a legacy site', async () => {
+    const { owner, repo } = uniqueOrgRepo();
+    const fetched = [];
+    const result = await load({
+      owner,
+      repo,
+      list: listOk([
+        { name: 'article', ext: 'json', path: '/article.json' },
+        { name: 'project', ext: 'html', path: '/project.html' },
+      ]),
+      fetch: async ({ path }) => {
+        fetched.push(path);
+        return { html: buildSchemaHtml({ type: 'object', title: 'Project' }) };
+      },
+    });
+    expect(result).to.deep.equal({ project: { type: 'object', title: 'Project' } });
+    expect(fetched).to.deep.equal(['/project.html']);
   });
 
   it('marks a Helix 6 schema of an older shape as outdated', async () => {
@@ -110,9 +135,10 @@ describe('loadSchemas', () => {
         data,
       },
     };
-    const result = await loadSchemas({
+    const result = await load({
       owner,
       repo,
+      hlx6: true,
       list: listOk([
         { name: 'old-data', ext: 'json', path: '/o/r/.da/forms/schemas/old-data.json' },
         { name: 'old-meta', ext: 'json', path: '/o/r/.da/forms/schemas/old-meta.json' },
@@ -134,10 +160,10 @@ describe('loadSchemas', () => {
       $ref: '#/$defs/Article',
       $defs: { Article: { type: 'object', properties: {} } },
     };
-    const result = await loadSchemas({
+    const result = await load({
       owner,
       repo,
-      list: listOk([{ name: 'article', path: '/article.html' }]),
+      list: listOk([{ name: 'article', ext: 'html', path: '/article.html' }]),
       fetch: async () => ({ html: buildSchemaHtml(article) }),
     });
     expect(result).to.deep.equal({ article });
@@ -145,12 +171,12 @@ describe('loadSchemas', () => {
 
   it('keys a schema by its file name, even when the schema has an id', async () => {
     const { owner, repo } = uniqueOrgRepo();
-    const result = await loadSchemas({
+    const result = await load({
       owner,
       repo,
       list: listOk([
-        { name: 'article', path: '/article.html' },
-        { path: '/unnamed.html' },
+        { name: 'article', ext: 'html', path: '/article.html' },
+        { ext: 'html', path: '/unnamed.html' },
       ]),
       fetch: async () => ({ html: buildSchemaHtml({ id: 'other', type: 'object', title: 'Article' }) }),
     });
@@ -160,14 +186,17 @@ describe('loadSchemas', () => {
   describe('a .html and a .json file with the same name', () => {
     const legacy = { type: 'object', title: 'Legacy' };
     const outdated = { type: 'object', title: 'Data', properties: { title: { type: 'string' } } };
-    const html = { name: 'article', ext: 'html', path: '/article.html' };
-    const json = { name: 'article', ext: 'json', path: '/article.json' };
+    const entries = [
+      { name: 'article', ext: 'html', path: '/article.html' },
+      { name: 'article', ext: 'json', path: '/article.json' },
+    ];
 
-    async function load(entries, jsonSchema) {
+    async function loadArticle(hlx6, jsonSchema) {
       const { owner, repo } = uniqueOrgRepo();
-      const result = await loadSchemas({
+      const result = await load({
         owner,
         repo,
+        hlx6,
         list: listOk(entries),
         fetch: fetchFromMap({
           '/article.html': buildSchemaHtml(legacy),
@@ -177,22 +206,22 @@ describe('loadSchemas', () => {
       return result.article;
     }
 
-    it('uses the .json file when the form can open both, in any listing order', async () => {
-      expect(await load([html, json], documentSchema)).to.deep.equal(documentSchema);
-      expect(await load([json, html], documentSchema)).to.deep.equal(documentSchema);
+    it('a Helix 6 site uses the .json file, also when it is outdated', async () => {
+      expect(await loadArticle(true, documentSchema)).to.deep.equal(documentSchema);
+      expect(await loadArticle(true, outdated)).to.equal(OUTDATED_SCHEMA);
     });
 
-    it('uses the .html file when the .json file is outdated, in any listing order', async () => {
-      expect(await load([html, json], outdated)).to.deep.equal(legacy);
-      expect(await load([json, html], outdated)).to.deep.equal(legacy);
+    it('a legacy site uses the .html file', async () => {
+      expect(await loadArticle(false, documentSchema)).to.deep.equal(legacy);
     });
   });
 
   it('skips a .json file that is not a JSON object', async () => {
     const { owner, repo } = uniqueOrgRepo();
-    const result = await loadSchemas({
+    const result = await load({
       owner,
       repo,
+      hlx6: true,
       list: listOk([
         { name: 'invalid', ext: 'json', path: '/invalid.json' },
         { name: 'null', ext: 'json', path: '/null.json' },
@@ -214,9 +243,10 @@ describe('loadSchemas', () => {
     // The SDK checks a schema recursively, so a very deep schema throws.
     const depth = 100000;
     const deep = `${'{"type":"object","properties":{"a":'.repeat(depth)}{"type":"string"}${'}}'.repeat(depth)}`;
-    const result = await loadSchemas({
+    const result = await load({
       owner,
       repo,
+      hlx6: true,
       list: listOk([{ name: 'deep', ext: 'json', path: '/deep.json' }]),
       fetch: fetchFromMap({ '/deep.json': deep }),
     });
@@ -226,7 +256,7 @@ describe('loadSchemas', () => {
   it('builds the expected listing path: /<owner>/<repo>/.da/forms/schemas', async () => {
     const { owner, repo } = uniqueOrgRepo();
     let calledWithPath = null;
-    await loadSchemas({
+    await load({
       owner,
       repo,
       list: async ({ path }) => { calledWithPath = path; return { json: [] }; },
@@ -237,12 +267,12 @@ describe('loadSchemas', () => {
 
   it('skips entries whose fetch returns an error (does not poison the result)', async () => {
     const { owner, repo } = uniqueOrgRepo();
-    const result = await loadSchemas({
+    const result = await load({
       owner,
       repo,
       list: listOk([
-        { name: 'broken', path: '/broken.html' },
-        { name: 'ok', path: '/ok.html' },
+        { name: 'broken', ext: 'html', path: '/broken.html' },
+        { name: 'ok', ext: 'html', path: '/ok.html' },
       ]),
       fetch: async ({ path }) => {
         if (path === '/broken.html') return { error: 'gone', status: 404 };
@@ -255,12 +285,12 @@ describe('loadSchemas', () => {
 
   it('skips entries with no <code> tag in the HTML', async () => {
     const { owner, repo } = uniqueOrgRepo();
-    const result = await loadSchemas({
+    const result = await load({
       owner,
       repo,
       list: listOk([
-        { name: 'no-code', path: '/no-code.html' },
-        { name: 'ok', path: '/ok.html' },
+        { name: 'no-code', ext: 'html', path: '/no-code.html' },
+        { name: 'ok', ext: 'html', path: '/ok.html' },
       ]),
       fetch: fetchFromMap({
         '/no-code.html': '<p>just a paragraph, no code element</p>',
@@ -272,12 +302,12 @@ describe('loadSchemas', () => {
 
   it('skips entries with invalid JSON inside <code>', async () => {
     const { owner, repo } = uniqueOrgRepo();
-    const result = await loadSchemas({
+    const result = await load({
       owner,
       repo,
       list: listOk([
-        { name: 'malformed', path: '/malformed.html' },
-        { name: 'ok', path: '/ok.html' },
+        { name: 'malformed', ext: 'html', path: '/malformed.html' },
+        { name: 'ok', ext: 'html', path: '/ok.html' },
       ]),
       fetch: fetchFromMap({
         '/malformed.html': '<code>{ not valid json }</code>',
@@ -289,12 +319,12 @@ describe('loadSchemas', () => {
 
   it('skips entries whose fetch returns html=undefined / empty', async () => {
     const { owner, repo } = uniqueOrgRepo();
-    const result = await loadSchemas({
+    const result = await load({
       owner,
       repo,
       list: listOk([
-        { name: 'empty', path: '/empty.html' },
-        { name: 'ok', path: '/ok.html' },
+        { name: 'empty', ext: 'html', path: '/empty.html' },
+        { name: 'ok', ext: 'html', path: '/ok.html' },
       ]),
       fetch: async ({ path }) => {
         if (path === '/empty.html') return { html: '' };
@@ -306,7 +336,7 @@ describe('loadSchemas', () => {
 
   it('returns {} (not throws) when the listing returns an empty array', async () => {
     const { owner, repo } = uniqueOrgRepo();
-    const result = await loadSchemas({
+    const result = await load({
       owner,
       repo,
       list: listOk([]),
@@ -322,15 +352,15 @@ describe('loadSchemas', () => {
       let fetchCalls = 0;
       const list = async () => {
         listCalls += 1;
-        return { json: [{ name: 'project', path: '/p.html' }] };
+        return { json: [{ name: 'project', ext: 'html', path: '/p.html' }] };
       };
       const fetch = async () => {
         fetchCalls += 1;
         return { html: buildSchemaHtml({ type: 'object', title: 'Project' }) };
       };
 
-      const first = await loadSchemas({ owner, repo, list, fetch });
-      const second = await loadSchemas({ owner, repo, list, fetch });
+      const first = await load({ owner, repo, list, fetch });
+      const second = await load({ owner, repo, list, fetch });
 
       expect(listCalls).to.equal(1); // listing happened once
       expect(fetchCalls).to.equal(1); // and the schema body was fetched once
@@ -345,13 +375,31 @@ describe('loadSchemas', () => {
         return { error: 'down', status: 500 };
       };
 
-      const first = await loadSchemas({ owner, repo, list, fetch: async () => ({}) });
-      const second = await loadSchemas({ owner, repo, list, fetch: async () => ({}) });
+      const first = await load({ owner, repo, list, fetch: async () => ({}) });
+      const second = await load({ owner, repo, list, fetch: async () => ({}) });
 
       expect(first).to.deep.equal({});
       expect(second).to.deep.equal({});
       // Cached empty result — the failed listing is not retried.
       expect(listCalls).to.equal(1);
+    });
+
+    it('caches an empty result when the site check fails', async () => {
+      const { owner, repo } = uniqueOrgRepo();
+      let checks = 0;
+      const checkSite = async () => {
+        checks += 1;
+        return { error: 'down' };
+      };
+      const list = listOk([{ name: 'project', ext: 'html', path: '/p.html' }]);
+      const fetch = async () => ({ html: buildSchemaHtml({ type: 'object' }) });
+
+      const first = await loadSchemas({ owner, repo, list, fetch, checkSite });
+      const second = await loadSchemas({ owner, repo, list, fetch, checkSite });
+
+      expect(first).to.deep.equal({});
+      expect(second).to.deep.equal({});
+      expect(checks).to.equal(1);
     });
 
     it('caches separately per owner/repo pair', async () => {
@@ -360,12 +408,12 @@ describe('loadSchemas', () => {
       let listCalls = 0;
       const list = async ({ path }) => {
         listCalls += 1;
-        return { json: [{ name: path.includes(a.owner) ? 'a-schema' : 'b-schema', path: '/x.html' }] };
+        return { json: [{ name: path.includes(a.owner) ? 'a-schema' : 'b-schema', ext: 'html', path: '/x.html' }] };
       };
       const fetch = async () => ({ html: buildSchemaHtml({ type: 'object' }) });
 
-      const resA = await loadSchemas({ owner: a.owner, repo: a.repo, list, fetch });
-      const resB = await loadSchemas({ owner: b.owner, repo: b.repo, list, fetch });
+      const resA = await load({ owner: a.owner, repo: a.repo, list, fetch });
+      const resB = await load({ owner: b.owner, repo: b.repo, list, fetch });
 
       expect(Object.keys(resA)).to.deep.equal(['a-schema']);
       expect(Object.keys(resB)).to.deep.equal(['b-schema']);

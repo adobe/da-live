@@ -476,9 +476,9 @@ class Form extends LitElement {
       title = 'Schema not supported';
       body = html`
         This page uses the schema <strong>${blocker.schemaName}</strong>, which is in an older
-        format. The form opens a <code>.json</code> schema only when it has the shared Metadata
-        and a Data group. To open this page, replace the schema with a schema in this format,
-        then return here.
+        format. On this site, the form opens a schema only when it has the shared Metadata and a
+        Data group. To open this page, replace the schema with a schema in this format, then
+        return here.
         <a
           class="ew-form-schema-text-link"
           href=${schemaEditorHref}
