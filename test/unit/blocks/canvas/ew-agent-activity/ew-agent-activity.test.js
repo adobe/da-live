@@ -65,6 +65,41 @@ describe('ew-agent-activity', () => {
     expect(root.textContent).to.include('1 of 1 page finished');
   });
 
+  it('displays reported operation statuses without overriding them while the turn runs', async () => {
+    canvasBus.agentActivityState.emit({ status: 'running', pages: [{ path: '/a', status: 'working' }] });
+    const root = await mount();
+
+    const check = (label, finished) => {
+      expect(text(root, '.page')).to.deep.equal([`/a ${label}`]);
+      expect(text(root, '.count')).to.deep.equal([`${label} 1`]);
+      expect(root.querySelector('progress').value).to.equal(finished);
+      expect(root.textContent).to.include(`${finished} of 1 page finished`);
+    };
+    check('Working', 0);
+    expect(el._activity.pages[0].status).to.equal('working');
+
+    for (const status of ['needs-approval', 'working', 'done']) {
+      canvasBus.agentActivityState.emit({ status: 'running', pages: [{ path: '/a', status }] });
+      await el.updateComplete;
+      const label = { 'needs-approval': 'Needs approval', working: 'Working', done: 'Done' }[status];
+      check(label, status === 'done' ? 1 : 0);
+    }
+
+    canvasBus.agentActivityState.emit({ status: 'completed', pages: [{ path: '/a', status: 'done' }] });
+    await el.updateComplete;
+    check('Done', 1);
+
+    canvasBus.agentActivityState.emit({ status: 'running', pages: [{ path: '/a', status: 'working' }] });
+    await el.updateComplete;
+    check('Working', 0);
+    canvasBus.agentActivityState.emit({ status: 'running', pages: [{ path: '/a', status: 'failed' }] });
+    await el.updateComplete;
+    check('Failed', 1);
+    canvasBus.agentActivityState.emit({ status: 'error', pages: [{ path: '/a', status: 'failed' }] });
+    await el.updateComplete;
+    check('Failed', 1);
+  });
+
   it('explains when a finished prompt touched no pages, and labels stopped and failed turns', async () => {
     canvasBus.agentActivityState.emit({ status: 'aborted', pages: [] });
     const root = await mount();
