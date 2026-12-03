@@ -1155,7 +1155,7 @@ export default class DaListBase extends LitElement {
       action = {
         style: 'accent',
         label: 'Copy URLs',
-        click: async () => this._onCopyResults(results),
+        click: () => this._onCopyResults(results),
       };
       body = html`<ul class="da-results-list">${results.map(({ name, url }) => html`
         <li>
