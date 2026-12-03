@@ -1,3 +1,10 @@
+# [1.41.0](https://github.com/adobe/da-live/compare/v1.40.2...v1.41.0) (2026-12-02)
+
+
+### Features
+
+* **start:** replace legacy wizard with authored onboarding ([#1772](https://github.com/adobe/da-live/issues/1772)) ([489561d](https://github.com/adobe/da-live/commit/489561d6ca046dd08a11573d57bc9d5871486fea))
+
 ## [1.40.2](https://github.com/adobe/da-live/compare/v1.40.1...v1.40.2) (2026-12-01)
 
 
