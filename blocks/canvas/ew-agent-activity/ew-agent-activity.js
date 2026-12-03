@@ -32,7 +32,9 @@ class EwAgentActivity extends LitElement {
   connectedCallback() {
     super.connectedCallback();
     this.shadowRoot.adoptedStyleSheets = [style];
+    console.log('[agent-activity] component mounted');
     this._unsubscribe = canvasBus.agentActivityState.subscribe((activity) => {
+      console.log('[agent-activity] component received state', { status: activity?.status, pageCount: activity?.pages?.length });
       this._activity = activity;
     });
   }
@@ -40,6 +42,7 @@ class EwAgentActivity extends LitElement {
   disconnectedCallback() {
     super.disconnectedCallback();
     this._unsubscribe?.();
+    console.log('[agent-activity] component removed');
   }
 
   _renderCounts(pages) {

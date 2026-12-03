@@ -44,19 +44,39 @@ let uninstall;
  * `canvasBus.agentActivityState`, and calls `onTurnStarted` when the user sends a prompt.
  */
 export function installAgentActivity({ onTurnStarted } = {}) {
-  if (uninstall) return uninstall;
+  if (uninstall) {
+    console.log('[agent-activity] listeners already installed');
+    return uninstall;
+  }
   let state;
   const handle = ({ type, detail }) => {
+    console.log('[agent-activity] received turn event', {
+      event: type,
+      sessionId: detail?.sessionId,
+      turnId: detail?.turnId,
+      status: detail?.status,
+      pageCount: detail?.pages?.length,
+      previousStatus: state?.status,
+    });
     const next = reduceAgentActivity(state, type, detail);
-    if (next === state) return;
+    if (next === state) {
+      console.log('[agent-activity] ignored event; state unchanged', { event: type });
+      return;
+    }
     state = next;
+    console.log('[agent-activity] publishing activity state', { status: state.status, pageCount: state.pages.length });
     canvasBus.agentActivityState.emit(state);
-    if (type === TURN_EVENT.STARTED) onTurnStarted?.();
+    if (type === TURN_EVENT.STARTED) {
+      console.log('[agent-activity] requesting panel open', { callbackAvailable: typeof onTurnStarted === 'function' });
+      onTurnStarted?.();
+    }
   };
   const types = Object.values(TURN_EVENT);
   types.forEach((type) => document.addEventListener(type, handle));
+  console.log('[agent-activity] listeners installed', { events: types, nx: getNx() });
   uninstall = () => {
     types.forEach((type) => document.removeEventListener(type, handle));
+    console.log('[agent-activity] listeners removed');
     uninstall = undefined;
   };
   return uninstall;

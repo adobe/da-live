@@ -28,3 +28,15 @@ replays the latest value so the lazily loaded panel catches up.
 
 Counts reflect the tool calls the agent has made so far, not a total the agent
 plans in advance.
+
+## Debugging automatic opening
+
+Open the browser Console and filter by `agent-activity`. Temporary console logs
+show listener installation (including the selected NX URL), event receipt,
+state publication, panel-open requests, panel show and active-view callbacks,
+and the Activity component's subscription. No URL flag is required.
+
+Restoring chat history does not replay turn events. A pending approval can block
+a new submission until it is resolved. Logs contain selected event and UI
+metadata, not prompts, raw tool results, or credentials. Redact session and turn
+identifiers before sharing logs.
