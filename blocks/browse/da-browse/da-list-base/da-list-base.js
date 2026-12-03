@@ -1,7 +1,7 @@
 import { LitElement, html, nothing } from 'da-lit';
 import { isFavorite, toggleFavorite } from '../../shared/favorites.js';
 import { isMediaExt } from '../../../shared/icons.js';
-import { getNx, getNx2Api, sanitizePathParts } from '../../../../scripts/utils.js';
+import { getNx, getNx2, getNx2Api, sanitizePathParts } from '../../../../scripts/utils.js';
 import {
   aemAction,
   getExistingSchedule,
@@ -1128,8 +1128,8 @@ export default class DaListBase extends LitElement {
       await navigator.clipboard.writeText(results.map(({ url }) => url).filter(Boolean).join('\n'));
     } catch { return; }
     this._onCloseResults();
-    this.setStatus('Copied', 'URLs copied to clipboard.');
-    this.later(() => this.setStatus(), 3000);
+    const { showToast } = await import(`${getNx2()}/blocks/shared/toast/toast.js`);
+    showToast({ text: 'URLs copied to clipboard.' });
   }
 
   _onCloseResults() {

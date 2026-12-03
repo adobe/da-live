@@ -386,13 +386,19 @@ describe('da-list render', () => {
       await dialog.updateComplete;
       const copyAll = [...dialog.shadowRoot.querySelectorAll('button')]
         .find((btn) => btn.textContent.trim() === 'Copy URLs');
+      window.daTestToasts = [];
       copyAll.click();
       await new Promise((resolve) => { setTimeout(resolve); });
       await rerender();
       expect(written[1]).to.equal('https://example.com/x\nhttps://example.com/y');
       expect(el.shadowRoot.querySelector('da-confirm-dialog')).to.not.exist;
       expect(el._aemActionState).to.be.null;
-      expect(el._status.text).to.equal('Copied');
+      for (let i = 0; i < 50 && !window.daTestToasts?.length; i += 1) {
+        // eslint-disable-next-line no-await-in-loop
+        await new Promise((resolve) => { setTimeout(resolve, 10); });
+      }
+      expect(window.daTestToasts.at(-1).text).to.equal('URLs copied to clipboard.');
+      expect(el._status).to.not.exist;
     } finally {
       navigator.clipboard.writeText = savedWriteText;
     }
