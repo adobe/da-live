@@ -22,6 +22,6 @@ nx-dialog::part(panel) {
 .da-confirm-close {
   position: absolute;
   top: 28px;
-  right: var(--s2-spacing-500);
+  right: 28px;
   border-radius: var(--s2-corner-radius-800);
 }
