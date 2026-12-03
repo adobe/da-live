@@ -544,6 +544,7 @@ export default class DaList extends DaListBase {
   renderTypesPopover() {
     const labels = this.allTypeLabels;
     const allVisible = this._hiddenTypes.size === 0;
+    const someVisible = this._hiddenTypes.size > 0 && this._hiddenTypes.size < labels.length;
 
     return html`
       <nx-popover class="da-list-types-popover" role="dialog" aria-label="Show all types"
@@ -568,7 +569,7 @@ export default class DaList extends DaListBase {
     })}
         </div>
         <hr class="menu-divider">
-        <label class="nx-checkbox da-list-types-row da-list-types-select-all">
+        <label class="nx-checkbox da-list-types-row da-list-types-select-all ${someVisible ? 'indeterminate' : ''}">
           <input
             type="checkbox"
             .checked=${allVisible}
