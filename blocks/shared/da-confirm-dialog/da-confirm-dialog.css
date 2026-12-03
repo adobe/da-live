@@ -19,10 +19,9 @@ nx-dialog::part(panel) {
   position: relative;
 }
 
-/* Centered on the title line and over the rows' 24px copy buttons, like the preflight close. */
 .da-confirm-close {
   position: absolute;
-  top: calc(var(--s2-spacing-500) + 11px - 16px);
-  right: calc(var(--s2-spacing-500) + 12px - 16px);
+  top: 28px;
+  right: var(--s2-spacing-500);
   border-radius: var(--s2-corner-radius-800);
 }
