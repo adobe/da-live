@@ -53,7 +53,7 @@ describe('ew-agent-activity', () => {
     const root = await mount();
     expect(root.querySelector('h3').textContent).to.equal('0 pages identified');
     expect(root.querySelector('.pages')).to.equal(null);
-    expect(root.textContent).to.include('Waiting for the agent to identify pages');
+    expect(root.textContent).to.include('Waiting for the agent to change pages');
 
     canvasBus.agentActivityState.emit({ status: 'running', pages: [{ path: '/a', status: 'working' }] });
     await el.updateComplete;
@@ -104,7 +104,7 @@ describe('ew-agent-activity', () => {
     canvasBus.agentActivityState.emit({ status: 'aborted', pages: [] });
     const root = await mount();
     expect(root.querySelector('.turn-status').textContent).to.equal('Stopped');
-    expect(root.textContent).to.include('did not work on any pages');
+    expect(root.textContent).to.include('did not change any pages');
 
     canvasBus.agentActivityState.emit({ status: 'error', pages: [] });
     await el.updateComplete;

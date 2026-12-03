@@ -62,8 +62,8 @@ class EwAgentActivity extends LitElement {
   _renderPages(pages, running) {
     if (!pages.length) {
       return html`<p class="note">${running
-        ? 'Waiting for the agent to identify pages…'
-        : 'The agent did not work on any pages for this prompt.'}</p>`;
+        ? 'Waiting for the agent to change pages…'
+        : 'The agent did not change any pages for this prompt.'}</p>`;
     }
     return html`
       <ul class="pages" aria-label="Pages">
@@ -78,7 +78,7 @@ class EwAgentActivity extends LitElement {
   render() {
     const activity = this._activity;
     if (!activity) {
-      return html`<p class="note empty">Send a prompt in chat to see which pages the agent works on.</p>`;
+      return html`<p class="note empty">Send a prompt in chat to see which pages the agent changes.</p>`;
     }
     const { status, pages } = activity;
     const running = status === TURN_STATUS.RUNNING;

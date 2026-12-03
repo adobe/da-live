@@ -20,21 +20,25 @@ the **Panels** menu. Each new prompt replaces the previous one's activity.
 ## Data source
 
 da-nx's chat emits `CHAT_EVENT.TURN_STARTED`, `TURN_PROGRESS`, and
-`TURN_COMPLETED` on `document` (see da-nx `docs/chat-ui-component.md`). Pages
-come from the paths in the agent's tool calls; folder listings are excluded.
+`TURN_COMPLETED` on `document` (see da-nx `docs/chat-ui-component.md`). Only
+pages the agent changes (create, update, delete, copy, move) are listed; pages
+it only reads are not.
 `installAgentActivity` (`blocks/canvas/ew-agent-activity/agent-activity.js`)
 turns these into a state published on `canvasBus.agentActivityState`, which
 replays the latest value so the lazily loaded panel catches up.
 
-Counts reflect the tool calls the agent has made so far, not a total the agent
+Counts reflect the changes the agent has made so far, not a total the agent
 plans in advance.
 
-Pages stay **Working** during searching, reading, and executing changes, even
-after individual tools succeed. A pending approval shows **Needs approval**.
-**Failed** and **Rejected** reflect unsuccessful operations. Since the stream
-has no separate page-completion event, successful pages become **Done** only
-when the turn finishes successfully. The panel displays the statuses reported
-by da-nx unchanged, including in counts and the progress bar.
+A changed page starts as **Working** and stays so while the turn runs, even after
+its changes succeed, because the agent may still change it. **Needs approval**
+shows while a change awaits approval, **Failed** or **Rejected** when a
+change didn't go through. A page becomes **Done** only when the turn completes
+successfully and all its changes succeeded. Partial completion or unfinished
+work when the agent stops is **Failed**, even if a later operation succeeded.
+Pages with only rejected changes remain **Rejected**.
+The panel displays the statuses reported by da-nx
+unchanged, including in counts and the progress bar.
 
 ## Debugging automatic opening
 
