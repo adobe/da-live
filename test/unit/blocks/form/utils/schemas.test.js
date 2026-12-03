@@ -143,6 +143,86 @@ describe('loadSchemas', () => {
     expect(result).to.deep.equal({ article });
   });
 
+  it('keys a schema by its file name, even when the schema has an id', async () => {
+    const { owner, repo } = uniqueOrgRepo();
+    const result = await loadSchemas({
+      owner,
+      repo,
+      list: listOk([
+        { name: 'article', path: '/article.html' },
+        { path: '/unnamed.html' },
+      ]),
+      fetch: async () => ({ html: buildSchemaHtml({ id: 'other', type: 'object', title: 'Article' }) }),
+    });
+    expect(Object.keys(result)).to.deep.equal(['article']);
+  });
+
+  describe('a .html and a .json file with the same name', () => {
+    const legacy = { type: 'object', title: 'Legacy' };
+    const outdated = { type: 'object', title: 'Data', properties: { title: { type: 'string' } } };
+    const html = { name: 'article', ext: 'html', path: '/article.html' };
+    const json = { name: 'article', ext: 'json', path: '/article.json' };
+
+    async function load(entries, jsonSchema) {
+      const { owner, repo } = uniqueOrgRepo();
+      const result = await loadSchemas({
+        owner,
+        repo,
+        list: listOk(entries),
+        fetch: fetchFromMap({
+          '/article.html': buildSchemaHtml(legacy),
+          '/article.json': JSON.stringify(jsonSchema),
+        }),
+      });
+      return result.article;
+    }
+
+    it('uses the .json file when the form can open both, in any listing order', async () => {
+      expect(await load([html, json], documentSchema)).to.deep.equal(documentSchema);
+      expect(await load([json, html], documentSchema)).to.deep.equal(documentSchema);
+    });
+
+    it('uses the .html file when the .json file is outdated, in any listing order', async () => {
+      expect(await load([html, json], outdated)).to.deep.equal(legacy);
+      expect(await load([json, html], outdated)).to.deep.equal(legacy);
+    });
+  });
+
+  it('skips a .json file that is not a JSON object', async () => {
+    const { owner, repo } = uniqueOrgRepo();
+    const result = await loadSchemas({
+      owner,
+      repo,
+      list: listOk([
+        { name: 'invalid', ext: 'json', path: '/invalid.json' },
+        { name: 'null', ext: 'json', path: '/null.json' },
+        { name: 'array', ext: 'json', path: '/array.json' },
+        { name: 'ok', ext: 'json', path: '/ok.json' },
+      ]),
+      fetch: fetchFromMap({
+        '/invalid.json': '{ not valid json }',
+        '/null.json': 'null',
+        '/array.json': '[]',
+        '/ok.json': JSON.stringify(documentSchema),
+      }),
+    });
+    expect(Object.keys(result)).to.deep.equal(['ok']);
+  });
+
+  it('skips a .json file that the SDK cannot check, instead of marking it as outdated', async () => {
+    const { owner, repo } = uniqueOrgRepo();
+    // The SDK checks a schema recursively, so a very deep schema throws.
+    const depth = 100000;
+    const deep = `${'{"type":"object","properties":{"a":'.repeat(depth)}{"type":"string"}${'}}'.repeat(depth)}`;
+    const result = await loadSchemas({
+      owner,
+      repo,
+      list: listOk([{ name: 'deep', ext: 'json', path: '/deep.json' }]),
+      fetch: fetchFromMap({ '/deep.json': deep }),
+    });
+    expect(result).to.deep.equal({});
+  });
+
   it('builds the expected listing path: /<owner>/<repo>/.da/forms/schemas', async () => {
     const { owner, repo } = uniqueOrgRepo();
     let calledWithPath = null;

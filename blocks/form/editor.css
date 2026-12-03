@@ -117,6 +117,15 @@
   color: var(--s2-blue-1000);
 }
 
+.ew-form-visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
 .ew-form-schema-field-link {
   text-align: center;
 }

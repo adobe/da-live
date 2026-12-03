@@ -181,6 +181,10 @@ Note: a navigation away within the debounce window currently drops the last keys
 
 Schema discovery (`utils/schemas.js`) and DA storage (`utils/da-api.js`) live in the form block. The SDK only operates on a schema object.
 
+Schemas are keyed by their file name, which documents reference as `metadata.schemaName`. A top-level `id` in a schema does not change the key. Legacy sites store a schema as a `.html` file, with the JSON in a `<code>` element. Helix 6 sites store it as a `.json` file. The form opens a `.json` schema only when it is a document schema, with the shared Metadata and a Data group. Otherwise it marks the schema as outdated. The check applies to each `.json` file. When a `.html` and a `.json` file have the same name, the form uses the file it can open, and the `.json` file when it can open both.
+
+The editor shows a dialog only for schema issues that are errors. An issue without a `severity` is an error. Warnings, such as a schema that is not a document schema, are for the schema author, so the form does not show them.
+
 ---
 
 ## 7. Persistence — owned by the form block

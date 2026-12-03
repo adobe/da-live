@@ -37,6 +37,9 @@ const DATA_POINTER = '/data';
 /** The form statuses that edit or pick a schema, so asset fields can appear. */
 const ASSET_CONTEXT_STATUSES = new Set(['ready', 'select-schema']);
 
+/** Tells screen reader users that a link opens in a new tab. */
+const NEW_TAB_HINT = html`<span class="ew-form-visually-hidden"> (opens in a new tab)</span>`;
+
 /** The da.live origin the form links back to. */
 const DA_ORIGIN = 'https://da.live';
 
@@ -430,7 +433,7 @@ class Form extends LitElement {
   _renderMessage(title, body, { showHomeAction = false } = {}) {
     return this._renderCentered(html`
       <div class="ew-form-schema-shell">
-        <section class="ew-form-message">
+        <section class="ew-form-message" role="alert">
           ${title ? html`<h2>${title}</h2>` : nothing}
           <p>${body}</p>
           ${showHomeAction ? html`
@@ -467,19 +470,21 @@ class Form extends LitElement {
           href=${schemaEditorHref}
           target="_blank"
           rel="noopener noreferrer"
-        >Open Schema Editor</a>
+        >Open Schema Editor${NEW_TAB_HINT}</a>
       `;
     } else if (blocker.type === 'outdated-schema') {
       title = 'Schema not supported';
       body = html`
         This page uses the schema <strong>${blocker.schemaName}</strong>, which is in an older
-        format. This site only supports schemas with the shared Metadata and a Data group.
+        format. The form opens a <code>.json</code> schema only when it has the shared Metadata
+        and a Data group. To open this page, replace the schema with a schema in this format,
+        then return here.
         <a
           class="ew-form-schema-text-link"
           href=${schemaEditorHref}
           target="_blank"
           rel="noopener noreferrer"
-        >Open Schema Editor</a>
+        >Open Schema Editor${NEW_TAB_HINT}</a>
       `;
     } else if (blocker.type === 'not-document' || blocker.type === 'not-form-content') {
       title = 'Unsupported resource';
@@ -533,7 +538,7 @@ class Form extends LitElement {
                 href=${schemaEditorHref}
                 target="_blank"
                 rel="noopener noreferrer"
-              >Schema Editor</a>.
+              >Schema Editor${NEW_TAB_HINT}</a>.
             </p>
           </div>
           <ew-form-button
@@ -562,7 +567,7 @@ class Form extends LitElement {
       : 'This project has no schemas yet. Open the schema editor to add one, then return here.';
     return html`
       <div class="ew-form-schema-shell">
-        <div class="ew-form-schema-card">
+        <div class="ew-form-schema-card" role="status">
           <p class="ew-form-title">Please create a schema</p>
           <p class="ew-form-schema-hint">${hint}</p>
           <div class="ew-form-schema-field ew-form-schema-field-link">
@@ -571,7 +576,7 @@ class Form extends LitElement {
               href=${this._schemaEditorHref()}
               target="_blank"
               rel="noopener noreferrer"
-            >Open Schema Editor</a>
+            >Open Schema Editor${NEW_TAB_HINT}</a>
           </div>
         </div>
       </div>

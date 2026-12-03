@@ -9,18 +9,16 @@ function cacheKey(owner, repo) {
   return `${owner}/${repo}`;
 }
 
-// A schema file this site can't use. A Helix 6 site (`.json` schemas) only supports document
-// schemas, with the shared Metadata and a Data group; its pages of an older schema are not opened.
+// A schema file the form cannot use. Helix 6 sites store schemas as `.json` files, and the form
+// opens a `.json` schema only when it is a document schema, with the shared Metadata and a Data
+// group. The check applies to each `.json` file, so a legacy `.html` schema is not affected.
 export const OUTDATED_SCHEMA = Object.freeze({ outdated: true });
 
-// The SDK warns about any schema that is not a document schema, `{ metadata, data }`.
+// The SDK warns about any schema that is not a document schema, `{ metadata, data }`. When the
+// SDK cannot check a schema, it throws and `loadSchema` skips the file.
 function isDocumentSchema(schema) {
-  try {
-    return !validateSchema({ schema }).schemaIssues
-      .some(({ reason }) => reason === 'missing-document-schema');
-  } catch {
-    return false;
-  }
+  return !validateSchema({ schema }).schemaIssues
+    .some(({ reason }) => reason === 'missing-document-schema');
 }
 
 // The schema JSON in a source: a Helix 6 site stores `.json` files, a legacy site HTML with the
@@ -49,6 +47,15 @@ async function loadSchema(entry, fetch) {
   }
 }
 
+// When a `.html` and a `.json` file have the same name, the form uses the file it can open. If it
+// can open both, it uses the `.json` file, which the Schema Editor writes on Helix 6 sites. The
+// result does not depend on the order of the listing.
+function rank(schema, entry) {
+  if (!schema) return 0;
+  if (schema === OUTDATED_SCHEMA) return 1;
+  return entry?.ext === 'json' ? 3 : 2;
+}
+
 // `list` and `fetch` are injectable for testability; defaults are the
 // production network calls. Tests pass stubs and use unique (owner, repo)
 // pairs to bypass the module-level cache.
@@ -72,13 +79,18 @@ export async function loadSchemas({
 
   const loaded = await Promise.all(listed.json.map((entry) => loadSchema(entry, fetch)));
 
-  // Keyed by the file name, which documents reference as their schema name.
-  const schemas = loaded.reduce((acc, schema, i) => {
-    const name = listed.json[i]?.name;
-    if (!schema || !name) return acc;
-    acc[name] = schema;
-    return acc;
-  }, {});
+  // Keyed by the file name, which documents reference as their schema name. A top-level `id` in
+  // the schema does not change the key.
+  const best = {};
+  loaded.forEach((schema, i) => {
+    const entry = listed.json[i];
+    const name = entry?.name;
+    const score = rank(schema, entry);
+    if (!name || !score || score <= (best[name]?.score ?? 0)) return;
+    best[name] = { schema, score };
+  });
+  const schemas = Object.fromEntries(Object.entries(best)
+    .map(([name, { schema }]) => [name, schema]));
 
   cache.set(key, schemas);
   return schemas;
