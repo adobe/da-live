@@ -29,12 +29,12 @@ replays the latest value so the lazily loaded panel catches up.
 Counts reflect the tool calls the agent has made so far, not a total the agent
 plans in advance.
 
-A successfully read page stays **Working** until the turn finishes or the agent
-makes changes to it. A pending change shows **Needs approval**, then **Working**
-while it executes, and **Done** when it succeeds (or **Failed** / **Rejected**).
-Completed changes can show **Done** while other pages are still being worked on.
-Read-only pages become **Done** at successful turn completion. The panel displays
-the statuses reported by da-nx unchanged, including in counts and the progress bar.
+Pages stay **Working** during searching, reading, and executing changes, even
+after individual tools succeed. A pending approval shows **Needs approval**.
+**Failed** and **Rejected** reflect unsuccessful operations. Since the stream
+has no separate page-completion event, successful pages become **Done** only
+when the turn finishes successfully. The panel displays the statuses reported
+by da-nx unchanged, including in counts and the progress bar.
 
 ## Debugging automatic opening
 
