@@ -1,6 +1,6 @@
 :host {
   --asset-preview-height: 194px;
-  --asset-row-height: 56px;
+  --asset-row-height: 48px;
   --asset-transparency-grid-size: 8px;
   --asset-preview-fade: 130ms;
   --asset-menu-icon-size: 16px;
@@ -76,9 +76,9 @@
   box-sizing: border-box;
   display: flex;
   align-items: center;
-  gap: var(--s2-spacing-200);
+  gap: var(--s2-spacing-100);
   min-width: 0;
-  padding: 0 var(--s2-spacing-200) 0 var(--s2-spacing-300);
+  padding: 0 var(--s2-spacing-100) 0 var(--s2-spacing-200);
 }
 
 .has-preview .asset-row {
@@ -97,8 +97,7 @@
 
 .asset-url {
   display: flex;
-  color: var(--s2-gray-900);
-  font-weight: 600;
+  color: var(--s2-gray-800);
 }
 
 /* Long URLs shorten only their path while the file name fits, so it stays readable. A file
