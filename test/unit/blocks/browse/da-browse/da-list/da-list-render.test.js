@@ -418,6 +418,26 @@ describe('da-list render', () => {
     expect(el.filteredItems.length).to.equal(2);
   });
 
+  it('marks the types Select all checkbox indeterminate only for a partial selection', async () => {
+    await fixture();
+    el._listItems = [
+      { path: '/o/r/page.html', name: 'page', ext: 'html' },
+      { path: '/o/r/data.json', name: 'data', ext: 'json' },
+    ];
+    const selectAll = () => el.shadowRoot.querySelector('.da-list-types-select-all');
+    await rerender();
+    expect(selectAll().classList.contains('indeterminate')).to.be.false;
+    el.toggleTypeVisibility('Page');
+    await rerender();
+    expect(selectAll().classList.contains('indeterminate')).to.be.true;
+    el.toggleTypeVisibility('Sheet');
+    await rerender();
+    expect(selectAll().classList.contains('indeterminate')).to.be.false;
+    el.toggleAllTypesVisibility();
+    await rerender();
+    expect(selectAll().classList.contains('indeterminate')).to.be.false;
+  });
+
   it('collapses and expands type groups without changing the data', async () => {
     await fixture();
     el.groupByType = true;
