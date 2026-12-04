@@ -33,20 +33,6 @@
   margin-top: 14px;
 }
 
-.editor-root .form-array-item.move-item-picked {
-  position: relative;
-  z-index: 2;
-}
-
-.editor-root .form-array-item.move-item-picked::before {
-  content: "";
-  position: absolute;
-  inset: -8px -6px -7px;
-  border: 2px dashed var(--s2-blue-400);
-  border-radius: var(--s2-corner-radius-500);
-  pointer-events: none;
-}
-
 .editor-root .form-node-header,
 .editor-root .form-array-item-header {
   align-items: center;
@@ -91,7 +77,6 @@
   background-color: var(--s2-gray-200);
 }
 
-.editor-root .form-array-item-actions,
 .editor-root .form-node-header > .form-action {
   flex-shrink: 0;
   position: relative;
@@ -100,23 +85,36 @@
   background: var(--s2-gray-25);
 }
 
-.editor-root .form-array-item-simple-label {
-  color: var(--s2-gray-700);
-  font-size: var(--s2-component-s-regular-font-size, 12px);
-  line-height: 1;
-  margin: 0 0 6px;
+/* The item menu sits at the end of the label or title row, with its right edge on the
+   column edge. Thus the field below keeps the full width of the column. */
+.editor-root .form-array-item-actions {
+  display: flex;
+  flex-shrink: 0;
+  position: relative;
+  z-index: 1;
 }
 
-.editor-root .form-array-item-input-row {
-  position: relative;
+/* Centers the 32px gear on the 24px title line, above the divider line. */
+.editor-root .form-array-item-header > .form-array-item-actions {
+  align-self: flex-start;
+  margin-top: -4px;
+}
+
+.editor-root .form-array-item-label-row {
   display: flex;
   align-items: center;
   gap: var(--s2-spacing-100);
+  min-height: 32px;
+  margin-bottom: var(--s2-spacing-75);
 }
 
-.editor-root .form-array-item-input-row:has(> ew-form-textarea),
-.editor-root .form-array-item-input-row:has(> ew-form-rich-text) {
-  align-items: flex-start;
+.editor-root .form-array-item-simple-label {
+  flex: 1;
+  min-width: 0;
+  color: var(--s2-gray-700);
+  font-size: var(--s2-component-s-regular-font-size, 12px);
+  line-height: 16px;
+  margin: 0;
 }
 
 .editor-root .form-node.is-active > .form-node-title,
@@ -151,32 +149,10 @@
   margin: 0;
 }
 
-.editor-root .form-array-item-input-row > ew-form-input,
-.editor-root .form-array-item-input-row > ew-form-textarea,
-.editor-root .form-array-item-input-row > ew-form-rich-text,
-.editor-root .form-array-item-input-row > ew-form-number-field,
-.editor-root .form-array-item-input-row > ew-form-picker,
-.editor-root .form-array-item-input-row > ew-form-checkbox,
-.editor-root .form-array-item-input-row > ew-form-date,
-.editor-root .form-array-item-input-row > ew-form-asset {
-  flex: 1;
-  min-width: 0;
-}
-
 .editor-root .form-array-footer {
-  margin-top: 8px;
-}
-
-.editor-root .add-item-btn {
-  display: inline-block;
-}
-
-.editor-root .form-array-item-primitive .form-array-item-actions {
   display: flex;
-  align-items: center;
-  flex: none;
-  padding: 0;
-  background: transparent;
+  justify-content: center;
+  margin-top: 8px;
 }
 
 .editor-root .form-array-item.menu-open .form-array-item-actions {
