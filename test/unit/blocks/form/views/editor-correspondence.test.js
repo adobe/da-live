@@ -301,6 +301,24 @@ describe('ew-form-fields array item menu actions', () => {
     expect([names(engine), moved.open, moved.shadowRoot.activeElement?.className])
       .to.deep.equal([['Grace', 'Ada'], false, 'menu-trigger']);
   });
+
+  it('selects the moved row', async () => {
+    const { el } = await mountEditor(ACTION_SCHEMA, actionDoc([{ name: 'Ada' }, { name: 'Grace' }]));
+    const selected = [];
+    el.onSelect = (pointer) => selected.push(pointer);
+    menuItem(await openMenu(el, '/data/authors/0'), 'move-down').click();
+    await settle(el);
+    expect(selected.at(-1)).to.equal('/data/authors/1');
+  });
+
+  it('selects the new row after Add below', async () => {
+    const { el } = await mountEditor(ACTION_SCHEMA, actionDoc([{ name: 'Ada' }, { name: 'Grace' }]));
+    const selected = [];
+    el.onSelect = (pointer) => selected.push(pointer);
+    menuItem(await openMenu(el, '/data/authors/0'), 'add-below').click();
+    await settle(el);
+    expect(selected.at(-1)).to.equal('/data/authors/1');
+  });
 });
 
 const DEBOUNCE_DELAY_MILLISECONDS = 350; // mirrors editor.js text-input debounce

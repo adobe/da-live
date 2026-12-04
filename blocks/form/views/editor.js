@@ -663,11 +663,13 @@ class Editor extends LitElement {
   }
 
   /**
-   * Scrolls an added or moved item into view and moves the focus to its gear, without
-   * opening the menu. Thus the author sees where the item is and can act on it again.
+   * Scrolls an added or moved item into view, selects it and moves the focus to its gear,
+   * without opening the menu. Thus the author sees where the item is and can act on it
+   * again. A primitive item keeps its array selected, as a click on the item does.
    */
   _followItem() {
-    const item = this.shadowRoot?.querySelector(pointerSelector(this._followPointer));
+    const pointer = this._followPointer;
+    const item = this.shadowRoot?.querySelector(pointerSelector(pointer));
     this._followPointer = '';
     if (!item) {
       return;
@@ -675,6 +677,9 @@ class Editor extends LitElement {
     const reduceMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
     item.scrollIntoView({ block: 'nearest', behavior: reduceMotion ? 'auto' : 'smooth' });
     item.querySelector('ew-form-array-menu')?.focusTrigger?.();
+    if (!item.classList.contains('form-array-item-primitive')) {
+      this._select(pointer);
+    }
   }
 
   /**
