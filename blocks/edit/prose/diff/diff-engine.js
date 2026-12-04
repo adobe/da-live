@@ -8,6 +8,7 @@ import * as parser from 'da-parser';
 
 let engine;
 let loading;
+let failed = false;
 
 export function loadDiffEngine() {
   loading ??= import('../../../../deps/da-merge/dist/resolve.js')
@@ -18,12 +19,15 @@ export function loadDiffEngine() {
     })
     .catch((error) => {
       loading = undefined;
+      failed = true;
       throw error;
     });
   return loading;
 }
 
 export const getDiffEngine = () => engine;
+
+export const hasDiffEngineFailed = () => failed;
 
 function currentSite() {
   const path = window.location.hash.split('#').find((part) => part.startsWith('/'));

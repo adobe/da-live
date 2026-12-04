@@ -185,6 +185,28 @@ describe('getInstrumentedHTML with grouped merge conflicts', () => {
     }
   });
 
+  it('serializes a group whose sides sit in separate list items', () => {
+    const li = (...content) => ({ type: 'list_item', content });
+    const { view, cleanup } = makeGroupedView([
+      para('intro'),
+      {
+        type: 'bullet_list',
+        content: [
+          li(g('diff_deleted', 'source', 'changed', [para('upstream item')])),
+          li(g('diff_added', 'local', 'changed', [para('local item')])),
+        ],
+      },
+    ]);
+    try {
+      const html = getInstrumentedHTML(view);
+      expect(html).to.include('local item');
+      expect(html).to.not.include('upstream item');
+      expect((html.match(/<li/g) || [])).to.have.length(1);
+    } finally {
+      cleanup();
+    }
+  });
+
   it('drops a source-only group', () => {
     const { view, cleanup } = makeGroupedView([
       para('intro'),

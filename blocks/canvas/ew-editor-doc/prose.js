@@ -270,7 +270,7 @@ export default async function initProse({
       const MergeConflictsDeletedView = getDiffClass('da-diff-deleted', getSchema, () => {}, { isUpstream: true, hostEl });
       return new MergeConflictsDeletedView(node, view, getPos);
     },
-  }) : undefined;
+  }) : { diff_base: createReviewNodeViews({}).diff_base };
 
   viewRef = new EditorView(editor, {
     state,

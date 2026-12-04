@@ -142,6 +142,18 @@ describe('diff-review-view', () => {
       expect(cards(view).map((el) => el.dataset.diffGroup)).to.deep.equal(['g1', 'g2', 'g3', 'g4']);
     });
 
+    it('rebuilds the card when a member other than the first changes', () => {
+      const { view } = editor;
+      let local;
+      view.state.doc.descendants((node, pos) => {
+        if (!local && node.type.name === 'diff_added' && node.attrs.diffGroup === 'g1') local = { node, pos };
+        return !local;
+      });
+      const textPos = local.pos + 2;
+      view.dispatch(view.state.tr.insertText(' NEW', textPos + local.node.textContent.length));
+      expect(card(view, 'g1').querySelector('.is-local').textContent).to.include('Alpha local NEW');
+    });
+
     it('resolves a group from its card', () => {
       card(editor.view, 'g1').querySelector('.is-choose-mine').click();
       expect(cards(editor.view).map((el) => el.dataset.diffGroup)).to.deep.equal(['g2', 'g3', 'g4']);

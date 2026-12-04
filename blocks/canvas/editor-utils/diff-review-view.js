@@ -8,7 +8,7 @@ import {
 import { getNx2 } from '../../../scripts/utils.js';
 import { canvasBus } from '../utils/canvas-bus.js';
 import { getDiffLabels } from '../../edit/utils/helpers.js';
-import { applyResolution, getDiffEngine, loadDiffEngine } from '../../edit/prose/diff/diff-engine.js';
+import { applyResolution, getDiffEngine, hasDiffEngineFailed, loadDiffEngine } from '../../edit/prose/diff/diff-engine.js';
 import { hasGroupedMarkup } from './diff-review.js';
 
 const REASON_TEXT = {
@@ -25,7 +25,7 @@ export const SHOW = Object.freeze({ source: 'source', both: 'both', local: 'loca
 const TEXT_LEAVES = new Set(['paragraph', 'heading', 'code_block']);
 const TEXT_CONTAINERS = new Set(['blockquote', 'bullet_list', 'ordered_list', 'list_item']);
 const MARKERS = new Set(['diff_added', 'diff_deleted']);
-const ROLE = Object.freeze({ card: 'card', member: 'member', pending: 'pending' });
+const ROLE = Object.freeze({ card: 'card', member: 'member', pending: 'pending', failed: 'failed' });
 const rolesKey = new PluginKey('diffReviewRoles');
 
 function read(key) {
@@ -100,14 +100,17 @@ function hiddenView(role) {
   };
 }
 
-const roleDecoration = ({ node, pos }, diffRole) => Decoration
-  .node(pos, pos + node.nodeSize, {}, { diffRole });
+const roleDecoration = ({ node, pos }, diffRole, sig) => Decoration
+  .node(pos, pos + node.nodeSize, {}, { diffRole, sig });
 
-function pendingDecorations(doc) {
+const groupSignature = ({ markers, bases }) => JSON
+  .stringify([...markers, ...bases].map((entry) => entry.node.toJSON()));
+
+function pendingDecorations(doc, role) {
   const decorations = [];
   doc.descendants((node, pos) => {
     if (!MARKERS.has(node.type.name)) return true;
-    if (node.attrs.diffGroup) decorations.push(roleDecoration({ node, pos }, ROLE.pending));
+    if (node.attrs.diffGroup) decorations.push(roleDecoration({ node, pos }, role));
     return false;
   });
   return decorations;
@@ -116,9 +119,11 @@ function pendingDecorations(doc) {
 function roleDecorations(doc) {
   const engine = getDiffEngine();
   const decorations = engine
-    ? engine.groups(doc).flatMap(({ markers }) => markers
-      .map((marker, idx) => roleDecoration(marker, idx ? ROLE.member : ROLE.card)))
-    : pendingDecorations(doc);
+    ? engine.groups(doc).flatMap((group) => group.markers
+      .map((marker, idx) => (idx
+        ? roleDecoration(marker, ROLE.member)
+        : roleDecoration(marker, ROLE.card, groupSignature(group)))))
+    : pendingDecorations(doc, hasDiffEngineFailed() ? ROLE.failed : ROLE.pending);
   return DecorationSet.create(doc, decorations);
 }
 
@@ -134,10 +139,11 @@ export function createReviewPlugin() {
     view(editorView) {
       let destroyed = false;
       const load = (view) => {
-        if (getDiffEngine() || !hasGroupedMarkup(view.state.doc)) return;
-        loadDiffEngine().then(() => {
+        if (getDiffEngine() || hasDiffEngineFailed() || !hasGroupedMarkup(view.state.doc)) return;
+        const refresh = () => {
           if (!destroyed) view.dispatch(view.state.tr.setMeta(rolesKey, true).setMeta('addToHistory', false));
-        }).catch(() => {});
+        };
+        loadDiffEngine().then(refresh).catch(refresh);
       };
       load(editorView);
       return {
@@ -253,8 +259,8 @@ class GroupCardView {
       Object.assign(this, hiddenView(role));
       return;
     }
-    const { markers, bases } = getDiffEngine().findGroup(view.state.doc, this.id);
-    this.dom = this.build(markers, bases);
+    this.group = getDiffEngine().findGroup(view.state.doc, this.id);
+    this.dom = this.build(this.group.markers, this.group.bases);
     this.unsubscribe = canvasBus.diffReviewState.subscribe((detail) => {
       if (detail?.view === view) this.renderSummary(detail.summary);
     });
@@ -368,7 +374,11 @@ class GroupCardView {
   }
 
   update(node, decorations) {
-    return node.eq(this.node) && roleOf(decorations) === ROLE.card;
+    if (!node.eq(this.node) || roleOf(decorations) !== ROLE.card) return false;
+    const { markers, bases } = getDiffEngine().findGroup(this.view.state.doc, this.id);
+    const same = (a, b) => a.length === b.length
+      && a.every((entry, idx) => entry.node.eq(b[idx].node));
+    return same(markers, this.group.markers) && same(bases, this.group.bases);
   }
 
   stopEvent() {
@@ -388,6 +398,7 @@ class GroupCardView {
 
 export function createReviewNodeViews(fallback) {
   const pick = (type) => (node, view, getPos, decorations) => (node.attrs.diffGroup
+    && roleOf(decorations) !== ROLE.failed
     ? new GroupCardView(node, view, getPos, decorations)
     : fallback[type](node, view, getPos));
   return {

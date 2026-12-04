@@ -1,6 +1,6 @@
 import { Plugin } from 'da-y-wrapper';
 import { checkForLocNodes } from '../../edit/prose/diff/diff-utils.js';
-import { getDiffEngine, loadDiffEngine } from '../../edit/prose/diff/diff-engine.js';
+import { getDiffEngine, hasDiffEngineFailed, loadDiffEngine } from '../../edit/prose/diff/diff-engine.js';
 import { canvasBus } from '../utils/canvas-bus.js';
 import { hasGroupedMarkup } from './diff-review.js';
 import { removeReviewBar, renderReviewBar } from './diff-review-view.js';
@@ -29,9 +29,10 @@ function summarize(doc) {
 function check(view, hostEl, recheck) {
   const grouped = hasGroupedMarkup(view.state.doc);
   const engine = getDiffEngine();
-  if (grouped && !engine) loadDiffEngine().then(recheck).catch(() => {});
+  const failed = hasDiffEngineFailed();
+  if (grouped && !engine && !failed) loadDiffEngine().then(recheck).catch(recheck);
   const summary = grouped && engine ? summarize(view.state.doc) : null;
-  const showDialog = !grouped || (!!engine && !summary);
+  const showDialog = !grouped || failed || (!!engine && !summary);
   const hasMergeConflicts = checkForLocNodes(view, hostEl, { showDialog });
   if (summary) {
     renderReviewBar(view, summary);
