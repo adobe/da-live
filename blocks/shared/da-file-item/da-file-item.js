@@ -29,6 +29,7 @@ export default class DaFileItem extends LitElement {
     date: { type: Number },
     ext: { type: String },
     editor: { type: String },
+    hlx6: { type: Boolean },
     rename: { type: Boolean },
     allowselect: { type: Boolean },
     view: { type: String, reflect: true },

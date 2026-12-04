@@ -782,6 +782,12 @@ describe('EwFileExplorer', () => {
       el._onItemClick({ name: 'doc', path: '/org/site/forms/doc.json', ext: 'json' });
       expect(opened).to.deep.equal(['/sheet#/org/site/forms/doc']);
     });
+
+    it('opens .json in a form editor folder in the form editor on Helix 6', () => {
+      el._editorContext = { editorConfs: confs, hlx6: true };
+      el._onItemClick({ name: 'doc', path: '/org/site/forms/doc.json', ext: 'json' });
+      expect(opened).to.deep.equal(['https://da.live/form#/org/site/forms/doc']);
+    });
   });
 
   describe('_rowTitle', () => {
