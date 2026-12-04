@@ -1,14 +1,8 @@
-export function getConfiguredEditor(path, editorConfs, defaultEditor) {
-  const matchedConfs = (editorConfs || []).filter(
-    (conf) => path.startsWith(conf.split('=')[0]),
-  );
-  if (matchedConfs.length === 0) return defaultEditor;
+import { getNx2 } from '../../../scripts/utils.js';
 
-  const matchedConf = matchedConfs.sort(
-    (a, b) => b.split('=')[0].length - a.split('=')[0].length,
-  )[0];
-  return matchedConf.split('=')[1];
-}
+const { getConfiguredEditor } = await import(`${getNx2()}/utils/editor-path.js`);
+
+export { getConfiguredEditor };
 
 export default function getEditPath({ path, ext, editor }) {
   if (ext === 'html' || ext === 'json') {
