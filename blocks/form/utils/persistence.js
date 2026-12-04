@@ -13,11 +13,22 @@
 //   persistence.detach();   // on teardown
 //
 // `save` is injectable so the call is testable in isolation; default is the
-// form block's `saveSourceHtml`. A different consumer could swap in a
-// queue-backed save, an offline write, etc., without touching persistence.
+// form block's `saveSourceHtml`, or `saveSourceJson` for a `.json` document
+// (Helix 6), which is saved as is, `{ metadata, data }`, without HTML. A
+// different consumer could swap in a queue-backed save, an offline write, etc.,
+// without touching persistence.
 
 import { convertJsonToHtml } from '../../../deps/da-sc-sdk/dist/index.js';
-import { saveSourceHtml } from './da-api.js';
+import { saveSourceHtml, saveSourceJson } from './da-api.js';
+
+/**
+ * Serializes the document of a `.json` source.
+ * @param {{ metadata?: object, data?: object }} document The engine's document.
+ * @returns {string} The JSON text of the document.
+ */
+function toJsonText({ metadata, data }) {
+  return JSON.stringify({ metadata, data });
+}
 
 /**
  * Saves the engine's document as HTML whenever it changes. The engine's model is passed
@@ -26,7 +37,8 @@ import { saveSourceHtml } from './da-api.js';
  * @param {object} editor The engine, see `createEngine`.
  * @param {object} [options] The save settings.
  * @param {string} options.path The path of the source document.
- * @param {Function} [options.save] Saves the HTML, see `saveSourceHtml`.
+ * @param {boolean} [options.json] Saves the document as JSON, see `saveSourceJson`.
+ * @param {Function} [options.save] Saves the HTML, see `saveSourceHtml`, or the JSON.
  * @param {() => object|undefined} [options.getConfig] Returns the SDK writer `config`,
  *   such as `externalImagesAsLinks`. It is read on every save.
  * @returns {{ notify: () => void, detach: () => void }} Saves after a change, and stops
@@ -34,13 +46,25 @@ import { saveSourceHtml } from './da-api.js';
  */
 export function attachPersistence(editor, {
   path,
-  save = saveSourceHtml,
+  json = false,
+  save = json ? saveSourceJson : saveSourceHtml,
   getConfig = () => undefined,
 } = {}) {
   let inFlight = false;
   let pending = false;
   let lastValues = editor.getState()?.document;
   let detached = false;
+
+  /**
+   * Serializes the document as HTML with the latest writer config.
+   * @param {object} document The engine's document.
+   * @param {object} model The engine's model.
+   * @returns {{ html?: string, error?: unknown }} The HTML, or the conversion error.
+   */
+  function serializeHtml(document, model) {
+    const { html, error } = convertJsonToHtml({ json: document, model, config: getConfig() });
+    return { html, error };
+  }
 
   /**
    * Saves the latest document, one request at a time. A change during a save marks the
@@ -58,17 +82,15 @@ export function attachPersistence(editor, {
       do {
         pending = false;
         const { document, model } = editor.getState();
-        const { html, error } = convertJsonToHtml({
-          json: document,
-          model,
-          config: getConfig(),
-        });
+        const { error, ...content } = json
+          ? { json: toJsonText(document) }
+          : serializeHtml(document, model);
         if (error) {
           return;
         }
 
         try {
-          await save({ path, html });
+          await save({ path, ...content });
         } catch {
           return;
         }

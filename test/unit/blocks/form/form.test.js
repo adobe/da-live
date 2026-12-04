@@ -195,10 +195,11 @@ describe('ew-form-editor', () => {
     el._context = { status: 'outdated-schemas', schemas: {} };
     el.ctx = { org: 'adobe', repo: 'demo', path: 'adobe/demo/page' };
     await el.updateComplete;
-    const hint = el.shadowRoot.querySelector('.ew-form-schema-hint').textContent;
-    expect(hint).to.contain('older format').and.not.contain('no schemas yet');
-    expect(el.shadowRoot.querySelector('.ew-form-schema-card').getAttribute('role')).to.equal('status');
-    expect(el.shadowRoot.querySelector('.ew-form-schema-cta').textContent).to.equal('Open Schema Editor (opens in a new tab)');
+    const message = el.shadowRoot.querySelector('.ew-form-message');
+    expect(message.querySelector('h2').textContent).to.equal('No supported schemas available');
+    expect(message.textContent).to.contain('older format');
+    expect(message.getAttribute('role')).to.equal('status');
+    expect(message.querySelector('a').textContent).to.equal('Schema Editor (opens in a new tab)');
   });
 
   it('renders the schema selector when asked to choose', async () => {

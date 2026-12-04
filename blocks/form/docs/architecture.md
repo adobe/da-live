@@ -181,7 +181,7 @@ Note: a navigation away within the debounce window currently drops the last keys
 
 Schema discovery (`utils/schemas.js`) and DA storage (`utils/da-api.js`) live in the form block. The SDK only operates on a schema object.
 
-Schemas are keyed by their file name, which documents reference as `metadata.schemaName`. A top-level `id` in a schema does not change the key. The form checks one time for each site whether it is a Helix 6 site (`isHlx6` of the nx2 API), and uses one storage type, as the Schema Editor does. A legacy site stores a schema as a `.html` file, with the JSON in a `<code>` element, and the form uses only its `.html` files. A Helix 6 site stores a schema as a `.json` file, and the form uses only its `.json` files. On a Helix 6 site, the form opens a schema only when it is a document schema, with the shared Metadata and a Data group. Otherwise `loadSchemas` returns the name of the schema in `outdated`, and not in `schemas`. When the list of the schema folder or the site check fails, `loadSchemas` returns an `error`, and the form shows "Unable to load".
+Schemas are keyed by their file name, which documents reference as `metadata.schemaName`. A top-level `id` in a schema does not change the key. The form checks one time for each site whether it is a Helix 6 site (`isHlx6` of the nx2 API), and uses one storage type, as the Schema Editor does. A legacy site stores a schema as a `.html` file, with the JSON in a `<code>` element, and the form uses only its `.html` files. A Helix 6 site stores a schema as a `.json` file, and the form uses only its `.json` files. On a Helix 6 site, the form opens a schema only when it is a document schema, with the shared Metadata and a Data group. Otherwise `loadSchemas` returns the name of the schema in `outdated`, and not in `schemas`. When the list of the schema folder or the site check fails, `loadSchemas` returns an `error`, and the form shows "Unable to load". Documents follow the same rule: on a Helix 6 site, the form reads and saves a document as a `.json` file, `{ metadata, data }`, without an HTML conversion, and a missing `.json` document is a new one. An editor link names no extension, so on a Helix 6 site it opens the `.json` document, never a legacy `.html` one.
 
 The editor shows a dialog only for schema issues that are errors. An issue without a `severity` is an error. Warnings, such as a schema that is not a document schema, are for the schema author, so the form does not show them.
 
@@ -220,7 +220,7 @@ The form reads these keys from the Experience Workspace config sheet. Site confi
 
 | Key | Value | Effect |
 |---|---|---|
-| `editor.path` | `/<ORG>/<SITE>/<FOLDER>=https://da.live/form#` | Opens documents in that folder with the structured content editor. Read by da-live, not by this block. |
+| `editor.path` | `/<ORG>/<SITE>/<FOLDER>=https://da.live/form#` | Opens documents in that folder with the structured content editor. On a Helix 6 site, the `.json` files of that folder open in it, and Browse offers New → Structured content; elsewhere `.json` opens in the sheet editor. Read by da-live, not by this block. |
 | `editor.structuredContent.jsonPreview` | `false` | Removes the JSON preview panel, which is shown by default (`editor.js`, `utils/config.js`). |
 
 ---

@@ -33,11 +33,25 @@ export async function fetchSourceByPath({ path }) {
   }
 }
 
+export async function fetchSourceText({ path }) {
+  if (!path) return { error: 'Missing source path.' };
+
+  try {
+    const { ok, data, status } = await asText(source.get(path));
+    if (!ok) return { error: 'Could not load source document.', status };
+    return { text: data };
+  } catch (e) {
+    return { error: 'Could not load source document.', cause: e?.message ?? String(e) };
+  }
+}
+
 export async function listPath({ path }) {
   if (!path) return { error: 'Missing list path.' };
 
   try {
-    const { ok, items } = await source.list(path);
+    const { ok, items, status } = await source.list(path);
+    // A Helix 6 site has no empty folders: a missing folder lists with a 404.
+    if (status === 404) return { json: [] };
     if (!ok) return { error: 'Could not list path.' };
     return { json: items };
   } catch (e) {
@@ -58,6 +72,18 @@ export async function saveSourceHtml({ path, html }) {
 
   try {
     const resp = await source.save(path, { body: html });
+    if (!resp?.ok) return { error: 'Could not save source document.', status: resp?.status };
+    return { ok: true };
+  } catch (e) {
+    return { error: 'Could not save source document.', cause: e?.message ?? String(e) };
+  }
+}
+
+export async function saveSourceJson({ path, json }) {
+  if (!path || typeof json !== 'string') return { error: 'Invalid save input.' };
+
+  try {
+    const resp = await source.save(path, { body: json });
     if (!resp?.ok) return { error: 'Could not save source document.', status: resp?.status };
     return { ok: true };
   } catch (e) {

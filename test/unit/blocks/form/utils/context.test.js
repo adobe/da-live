@@ -339,4 +339,50 @@ describe('loadFormContext', () => {
       expect(result.displayPath).to.equal('/adobe/demo/page');
     });
   });
+
+  describe('json document (Helix 6)', () => {
+    const jsonDetails = {
+      ...validDetails,
+      fullpath: '/adobe/demo/product.json',
+      sourceUrl: 'https://content.example/product.json',
+      name: 'product',
+    };
+    const textOk = (text) => async () => ({ text });
+    const noHtml = () => { throw new Error('a .json document is not read as HTML'); };
+    const load = (fetchJson, fetchSchemas = schemasOk({ product: '<schema-html/>' })) => (
+      loadFormContext({ details: jsonDetails, fetchJson, fetchHtml: noHtml, fetchSchemas })
+    );
+
+    it('reads the JSON as is and returns ready', async () => {
+      const doc = { metadata: { schemaName: 'product', title: 'Mug' }, data: { name: 'Mug' } };
+      const result = await load(textOk(JSON.stringify(doc)));
+      expect(result.status).to.equal('ready');
+      expect(result.schemaName).to.equal('product');
+      expect(result.json).to.deep.equal(doc);
+      expect(result.displayPath).to.equal('/adobe/demo/product');
+    });
+
+    it('routes a new (404) or empty document to schema selection', async () => {
+      expect((await load(htmlFail(404))).status).to.equal('select-schema');
+      expect((await load(textOk(''))).status).to.equal('select-schema');
+      expect((await load(textOk('{}'))).status).to.equal('select-schema');
+    });
+
+    it('blocks with not-form-content without a schemaName or with invalid JSON', async () => {
+      const sheet = JSON.stringify({ ':type': 'sheet', data: [] });
+      expect((await load(textOk(sheet))).blocker.type).to.equal('not-form-content');
+      expect((await load(textOk('{ nope'))).blocker.type).to.equal('not-form-content');
+    });
+
+    it('blocks with missing-schema for a schema that is not in the registry', async () => {
+      const doc = { metadata: { schemaName: 'other' }, data: {} };
+      const result = await load(textOk(JSON.stringify(doc)));
+      expect(result.blocker).to.deep.equal({ type: 'missing-schema', schemaName: 'other' });
+    });
+
+    it('blocks on load errors other than 404', async () => {
+      expect((await load(htmlFail(403))).blocker.type).to.equal('no-access');
+      expect((await load(textOk('{}'), schemasFailed())).blocker.type).to.equal('load-failed');
+    });
+  });
 });
