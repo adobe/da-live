@@ -3,6 +3,8 @@
   flex-direction: column;
   flex: 1;
   min-height: 0;
+  min-width: 0;
+  overflow-x: auto;
 }
 
 .ew-editor-wysiwyg-surface {
@@ -11,6 +13,8 @@
   flex: 1;
   min-height: 0;
   min-width: 0;
+  width: var(--ew-viewport-width, 100%);
+  margin-inline: auto;
 }
 
 .ew-editor-wysiwyg-surface[hidden] {

@@ -4,6 +4,7 @@ import { getNx, getNx2 } from '../../../scripts/utils.js';
 import getSheet from '../../shared/sheet.js';
 import { chatAvailability } from '../../shared/chat-panel.js';
 import { canvasBus } from '../utils/canvas-bus.js';
+import { VIEWPORTS } from '../utils/viewports.js';
 import { getCommentsBridge, toggleComments, getCommentsVisible } from '../editor-utils/comments-bridge.js';
 
 const { loadStyle } = await import(`${getNx()}/utils/utils.js`);
@@ -23,6 +24,9 @@ const ICONS = {
 };
 
 const EDITOR_VIEWS = /** @type {const} */ (['layout', 'content', 'split']);
+const VIEWPORT_ITEMS = VIEWPORTS.map(([value, label, , icon]) => (
+  { value, label, icon, iconOnly: true }
+));
 
 class EWCanvasHeader extends LitElement {
   static properties = {
@@ -36,6 +40,8 @@ class EWCanvasHeader extends LitElement {
     _chatDisabled: { state: true },
     _commentsVisible: { state: true },
     _commentCount: { state: true },
+    _viewport: { state: true },
+    _viewportOpen: { state: true },
   };
 
   constructor() {
@@ -58,6 +64,9 @@ class EWCanvasHeader extends LitElement {
     });
     this._unsubControllerChange = canvasBus.commentsControllerState
       .subscribe(() => this._bindComments());
+    this._unsubViewport = canvasBus.viewportState.subscribe(({ viewport }) => {
+      this._viewport = viewport;
+    });
     this._bindComments();
   }
 
@@ -65,7 +74,67 @@ class EWCanvasHeader extends LitElement {
     super.disconnectedCallback();
     this._unsubChat?.();
     this._unsubControllerChange?.();
+    this._unsubViewport?.();
     this._unbindComments?.();
+  }
+
+  willUpdate(changed) {
+    if (changed.has('editorView') && this.editorView !== 'layout') this._viewportOpen = false;
+  }
+
+  async _onViewportToggle({ currentTarget }) {
+    if (this._viewportOpen) {
+      this._viewportOpen = false;
+      this.shadowRoot.querySelector('.viewport-popover')?.close?.();
+      return;
+    }
+    this._viewportOpen = true;
+    try {
+      await Promise.all([
+        import(`${getNx()}/blocks/shared/popover/popover.js`),
+        import(`${getNx()}/blocks/shared/segmented-btn/segmented.js`),
+      ]);
+    } catch {
+      this._viewportOpen = false;
+      return;
+    }
+    await this.updateComplete;
+    const popover = this.shadowRoot.querySelector('.viewport-popover');
+    if (!popover?.isConnected || !this._viewportOpen) return;
+    popover.show({ anchor: currentTarget, placement: 'below-end' });
+    const control = popover.querySelector('nx-segmented-btn');
+    await Promise.all([popover.updateComplete, control.updateComplete]);
+    requestAnimationFrame(() => {
+      if (popover.open) control.shadowRoot?.querySelector('[aria-pressed="true"]')?.focus();
+    });
+  }
+
+  _onViewportChange({ detail }) {
+    canvasBus.viewportState.emit({ viewport: detail.value });
+  }
+
+  _onViewportKeydown(event) {
+    if (event.key !== 'Escape') return;
+    event.stopPropagation();
+    event.currentTarget.close();
+    this.shadowRoot.querySelector('[data-action="viewport"]')?.focus();
+  }
+
+  _renderViewport() {
+    if (this.editorView !== 'layout') return nothing;
+    const [value, label, , icon] = VIEWPORTS.find(([id]) => id === this._viewport) ?? VIEWPORTS[0];
+    return html`
+      <button type="button" class="nx-action-btn-icon" data-action="viewport"
+        aria-label=${`Viewport: ${label}`} title="Viewport" aria-haspopup="dialog"
+        aria-expanded=${Boolean(this._viewportOpen)} @click=${this._onViewportToggle}>
+        <svg aria-hidden="true" class="icon" viewBox="0 0 20 20"><use href="${icon}#icon"></use></svg>
+      </button>
+      <nx-popover class="viewport-popover" role="dialog" aria-label="Viewport"
+        @close=${() => { this._viewportOpen = false; }} @keydown=${this._onViewportKeydown}>
+        <nx-segmented-btn label="Preview width" .items=${VIEWPORT_ITEMS}
+          .value=${value} @change=${this._onViewportChange}></nx-segmented-btn>
+      </nx-popover>
+    `;
   }
 
   _bindComments() {
@@ -180,6 +249,7 @@ class EWCanvasHeader extends LitElement {
         </div>
 
         <div class="group group-end" part="group-end">
+          ${this._renderViewport()}
           <button
             type="button"
             class="nx-action-btn-icon comments-toggle ${this._commentsVisible ? 'is-active' : ''}"

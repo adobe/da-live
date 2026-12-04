@@ -2,6 +2,7 @@ import { LitElement, html, nothing } from 'da-lit';
 import { getNx, getNx2 } from '../../../scripts/utils.js';
 import getSheet from '../../shared/sheet.js';
 import { canvasBus } from '../utils/canvas-bus.js';
+import { VIEWPORTS } from '../utils/viewports.js';
 import {
   loadBlockLibrary,
   ensureItemPreviewAccess,
@@ -22,12 +23,6 @@ const CHEVRON_ICON_SRC = '/img/icons/s2-icon-chevronright-20-n.svg';
 const SEARCH_ICON_SRC = '/img/icons/s2-icon-search-20-n.svg';
 const INFO_ICON_SRC = '/img/icons/s2-icon-infocircle-20-n.svg';
 const ADD_ICON_SRC = '/img/icons/s2-icon-addcircle-20-n.svg';
-
-const VIEWPORTS = [
-  ['desktop', 'Desktop', '100%', '/img/icons/s2-icon-devicedesktop-20-n.svg'],
-  ['tablet', 'Tablet', '768px', '/img/icons/s2-icon-devicetablet-20-n.svg'],
-  ['mobile', 'Mobile', '390px', '/img/icons/s2-icon-devicephone-20-n.svg'],
-];
 
 function andMatch(query, target) {
   const terms = query.split(/\s+/).filter(Boolean);

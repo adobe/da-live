@@ -1,6 +1,7 @@
 import { expect } from '@esm-bundle/chai';
 import sinon from 'sinon';
 import { setNx, getNx, getNx2Api, getNxEWFlags } from '../../../../scripts/utils.js';
+import { canvasBus } from '../../../../blocks/canvas/utils/canvas-bus.js';
 
 setNx('/test/fixtures/nx', { hostname: 'example.com' });
 
@@ -19,6 +20,99 @@ describe('canvas editor view visibility', () => {
     wysiwyg = document.createElement('ew-editor-wysiwyg');
     document.body.append(doc, wysiwyg);
     await Promise.all([doc.updateComplete, wysiwyg.updateComplete]);
+  });
+
+  describe('canvas viewport selection', () => {
+    const stylesheet = new CSSStyleSheet();
+    let header;
+    let preview;
+    let iframe;
+
+    before(async () => {
+      const response = await fetch('/blocks/canvas/ew-editor-wysiwyg/ew-editor-wysiwyg.css');
+      stylesheet.replaceSync(await response.text());
+    });
+
+    beforeEach(async () => {
+      canvasBus.viewportState.emit({ viewport: 'desktop' });
+      notifyCanvasEditorActive('layout');
+      header = document.createElement('ew-canvas-header');
+      preview = wysiwyg;
+      sinon.stub(preview, '_iframeSrc').get(() => 'about:blank');
+      sinon.stub(preview, '_onIframeLoad');
+      preview.ctx = { org: 'org', repo: 'site', path: 'org/site/page' };
+      preview.style.cssText = 'width: 1000px; height: 400px;';
+      document.body.append(header);
+      await Promise.all([header.updateComplete, preview.updateComplete]);
+      preview.shadowRoot.adoptedStyleSheets = [stylesheet];
+      const loaded = new Promise((resolve) => {
+        preview.shadowRoot.addEventListener('load', resolve, { capture: true, once: true });
+      });
+      preview._cookieReady = true;
+      await preview.updateComplete;
+      iframe = preview.shadowRoot.querySelector('iframe');
+      await loaded;
+    });
+
+    afterEach(() => {
+      header.remove();
+      sinon.restore();
+      canvasBus.viewportState.emit({ viewport: 'desktop' });
+      notifyCanvasEditorActive('layout');
+    });
+
+    function selectViewport(viewport) {
+      header.shadowRoot.querySelector('nx-segmented-btn').dispatchEvent(new CustomEvent('change', { detail: { value: viewport } }));
+    }
+
+    it('resizes the actual iframe viewport without replacing or reloading it', async () => {
+      const originalDocument = iframe.contentDocument;
+      originalDocument.body.textContent = 'Unsaved content';
+      expect(iframe.contentWindow.innerWidth).to.equal(1000);
+      [['mobile', 390], ['tablet', 768], ['desktop', 1000]].forEach(([viewport, width]) => {
+        selectViewport(viewport);
+        expect(iframe.getBoundingClientRect().width).to.equal(width);
+        expect(iframe.contentWindow.innerWidth).to.equal(width);
+      });
+      await new Promise((resolve) => { setTimeout(resolve, 0); });
+      expect(preview.shadowRoot.querySelector('iframe')).to.equal(iframe);
+      expect(iframe.contentDocument).to.equal(originalDocument);
+      expect(iframe.contentDocument.body.textContent).to.equal('Unsaved content');
+      expect(iframe.getAttribute('src')).to.equal('about:blank');
+      expect(preview._onIframeLoad.callCount).to.equal(1);
+    });
+
+    it('leaves Split full-width and restores the selected width on returning to Layout', () => {
+      selectViewport('mobile');
+      notifyCanvasEditorActive('split');
+      expect(preview.hidden).to.be.false;
+      expect(iframe.contentWindow.innerWidth).to.equal(1000);
+      notifyCanvasEditorActive('content');
+      expect(preview.hidden).to.be.true;
+      notifyCanvasEditorActive('layout');
+      expect(preview.hidden).to.be.false;
+      expect(iframe.contentWindow.innerWidth).to.equal(390);
+    });
+
+    it('keeps the selected viewport width when the available canvas is narrower', () => {
+      preview.style.width = '320px';
+      selectViewport('mobile');
+      expect(preview.clientWidth).to.equal(320);
+      expect(iframe.contentWindow.innerWidth).to.equal(390);
+      expect(preview.scrollWidth).to.equal(390);
+    });
+
+    it('unsubscribes on removal and receives the latest selection on reconnection', () => {
+      selectViewport('tablet');
+      const subscribers = canvasBus.viewportState.subscriberCount;
+      preview.remove();
+      expect(canvasBus.viewportState.subscriberCount).to.equal(subscribers - 1);
+      selectViewport('mobile');
+      expect(preview.style.getPropertyValue('--ew-viewport-width')).to.equal('768px');
+      document.body.append(preview);
+      expect(preview.style.getPropertyValue('--ew-viewport-width')).to.equal('390px');
+      expect(canvasBus.viewportState.subscriberCount).to.equal(subscribers);
+    });
   });
 
   describe('canvas chat availability', () => {
