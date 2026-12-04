@@ -24,13 +24,24 @@ describe('canvas editor view visibility', () => {
 
   describe('canvas viewport selection', () => {
     const stylesheet = new CSSStyleSheet();
+    const canvasStylesheet = new CSSStyleSheet();
     let header;
     let preview;
     let iframe;
 
     before(async () => {
-      const response = await fetch('/blocks/canvas/ew-editor-wysiwyg/ew-editor-wysiwyg.css');
-      stylesheet.replaceSync(await response.text());
+      const [componentCss, canvasCss] = await Promise.all([
+        fetch('/blocks/canvas/ew-editor-wysiwyg/ew-editor-wysiwyg.css').then((response) => response.text()),
+        fetch('/blocks/canvas/canvas.css').then((response) => response.text()),
+      ]);
+      stylesheet.replaceSync(componentCss);
+      canvasStylesheet.replaceSync(canvasCss);
+      document.adoptedStyleSheets = [...document.adoptedStyleSheets, canvasStylesheet];
+    });
+
+    after(() => {
+      document.adoptedStyleSheets = document.adoptedStyleSheets
+        .filter((sheet) => sheet !== canvasStylesheet);
     });
 
     beforeEach(async () => {
@@ -94,12 +105,18 @@ describe('canvas editor view visibility', () => {
       expect(iframe.contentWindow.innerWidth).to.equal(390);
     });
 
-    it('keeps the selected viewport width when the available canvas is narrower', () => {
-      preview.style.width = '320px';
-      selectViewport('mobile');
-      expect(preview.clientWidth).to.equal(320);
-      expect(iframe.contentWindow.innerWidth).to.equal(390);
-      expect(preview.scrollWidth).to.equal(390);
+    it('allows horizontal scrolling without shrinking device previews on narrow canvases', () => {
+      [
+        ['mobile', 320, 390],
+        ['tablet', 600, 768],
+      ].forEach(([viewport, availableWidth, viewportWidth]) => {
+        preview.style.width = `${availableWidth}px`;
+        selectViewport(viewport);
+        expect(preview.clientWidth).to.equal(availableWidth);
+        expect(iframe.contentWindow.innerWidth).to.equal(viewportWidth);
+        expect(preview.scrollWidth).to.equal(viewportWidth);
+        expect(getComputedStyle(preview).overflowX).to.equal('auto');
+      });
     });
 
     it('unsubscribes on removal and receives the latest selection on reconnection', () => {

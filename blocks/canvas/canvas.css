@@ -63,6 +63,10 @@ ew-editor-doc {
   overflow: hidden;
 }
 
+ew-editor-wysiwyg {
+  overflow-x: auto;
+}
+
 ew-editor-doc[hidden],
 ew-editor-wysiwyg[hidden] {
   display: none !important;
