@@ -92,6 +92,31 @@ describe('ew-form-editor', () => {
     expect(writes.map((entry) => entry.path)).to.deep.equal(['/org/site/docs/first.html', '/org/site/docs/second.html']);
   });
 
+  it('drops the da-sc preview and live URLs for a .json document and restores them for .html', async () => {
+    sinon.stub(window, 'fetch').resolves(new Response('', { status: 404 }));
+    const metas = ['preview-url', 'live-url'].map((name) => {
+      const meta = document.createElement('meta');
+      meta.name = name;
+      meta.content = `https://da-sc.example/${name}/\${aemPath}`;
+      document.head.append(meta);
+      return meta;
+    });
+    const present = () => metas.map((meta) => meta.isConnected);
+    const el = document.createElement('ew-form-editor');
+    const loadContext = sinon.spy(el, '_loadContext');
+    mounted.push(el);
+    document.body.append(el);
+    const states = [];
+    for (const path of ['org/site/docs/one.json', 'org/site/docs/two.html']) {
+      el.ctx = { org: 'org', repo: 'site', path };
+      await el.updateComplete;
+      await loadContext.lastCall.returnValue;
+      states.push(present());
+    }
+    metas.forEach((meta) => meta.remove());
+    expect(states).to.deep.equal([[false, false], [true, true]]);
+  });
+
   it('renders the editor and preview when ready', async () => {
     const el = await mountReady();
     expect(el.shadowRoot.querySelector('ew-form-fields')).to.exist;

@@ -125,6 +125,34 @@ function detailsFromContext(context, { hlx6 = false } = {}) {
 }
 
 /**
+ * The meta tags of the /form page that point the workspace preview and live links at the
+ * da-sc worker, which converts an `.html` document to JSON. A `.json` document is
+ * delivered as is, so its links are the plain `.aem.page` and `.aem.live` ones.
+ */
+const DA_SC_URL_METAS = ['preview-url', 'live-url'];
+
+/** The meta tags removed while a `.json` document is open, kept to restore them. */
+const removedUrlMetas = new Map();
+
+/**
+ * Removes the da-sc preview and live meta tags while a `.json` document is open, and
+ * restores them for an `.html` one.
+ * @param {boolean} json Whether the open document is a `.json` document.
+ */
+function syncDeliveryUrlMetas(json) {
+  DA_SC_URL_METAS.forEach((name) => {
+    const meta = document.head.querySelector(`meta[name="${name}"]`);
+    if (json && meta) {
+      removedUrlMetas.set(name, meta);
+      meta.remove();
+    } else if (!json && !meta && removedUrlMetas.has(name)) {
+      document.head.append(removedUrlMetas.get(name));
+      removedUrlMetas.delete(name);
+    }
+  });
+}
+
+/**
  * Converts the state `hashChange` emits, `{ org, site, path, fullpath }`, into the
  * element's `ctx`, `{ org, repo, path }` with `path` as the full `org/site/path` locator.
  * @param {{ org?: string, site?: string, path?: string, fullpath?: string }} [state] The
@@ -349,6 +377,7 @@ class Form extends LitElement {
       }
     }
     this._details = detailsFromContext(this.ctx, { hlx6 });
+    syncDeliveryUrlMetas(isJsonSource(this._details?.fullpath));
 
     if (!this._details) {
       this._context = undefined;
