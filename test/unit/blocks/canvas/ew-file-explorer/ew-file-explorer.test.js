@@ -746,6 +746,44 @@ describe('EwFileExplorer', () => {
     });
   });
 
+  describe('_onItemClick', () => {
+    let opened;
+    let savedOpen;
+    let savedHash;
+    const confs = ['/org/site/forms=https://da.live/form#'];
+
+    beforeEach(() => {
+      opened = [];
+      savedOpen = window.open;
+      savedHash = window.location.hash;
+      window.open = (url) => { opened.push(url); };
+      el._org = 'org';
+      el._site = 'site';
+      el._editorContext = { editorConfs: confs };
+    });
+
+    afterEach(() => {
+      window.open = savedOpen;
+      window.location.hash = savedHash;
+    });
+
+    it('opens a page in a form editor folder in the form editor', () => {
+      el._onItemClick({ name: 'doc', path: '/org/site/forms/doc.html', ext: 'html' });
+      expect(opened).to.deep.equal(['https://da.live/form#/org/site/forms/doc']);
+    });
+
+    it('opens other pages in the canvas', () => {
+      el._onItemClick({ name: 'page', path: '/org/site/blog/page.html', ext: 'html' });
+      expect(opened).to.deep.equal([]);
+      expect(window.location.hash).to.equal('#/org/site/blog/page');
+    });
+
+    it('opens .json in a form editor folder in the sheet editor', () => {
+      el._onItemClick({ name: 'doc', path: '/org/site/forms/doc.json', ext: 'json' });
+      expect(opened).to.deep.equal(['/sheet#/org/site/forms/doc']);
+    });
+  });
+
   describe('_rowTitle', () => {
     it('shows the AEM URL for a page', () => {
       const title = el._rowTitle({ path: '/org/site/blog/foo.html', ext: 'html' });
