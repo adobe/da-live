@@ -3,7 +3,7 @@ import { getNx, getNx2, getNx2Api } from '../../../scripts/utils.js';
 import { listFolder, itemHashPath, getAemUrl } from '../../shared/daFiles.js';
 import { iconPathForExt } from '../../shared/icons.js';
 import { EMPTY_DOC, fetchDaConfigs, getEditorConfigs } from '../../shared/utils.js';
-import getEditPath, { getConfiguredEditor, isFormEditor, isFormJsonSite } from '../../shared/da-file-item/edit-path.js';
+import getEditPath, { EDITOR, getConfiguredEditor, isFormJsonSite, toEditorName } from '../../shared/da-file-item/edit-path.js';
 import getSheet from '../../shared/sheet.js';
 import { chatTurnCompleted } from '../../shared/chat-panel.js';
 import '../../shared/da-name-dialog/da-name-dialog.js';
@@ -359,7 +359,7 @@ class EwFileExplorer extends LitElement {
     if (item.ext === 'link') return;
     const { editorConfs, hlx6 } = this._editorContext ?? {};
     const configured = getConfiguredEditor(item.path, editorConfs, '');
-    if (item.ext === 'html' && !isFormEditor(configured)) {
+    if (item.ext === 'html' && toEditorName(configured) !== EDITOR.FORM) {
       window.location.hash = `#/${itemHashPath(item)}`;
       return;
     }

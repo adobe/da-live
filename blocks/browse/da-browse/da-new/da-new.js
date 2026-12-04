@@ -1,7 +1,7 @@
 import { LitElement, html, nothing } from 'da-lit';
 import { sanitizeName, EMPTY_DOC } from '../../../shared/utils.js';
 import { getNx, getNx2, getNx2Api } from '../../../../scripts/utils.js';
-import getEditPath, { isFormEditor } from '../../../shared/da-file-item/edit-path.js';
+import getEditPath, { EDITOR, toEditorName } from '../../../shared/da-file-item/edit-path.js';
 import '../../../shared/da-confirm-dialog/da-confirm-dialog.js';
 import '../../../shared/da-link-dialog/da-link-dialog.js';
 import '../../../shared/da-name-dialog/da-name-dialog.js';
@@ -182,7 +182,7 @@ export default class DaNew extends LitElement {
 
   /** Structured content (`.json`) is offered where the form editor edits it: Helix 6. */
   get _canCreateStructured() {
-    return !!this.hlx6 && isFormEditor(this.editor);
+    return !!this.hlx6 && toEditorName(this.editor) === EDITOR.FORM;
   }
 
   render() {

@@ -1,9 +1,6 @@
 import { expect } from '@esm-bundle/chai';
 import '../../setup-nx.js';
-import getEditPath, {
-  isFormEditor,
-  isFormJsonSite,
-} from '../../../../blocks/shared/da-file-item/edit-path.js';
+import getEditPath, { isFormJsonSite } from '../../../../blocks/shared/da-file-item/edit-path.js';
 
 describe('browse/shared getEditPath', () => {
   it('Builds an edit path for html using the editor route', () => {
@@ -58,16 +55,6 @@ describe('browse/shared getEditPath', () => {
       .to.equal('/sheet#/adobe/geometrixx/forms/product');
     expect(getEditPath({ path, ext: 'json', editor: '/canvas#', hlx6: true }))
       .to.equal('/sheet#/adobe/geometrixx/forms/product');
-  });
-});
-
-describe('browse/shared isFormEditor', () => {
-  it('Recognizes relative and absolute form editor URLs only', () => {
-    expect(isFormEditor('/form#')).to.equal(true);
-    expect(isFormEditor('https://da.live/form#')).to.equal(true);
-    expect(isFormEditor('/formy#')).to.equal(false);
-    expect(isFormEditor('/edit#')).to.equal(false);
-    expect(isFormEditor(undefined)).to.equal(false);
   });
 });
 

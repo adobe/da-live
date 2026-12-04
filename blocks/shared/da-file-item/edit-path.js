@@ -1,22 +1,8 @@
 import { getNx2, getNx2Api } from '../../../scripts/utils.js';
 
-const { EDITOR, getConfiguredEditor } = await import(`${getNx2()}/utils/editor-path.js`);
+const { EDITOR, getConfiguredEditor, toEditorName } = await import(`${getNx2()}/utils/editor-path.js`);
 
-export { getConfiguredEditor };
-
-/**
- * Answers whether an editor URL is the form editor.
- * @param {string} [editor] The editor URL, e.g. `/form#` or `https://da.live/form#`.
- * @returns {boolean}
- */
-export function isFormEditor(editor) {
-  if (!editor) return false;
-  try {
-    return new URL(editor, window.location.origin).pathname.slice(1) === EDITOR.FORM;
-  } catch {
-    return false;
-  }
-}
+export { EDITOR, getConfiguredEditor, toEditorName };
 
 /**
  * Answers whether `.json` files of a site can open in the form editor: an `editor.path`
@@ -27,7 +13,7 @@ export function isFormEditor(editor) {
  */
 export async function isFormJsonSite({ org, site, editorConfs }) {
   if (!org || !site) return false;
-  if (!editorConfs?.some((conf) => isFormEditor(conf.split('=')[1]))) return false;
+  if (!editorConfs?.some((conf) => toEditorName(conf.split('=')[1]) === EDITOR.FORM)) return false;
   try {
     const { isHlx6 } = await getNx2Api();
     return Boolean(await isHlx6(org, site));
@@ -44,7 +30,7 @@ export async function isFormJsonSite({ org, site, editorConfs }) {
  */
 export default function getEditPath({ path, ext, editor, hlx6 = false }) {
   if (ext === 'html' || ext === 'json') {
-    const jsonInForm = ext === 'json' && hlx6 && isFormEditor(editor);
+    const jsonInForm = ext === 'json' && hlx6 && toEditorName(editor) === EDITOR.FORM;
     const route = ext === 'html' || jsonInForm ? editor : '/sheet#';
     const lastIndex = path.lastIndexOf(`.${ext}`);
 
