@@ -160,7 +160,6 @@ class EwFileExplorer extends LitElement {
     this._selectedPath = path ? `${org}/${site}/${path}` : undefined;
 
     if (rootChanged) {
-      this._loadEditorContext(org, site);
       this._cache = {};
       this._expanded = new Set();
       this._treeRoot = null;
@@ -231,6 +230,7 @@ class EwFileExplorer extends LitElement {
     const gen = this._loadGen;
     this._loading = true;
     this._error = null;
+    const editorContext = this._loadEditorContext(org, site);
     const cache = {};
     const orgSite = `${org}/${site}`;
     const expanded = new Set();
@@ -262,6 +262,10 @@ class EwFileExplorer extends LitElement {
           break;
         }
       }
+      // File rows render only with the editor rules, so a click never routes without them.
+      const context = await editorContext;
+      if (gen !== this._loadGen) return;
+      this._editorContext = context;
       this._cache = cache;
       this._expanded = expanded;
       this._treeRoot = treeRoot;
@@ -338,15 +342,15 @@ class EwFileExplorer extends LitElement {
     this._expanded = next;
   }
 
-  // Resolved ahead of a click so form documents honour `editor.path` without delaying window.open.
+  // eslint-disable-next-line class-methods-use-this
   async _loadEditorContext(org, site) {
-    this._editorContext = undefined;
     try {
       const configs = await Promise.all(fetchDaConfigs({ org, site }));
       const { editorConfs } = getEditorConfigs(configs);
-      if (org === this._org && site === this._site) this._editorContext = { editorConfs };
+      return { editorConfs };
     } catch {
-      // Without configs, pages open in the canvas.
+      // Without configs, files open in their default editors.
+      return {};
     }
   }
 
