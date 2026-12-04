@@ -4,13 +4,7 @@ import {
   ySyncPluginKey,
   yUndoPluginKey,
 } from 'da-y-wrapper';
-import {
-  aem2doc,
-  doc2aem,
-  getSchema,
-  prosemirrorToYXmlFragment,
-  yDocToProsemirror,
-} from 'da-parser';
+import * as parser from 'da-parser';
 
 let engine;
 let loading;
@@ -18,10 +12,8 @@ let loading;
 export function loadDiffEngine() {
   loading ??= import('../../../../deps/da-merge/dist/resolve.js')
     .then((mod) => {
-      const parser = mod.daParserAdapter({
-        Y, EditorState, aem2doc, doc2aem, getSchema, yDocToProsemirror, prosemirrorToYXmlFragment,
-      });
-      engine = { ...mod, ...mod.createResolve({ DOMParser, ...parser }) };
+      const adapter = mod.createParserAdapter({ parser, Y, EditorState });
+      engine = { ...mod, ...mod.createResolve({ DOMParser, ...adapter }) };
       return engine;
     })
     .catch((error) => {

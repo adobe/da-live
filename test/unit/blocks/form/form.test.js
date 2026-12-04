@@ -50,11 +50,11 @@ async function mountReady() {
   const json = validDoc({ name: 'Ada' });
   const engine = createEngine({ schema: demoSchema, document: json });
 
-  el._details = { owner: 'adobe', repo: 'demo', name: 'page', fullpath: '/adobe/demo/page.html' };
+  el._details = { owner: 'adobe', repo: 'demo', parent: '/adobe/demo', name: 'page', fullpath: '/adobe/demo/page.html' };
   el._editor = engine;
   el._state = engine.getState();
   el._context = { status: 'ready', schemaName: 'demo', schema: demoSchema, json };
-  el._nav = { pointer: '/data', origin: null, seq: 0 };
+  el._navigation = { pointer: '/data', origin: null, seq: 0 };
   el.ctx = { org: 'adobe', repo: 'demo', path: 'adobe/demo/page' };
 
   await el.updateComplete;
@@ -107,13 +107,13 @@ describe('ew-form-editor', () => {
     ];
     unsubscribers.forEach((unsubscribe) => unsubscribe());
     expect(seen.state).to.equal(form._state);
-    expect(seen.nav).to.equal(form._nav);
+    expect(seen.nav).to.equal(form._navigation);
   });
 
   it('selects the pointer an outline jump asks for', async () => {
     const form = await mountReady();
     formEvents.jumpRequest.emit({ pointer: '/data/name' });
-    expect(form._nav).to.include({ pointer: '/data/name', origin: 'outline' });
+    expect(form._navigation).to.include({ pointer: '/data/name', origin: 'outline' });
   });
 
   it('clears the broadcast state when removed', async () => {
@@ -146,6 +146,20 @@ describe('ew-form-editor', () => {
     expect(editor.state).to.equal(el._state);
   });
 
+  it('passes file sources and the preview origin to the editor once they are loaded', async () => {
+    const el = await mountReady();
+    const editor = el.shadowRoot.querySelector('ew-form-fields');
+    expect(editor.assetSources).to.equal(undefined);
+    expect(editor.previewOrigin).to.equal(undefined);
+
+    const sources = [{ id: 'upload', label: 'Upload' }];
+    el._assetSources = sources;
+    el._previewOrigin = 'https://main--site--example.preview.da.live';
+    await el.updateComplete;
+    expect(editor.assetSources).to.equal(sources);
+    expect(editor.previewOrigin).to.equal('https://main--site--example.preview.da.live');
+  });
+
   it('renders a blocked message for a missing schema', async () => {
     const el = makeForm();
     el._context = {
@@ -157,6 +171,34 @@ describe('ew-form-editor', () => {
     await el.updateComplete;
     const heading = el.shadowRoot.querySelector('.ew-form-message h2');
     expect(heading.textContent).to.equal('Schema not found');
+  });
+
+  it('renders a blocked message for a page of an outdated schema', async () => {
+    const el = makeForm();
+    el._context = {
+      status: 'blocked',
+      blocker: { type: 'outdated-schema', schemaName: 'old' },
+      displayPath: '/adobe/demo/page',
+    };
+    el.ctx = { org: 'adobe', repo: 'demo', path: 'adobe/demo/page' };
+    await el.updateComplete;
+    const message = el.shadowRoot.querySelector('.ew-form-message');
+    expect(message.querySelector('h2').textContent).to.equal('Schema not supported');
+    expect(message.getAttribute('role')).to.equal('alert');
+    expect(message.textContent).to.contain('older').and.contain('old')
+      .and.contain('replace the schema');
+    expect(message.querySelector('a').textContent).to.equal('Open Schema Editor (opens in a new tab)');
+  });
+
+  it('tells the author when every schema of the project is outdated', async () => {
+    const el = makeForm();
+    el._context = { status: 'outdated-schemas', schemas: {} };
+    el.ctx = { org: 'adobe', repo: 'demo', path: 'adobe/demo/page' };
+    await el.updateComplete;
+    const hint = el.shadowRoot.querySelector('.ew-form-schema-hint').textContent;
+    expect(hint).to.contain('older format').and.not.contain('no schemas yet');
+    expect(el.shadowRoot.querySelector('.ew-form-schema-card').getAttribute('role')).to.equal('status');
+    expect(el.shadowRoot.querySelector('.ew-form-schema-cta').textContent).to.equal('Open Schema Editor (opens in a new tab)');
   });
 
   it('renders the schema selector when asked to choose', async () => {
@@ -173,7 +215,7 @@ describe('ew-form-editor', () => {
     // used to rely on ew-form-picker's description slot, which no longer exists).
     const link = el.shadowRoot.querySelector('.ew-form-schema-hint .ew-form-schema-text-link');
     expect(link, 'schema editor link').to.exist;
-    expect(link.textContent).to.equal('Schema Editor');
+    expect(link.textContent).to.equal('Schema Editor (opens in a new tab)');
   });
 
   it('seeds empty rows for a required array up to minItems on load', async () => {

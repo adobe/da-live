@@ -19,6 +19,8 @@ import {
   gapCursor,
   liftListItem,
   sinkListItem,
+  Plugin,
+  ySyncPluginKey,
 } from 'da-y-wrapper';
 import { getSchema } from 'da-parser';
 import {
@@ -62,6 +64,11 @@ function registerErrorHandler(ydoc) {
       errorMap.clear();
     }
   });
+}
+
+export function readOnly() {
+  const isRemote = (tr) => !!tr.getMeta(ySyncPluginKey)?.isChangeOrigin;
+  return new Plugin({ filterTransaction: (tr) => !tr.docChanged || isRemote(tr) });
 }
 
 function addSyncedListener(wsProvider, canWrite, setEditable) {
@@ -245,6 +252,8 @@ export default async function initProse({
       createMergeConflictsPlugin(onMergeConflictsChange, hostEl),
       createReviewPlugin(),
     );
+  } else {
+    plugins.unshift(readOnly());
   }
 
   let state = EditorState.create({ schema, plugins });
