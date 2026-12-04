@@ -1,4 +1,6 @@
 import { expect } from '@esm-bundle/chai';
+import { sendKeys } from '@web/test-runner-commands';
+import sinon from 'sinon';
 
 const { setNx } = await import('../../../../scripts/utils.js');
 setNx('/test/fixtures/nx', { hostname: 'example.com' });
@@ -41,9 +43,26 @@ function allPillItems(el) {
     .flatMap((pills) => pills.items ?? []);
 }
 
+async function settleComment(el) {
+  await el.updateComplete;
+  await new Promise(requestAnimationFrame);
+  await new Promise(requestAnimationFrame);
+}
+
 describe('da-permissions-cards', () => {
+  let frame;
+
+  beforeEach(() => {
+    // This file uses a mock popover; hidden runner tabs do not receive animation frames.
+    frame = sinon.stub(window, 'requestAnimationFrame').callsFake((callback) => {
+      queueMicrotask(() => callback(performance.now()));
+      return 0;
+    });
+  });
+
   afterEach(() => {
     document.querySelectorAll('da-permissions-cards').forEach((el) => el.remove());
+    frame.restore();
   });
 
   it('groups slots into config and content sections in order (org view)', async () => {
@@ -205,6 +224,235 @@ describe('da-permissions-cards', () => {
     const el = await mount({ slots: [slot] });
 
     expect(allPillItems(el)).to.have.length(20);
+  });
+
+  it('renders comment controls per rule without passing comment data to the generic pills', async () => {
+    const rules = [
+      { path: 'CONFIG', groups: 'support/group, support/other', actions: 'read', comments: ' Adobe Support ' },
+      { path: 'CONFIG', groups: 'support/group', actions: 'write', comments: 'Support admins' },
+      { path: 'CONFIG', groups: 'support/group', actions: '', comments: 'Access denied' },
+      { path: 'CONFIG', groups: 'rugh@adobe.com', actions: 'read' },
+      { path: 'CONFIG', groups: 'empty@example.com', actions: 'read', comments: '' },
+      { path: 'CONFIG', groups: 'blank@example.com', actions: 'read', comments: '   ' },
+      { path: 'CONFIG', groups: 'null@example.com', actions: 'read', comments: null },
+      { path: 'CONFIG', groups: 'support/group', actions: 'read', comments: 'Another rule' },
+      { path: '/ + **', groups: 'support/group', actions: 'read', comments: 'Content support' },
+    ];
+    const el = await mount({ slots: buildSlots(rules, null) });
+    const pills = (path, level) => el.shadowRoot
+      .querySelector(`article[data-path="${path}"] .level-row[data-level="${level}"] nx-pills`);
+
+    expect(pills('CONFIG', 'read').items.map(({ label }) => label)).to.deep.equal([
+      'support/group', 'support/other', 'rugh@adobe.com', 'empty@example.com',
+      'blank@example.com', 'null@example.com', 'support/group',
+    ]);
+    const comments = [...pills('CONFIG', 'read').querySelectorAll('.permission-comment')];
+    expect(comments.map((button) => button.slot)).to.deep.equal(['item-0', 'item-1', 'item-6']);
+    expect(pills('CONFIG', 'read').items.every((item) => !('comment' in item))).to.equal(true);
+    comments[0].click();
+    await settleComment(el);
+    const popover = el.shadowRoot.querySelector('nx-popover');
+    expect(popover.closest('nx-pills')).to.equal(null);
+    expect(popover.querySelector('p').textContent).to.equal('Adobe Support');
+    comments[2].click();
+    await settleComment(el);
+    expect(popover.querySelector('p').textContent).to.equal('Another rule');
+    for (const [path, level, text] of [
+      ['CONFIG', 'write', 'Support admins'], ['CONFIG', 'none', 'Access denied'],
+      ['/ + **', 'read', 'Content support'],
+    ]) {
+      pills(path, level).querySelector('button').click();
+      // eslint-disable-next-line no-await-in-loop
+      await settleComment(el);
+      expect(popover.querySelector('p').textContent).to.equal(text);
+    }
+  });
+
+  it('keeps inherited comments separate from direct rules and aligned after filtering', async () => {
+    const rules = [
+      { path: 'CONFIG', groups: 'support/group, support/inherited', actions: 'read', comments: 'Org support' },
+      { path: 'CONFIG', groups: 'support/other', actions: 'read', comments: 'Other support' },
+      { path: 'CONFIG', groups: 'inherited@example.com', actions: 'read' },
+      { path: '/s/CONFIG', groups: 'support/group', actions: 'read' },
+      { path: '/s/CONFIG', groups: 'first@example.com', actions: 'read', comments: 'First user' },
+      { path: '/s/CONFIG', groups: 'second@example.com', actions: 'read', comments: 'Second user' },
+    ];
+    const slots = buildSlots(rules, 's');
+    const el = await mount({ slots });
+    const row = () => el.shadowRoot.querySelector('.level-row[data-level="read"]');
+    const direct = row().querySelector('.direct-pills');
+    const inherited = row().querySelector('.inherited-pills');
+    expect([...direct.querySelectorAll('button')].map((button) => button.slot))
+      .to.deep.equal(['item-1', 'item-2']);
+    inherited.querySelectorAll('button')[1].click();
+    await settleComment(el);
+    const popover = el.shadowRoot.querySelector('nx-popover');
+    expect(popover.querySelector('p').textContent).to.equal('Other support');
+
+    el.slots = filterSlots(slots, 'second@');
+    await settleComment(el);
+    expect(popover.open).to.equal(false);
+    const second = row().querySelector('.direct-pills button');
+    expect(second.slot).to.equal('item-0');
+    second.click();
+    await settleComment(el);
+    expect(popover.querySelector('p').textContent).to.equal('Second user');
+
+    el.slots = filterSlots(slots, 'support/other');
+    await settleComment(el);
+    row().querySelector('.inherited-pills button').click();
+    await settleComment(el);
+    expect(popover.querySelector('p').textContent).to.equal('Other support');
+    expect(row().querySelector('.inherited-pills').items[0].removable).to.equal(false);
+  });
+
+  describe('permission comment interactions', () => {
+    let el;
+    let outside;
+    const buttons = () => [...el.shadowRoot.querySelectorAll('.permission-comment')];
+    const popover = () => el.shadowRoot.querySelector('nx-popover');
+
+    beforeEach(async () => {
+      el = await mount({
+        slots: buildSlots([
+          { path: 'CONFIG', groups: 'support/group', actions: 'read', comments: '<team> "admins"\nSecond line' },
+          { path: 'CONFIG', groups: 'second/group', actions: 'read', comments: 'Another comment' },
+        ], null),
+      });
+      outside = document.createElement('button');
+      outside.textContent = 'Outside';
+      document.body.append(outside);
+    });
+
+    afterEach(() => outside.remove());
+
+    ['Enter', 'Space'].forEach((key) => {
+      it(`opens from ${key}, focuses a labeled dialog, and restores focus on Escape`, async () => {
+        const trigger = buttons()[0];
+        trigger.focus();
+        expect(popover().open).to.not.equal(true);
+        await sendKeys({ press: key });
+        await settleComment(el);
+        expect(popover().open).to.equal(true);
+        expect(popover().anchor).to.equal(trigger);
+        expect(popover().getAttribute('role')).to.equal('dialog');
+        expect(popover().getAttribute('aria-label')).to.equal('Comment for support/group');
+        expect(popover().getAttribute('aria-describedby')).to.equal('permission-comment-text');
+        expect(el.shadowRoot.getElementById(trigger.getAttribute('aria-controls'))).to.equal(popover());
+        expect(popover().querySelector('p').textContent).to.equal('<team> "admins"\nSecond line');
+        expect(popover().querySelector('team')).to.equal(null);
+        expect(el.shadowRoot.activeElement).to.equal(popover());
+        expect(trigger.getAttribute('aria-expanded')).to.equal('true');
+        await sendKeys({ press: 'Escape' });
+        await settleComment(el);
+        expect(popover().open).to.equal(false);
+        expect(el.shadowRoot.activeElement).to.equal(trigger);
+        expect(trigger.getAttribute('aria-expanded')).to.equal('false');
+      });
+    });
+
+    it('toggles or closes explicitly without changing permissions', async () => {
+      const original = el.slots;
+      const events = [];
+      el.addEventListener('permissions-remove', () => events.push('remove'));
+      const trigger = buttons()[0];
+      trigger.click();
+      await settleComment(el);
+      trigger.click();
+      await settleComment(el);
+      expect(popover().open).to.equal(false);
+      trigger.click();
+      await settleComment(el);
+      popover().querySelector('button').click();
+      await settleComment(el);
+      expect(popover().open).to.equal(false);
+      expect(el.shadowRoot.activeElement).to.equal(trigger);
+      expect(el.slots).to.equal(original);
+      expect(events).to.deep.equal([]);
+    });
+
+    it('switches anchors without confusing different rows or leaving multiple buttons expanded', async () => {
+      buttons()[0].click();
+      await settleComment(el);
+      buttons()[1].click();
+      await settleComment(el);
+      expect(popover().anchor).to.equal(buttons()[1]);
+      expect(popover().querySelector('p').textContent).to.equal('Another comment');
+      expect(buttons().map((button) => button.getAttribute('aria-expanded'))).to.deep.equal(['false', 'true']);
+    });
+
+    it('closes on focus leaving without stealing focus and synchronizes external dismissal', async () => {
+      buttons()[0].click();
+      await settleComment(el);
+      outside.focus();
+      await settleComment(el);
+      expect(popover().open).to.equal(false);
+      expect(document.activeElement).to.equal(outside);
+      buttons()[0].click();
+      await settleComment(el);
+      popover().close();
+      await settleComment(el);
+      expect(buttons()[0].getAttribute('aria-expanded')).to.equal('false');
+    });
+
+    it('returns to the trigger for Shift+Tab', async () => {
+      buttons()[0].click();
+      await settleComment(el);
+      await sendKeys({ down: 'Shift' });
+      try {
+        await sendKeys({ press: 'Tab' });
+      } finally {
+        await sendKeys({ up: 'Shift' });
+      }
+      await settleComment(el);
+      expect(popover().open).to.equal(false);
+      expect(el.shadowRoot.activeElement).to.equal(buttons()[0]);
+    });
+
+    [
+      ['organization change', (cards) => { cards.org = 'other'; }],
+      ['scope change', (cards) => { cards.scopeName = 'other'; }],
+      ['reordering', (cards) => { cards.slots = [...cards.slots].reverse(); }],
+      ['comment replacement', (cards) => {
+        const slots = structuredClone(cards.slots);
+        slots[0].comments.read[0] = 'Changed comment';
+        cards.slots = slots;
+      }],
+      ['clearing', (cards) => { cards.slots = []; }],
+    ].forEach(([name, update]) => {
+      it(`dismisses stale comment content after ${name}`, async () => {
+        buttons()[0].click();
+        await settleComment(el);
+        update(el);
+        await settleComment(el);
+        expect(popover().open).to.equal(false);
+        expect(popover().querySelector('p').textContent).to.equal('');
+        expect(buttons().every((button) => button.getAttribute('aria-expanded') === 'false')).to.equal(true);
+      });
+    });
+
+    it('keeps comments usable in read-only and busy views', async () => {
+      el.editable = false;
+      el.busy = true;
+      await settleComment(el);
+      buttons()[0].click();
+      await settleComment(el);
+      expect(popover().open).to.equal(true);
+      expect(el.shadowRoot.querySelector('nx-pills').items.every((item) => !item.removable)).to.equal(true);
+    });
+
+    it('closes on disconnect and can reopen after reconnect', async () => {
+      buttons()[0].click();
+      await settleComment(el);
+      el.remove();
+      await settleComment(el);
+      expect(popover().open).to.equal(false);
+      document.body.append(el);
+      await settleComment(el);
+      buttons()[0].click();
+      await settleComment(el);
+      expect(popover().open).to.equal(true);
+    });
   });
 
   it('renders all direct and inherited members together, uncapped', async () => {
