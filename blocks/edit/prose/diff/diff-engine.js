@@ -29,6 +29,10 @@ export const getDiffEngine = () => engine;
 
 export const hasDiffEngineFailed = () => failed;
 
+export const resetDiffEngineFailure = () => {
+  failed = false;
+};
+
 function currentSite() {
   const path = window.location.hash.split('#').find((part) => part.startsWith('/'));
   return path?.split('/')[2] || undefined;

@@ -8,7 +8,7 @@ import {
 import { getNx2 } from '../../../scripts/utils.js';
 import { canvasBus } from '../utils/canvas-bus.js';
 import { getDiffLabels } from '../../edit/utils/helpers.js';
-import { applyResolution, getDiffEngine, hasDiffEngineFailed, loadDiffEngine } from '../../edit/prose/diff/diff-engine.js';
+import { applyResolution, getDiffEngine, hasDiffEngineFailed, loadDiffEngine, resetDiffEngineFailure } from '../../edit/prose/diff/diff-engine.js';
 import { hasGroupedMarkup } from './diff-review.js';
 
 const REASON_TEXT = {
@@ -108,9 +108,15 @@ const groupSignature = ({ markers, bases }) => JSON
 
 function pendingDecorations(doc, role) {
   const decorations = [];
+  const seen = new Set();
   doc.descendants((node, pos) => {
     if (!MARKERS.has(node.type.name)) return true;
-    if (node.attrs.diffGroup) decorations.push(roleDecoration({ node, pos }, role));
+    const id = node.attrs.diffGroup;
+    if (!id) return false;
+    const first = !seen.has(id);
+    seen.add(id);
+    const marked = role === ROLE.failed && !first ? ROLE.member : role;
+    decorations.push(roleDecoration({ node, pos }, marked));
     return false;
   });
   return decorations;
@@ -255,6 +261,11 @@ class GroupCardView {
     this.node = node;
     this.id = node.attrs.diffGroup;
     const role = roleOf(decorations);
+    if (role === ROLE.failed) {
+      this.dom = this.buildError();
+      this.update = (_, next) => roleOf(next) === ROLE.failed;
+      return;
+    }
     if (role !== ROLE.card) {
       Object.assign(this, hiddenView(role));
       return;
@@ -364,6 +375,24 @@ class GroupCardView {
     return card;
   }
 
+  buildError() {
+    const box = el('div', 'diff-group-card diff-group-error');
+    box.contentEditable = 'false';
+    box.setAttribute('role', 'alert');
+    const retry = el('button', 'diff-group-action nx-action-btn nx-btn-sm', 'Retry');
+    retry.type = 'button';
+    retry.addEventListener('click', () => {
+      resetDiffEngineFailure();
+      this.view.dispatch(this.view.state.tr.setMeta(rolesKey, true).setMeta('addToHistory', false));
+    });
+    box.append(
+      el('p', 'diff-group-title', 'Could not load the review tools'),
+      el('p', 'diff-group-reason', 'This change cannot be reviewed or resolved right now. Retry, or reload the page.'),
+      retry,
+    );
+    return box;
+  }
+
   renderSummary(summary) {
     this.sides?.forEach(syncScrollFocus);
     const group = summary?.groups?.find(({ id }) => id === this.id);
@@ -398,7 +427,6 @@ class GroupCardView {
 
 export function createReviewNodeViews(fallback) {
   const pick = (type) => (node, view, getPos, decorations) => (node.attrs.diffGroup
-    && roleOf(decorations) !== ROLE.failed
     ? new GroupCardView(node, view, getPos, decorations)
     : fallback[type](node, view, getPos));
   return {

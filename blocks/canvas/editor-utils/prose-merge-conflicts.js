@@ -32,7 +32,7 @@ function check(view, hostEl, recheck) {
   const failed = hasDiffEngineFailed();
   if (grouped && !engine && !failed) loadDiffEngine().then(recheck).catch(recheck);
   const summary = grouped && engine ? summarize(view.state.doc) : null;
-  const showDialog = !grouped || failed || (!!engine && !summary);
+  const showDialog = !grouped || (!!engine && !summary);
   const hasMergeConflicts = checkForLocNodes(view, hostEl, { showDialog });
   if (summary) {
     renderReviewBar(view, summary);
