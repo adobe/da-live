@@ -1,6 +1,6 @@
 import { getNx2 } from '../../../scripts/utils.js';
 
-const { source, asText } = await import(`${getNx2()}/utils/api.js`);
+const { source, asText, isHlx6 } = await import(`${getNx2()}/utils/api.js`);
 
 // DA source operations for the form block, rewritten onto the nx2 api. The
 // `sourceUrl`/`path` args are DA locator strings (`/org/site/rest`); the nx2
@@ -42,6 +42,14 @@ export async function listPath({ path }) {
     return { json: items };
   } catch (e) {
     return { error: 'Could not list path.', cause: e?.message ?? String(e) };
+  }
+}
+
+export async function checkHelix6({ owner, repo }) {
+  try {
+    return { hlx6: await isHlx6(owner, repo) };
+  } catch (error) {
+    return { error: 'Could not check the site.', cause: error?.message ?? String(error) };
   }
 }
 
