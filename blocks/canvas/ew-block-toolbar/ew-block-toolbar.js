@@ -1,7 +1,7 @@
 import { LitElement, html, nothing } from 'da-lit';
 import { NodeSelection } from 'da-y-wrapper';
 import { getNx } from '../../../scripts/utils.js';
-import { getBlocksExtension, loadBlockLibrary, loadBlockEditor } from '../ew-panel-extensions/helpers.js';
+import { getBlocksExtension, loadBlockLibrary, getBlockEditor } from '../ew-panel-extensions/helpers.js';
 import { replaceBlockRange, setTableBlockVariant, appendBlockRow } from '../editor-utils/blocks.js';
 import { isMultiBlock, getMultiBlockTemplateRow } from '../editor-utils/multi-block.js';
 import { requestComment } from '../editor-utils/command-helpers.js';
@@ -170,12 +170,9 @@ class EwBlockToolbar extends LitElement {
     this._blockEditor = null;
     const { org, site } = this;
     if (!org || !site || !blockName) return;
-    const rows = await loadBlockEditor(org, site);
+    const editor = await getBlockEditor(org, site, blockName);
     if (this.org !== org || this.site !== site || this._blockName !== blockName) return;
-    this._blockEditor = rows
-      .filter((row) => normalizeBlockName(row.block) === normalizeBlockName(blockName))
-      .map((row) => row.property?.match(/^\s*editor\s*=\s*(.+?)\s*$/i)?.[1].trim())
-      .find(Boolean) || null;
+    this._blockEditor = editor;
   }
 
   _onEditBlock() {

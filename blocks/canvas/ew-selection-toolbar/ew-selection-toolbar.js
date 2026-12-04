@@ -1,4 +1,4 @@
-import { LitElement, html } from 'da-lit';
+import { LitElement, html, nothing } from 'da-lit';
 import { getNx } from '../../../scripts/utils.js';
 import { SUPPORTED_IMAGE_TYPES } from '../../shared/constants.js';
 import { commandsFor, COMMAND_BY_ID } from '../editor-utils/command-defs.js';
@@ -9,6 +9,8 @@ import {
   isImageNodeSelected,
 } from '../editor-utils/command-helpers.js';
 import { toolbarController } from '../editor-utils/toolbar-controller.js';
+import { getTableBlockName } from '../editor-utils/blocks.js';
+import { getBlockEditor } from '../ew-panel-extensions/helpers.js';
 import {
   clearKeyboardFocus,
   focusFirstItem,
@@ -63,6 +65,7 @@ class EwSelectionToolbar extends LitElement {
     _altDialogOpen: { state: true },
     _altText: { state: true },
     _hasAemAssets: { state: true },
+    _blockEditor: { state: true },
   };
 
   connectedCallback() {
@@ -207,6 +210,34 @@ class EwSelectionToolbar extends LitElement {
     }
   }
 
+  _selectedBlockName() {
+    const { $from, to } = this.view?.state?.selection || {};
+    if (!$from) return '';
+    for (let depth = $from.sharedDepth(to); depth > 0; depth -= 1) {
+      const node = $from.node(depth);
+      if (node.type.name === 'table') return getTableBlockName(node);
+    }
+    return '';
+  }
+
+  async _loadBlockEditor() {
+    const { org, site } = this;
+    const blockName = this._selectedBlockName();
+    const context = `${org}/${site}/${blockName}`;
+    if (context === this._blockEditorContext) return;
+    this._blockEditorContext = context;
+    this._blockEditor = null;
+    if (!org || !site || !blockName) return;
+    const editor = await getBlockEditor(org, site, blockName);
+    if (this._blockEditorContext !== context) return;
+    this._blockEditor = editor;
+  }
+
+  _onEditBlock() {
+    if (!this.view || this.view.editable === false || !this._blockEditor) return;
+    document.dispatchEvent(new CustomEvent(PANEL_EVENT.OPEN, { detail: { section: 'tools', id: this._blockEditor } }));
+  }
+
   /* ---- Link dialog ---- */
 
   openLinkDialog(view) {
@@ -324,6 +355,10 @@ class EwSelectionToolbar extends LitElement {
   }
 
   /* ---- Rendering ---- */
+
+  willUpdate() {
+    this._loadBlockEditor();
+  }
 
   updated(changed) {
     this._syncBlockTypePicker();
@@ -471,6 +506,13 @@ class EwSelectionToolbar extends LitElement {
         <div class="toolbar-actions" ?data-disabled=${disabled}
           @click=${(e) => this._onToolbarClick(e)}>
           ${this._renderSections()}
+          ${this._blockEditor && this.view?.editable !== false ? html`
+            <span class="toolbar-sep" aria-hidden="true"></span>
+            <button type="button" class="toolbar-btn block-edit"
+              aria-label="Edit block" title="Edit block"
+              @click=${() => this._onEditBlock()}>
+              ${this._icon('edit')}
+            </button>` : nothing}
         </div>
       </div>
       <da-link-dialog
