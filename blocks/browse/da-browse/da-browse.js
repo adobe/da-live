@@ -661,7 +661,8 @@ export default class DaBrowse extends LitElement {
         @groupbytypechange=${({ detail }) => this.setGroupByType(detail.group)}>
         <da-new slot="actions" variant="accent" .permissions=${this._permissions}
           @newitem=${this.handleNewItem}
-          fullpath="${this.details.fullpath}" editor="${this.editor}"></da-new>
+          fullpath="${this.details.fullpath}" editor="${this.editor}"
+          ?hlx6=${this._hlx6}></da-new>
       </da-browse-header>
       <div class="da-browse-content">
         ${search.error ? html`<p role="alert">${search.error}</p>` : nothing}

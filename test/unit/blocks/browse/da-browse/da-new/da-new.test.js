@@ -417,6 +417,12 @@ describe('DaNew', () => {
       expect(el._createDialogTitle).to.equal('New page');
     });
 
+    it('titles the structured content dialog', () => {
+      const el = new DaNew();
+      el._createType = 'structured';
+      expect(el._createDialogTitle).to.equal('New structured content');
+    });
+
     it('keeps "New sheet" and "New folder" titles unchanged', () => {
       const el = new DaNew();
       el._createType = 'sheet';
@@ -446,6 +452,26 @@ describe('DaNew', () => {
   });
 
   describe('render', () => {
+    const menuIds = (el) => el.shadowRoot.querySelector('nx-menu').items.map(({ id }) => id);
+
+    it('offers structured content only in a form editor folder on Helix 6', async () => {
+      const el = new DaNew();
+      el.editor = '/form#';
+      document.body.append(el);
+      try {
+        await el.updateComplete;
+        expect(menuIds(el)).to.not.include('structured');
+        el.hlx6 = true;
+        await el.updateComplete;
+        expect(menuIds(el)).to.include('structured');
+        el.editor = '/edit#';
+        await el.updateComplete;
+        expect(menuIds(el)).to.not.include('structured');
+      } finally {
+        el.remove();
+      }
+    });
+
     it('shows a visible New label in the trigger button', async () => {
       const el = new DaNew();
       el.variant = 'accent';

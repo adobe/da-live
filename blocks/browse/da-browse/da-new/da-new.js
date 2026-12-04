@@ -1,7 +1,7 @@
 import { LitElement, html, nothing } from 'da-lit';
 import { sanitizeName, EMPTY_DOC } from '../../../shared/utils.js';
 import { getNx, getNx2, getNx2Api } from '../../../../scripts/utils.js';
-import getEditPath from '../../../shared/da-file-item/edit-path.js';
+import getEditPath, { isFormEditor } from '../../../shared/da-file-item/edit-path.js';
 import '../../../shared/da-confirm-dialog/da-confirm-dialog.js';
 import '../../../shared/da-link-dialog/da-link-dialog.js';
 import '../../../shared/da-name-dialog/da-name-dialog.js';
@@ -27,6 +27,7 @@ export default class DaNew extends LitElement {
   static properties = {
     fullpath: { type: String },
     editor: { type: String },
+    hlx6: { type: Boolean },
     variant: { type: String, reflect: true },
     permissions: { attribute: false },
     _createType: { state: true },
@@ -72,6 +73,10 @@ export default class DaNew extends LitElement {
         const { source } = await getNx2Api();
         await source.createFolder(path);
         this.sendNewItem({ name: finalName, path });
+      } else if (this._createType === 'structured') {
+        // The form editor creates the document on its first edit, after a schema is picked.
+        const path = `${this.fullpath}/${finalName}.json`;
+        window.location = getEditPath({ path, ext: 'json', editor: this.editor, hlx6: true });
       } else {
         const ext = this._createType === 'document' ? 'html' : 'json';
         const path = `${this.fullpath}/${finalName}.${ext}`;
@@ -166,8 +171,18 @@ export default class DaNew extends LitElement {
   }
 
   get _createDialogTitle() {
-    const titles = { folder: 'New folder', document: 'New page', sheet: 'New sheet' };
+    const titles = {
+      folder: 'New folder',
+      document: 'New page',
+      sheet: 'New sheet',
+      structured: 'New structured content',
+    };
     return titles[this._createType] ?? 'New';
+  }
+
+  /** Structured content (`.json`) is offered where the form editor edits it: Helix 6. */
+  get _canCreateStructured() {
+    return !!this.hlx6 && isFormEditor(this.editor);
   }
 
   render() {
@@ -178,6 +193,9 @@ export default class DaNew extends LitElement {
         { id: 'folder', label: 'Folder', icon: 'folder' },
         { id: 'document', label: 'Page', icon: 'filehtml' },
         { id: 'sheet', label: 'Sheet', icon: 'data' },
+        ...(this._canCreateStructured
+    ? [{ id: 'structured', label: 'Structured content', icon: 'filetext' }]
+    : []),
         { id: 'media', label: 'Media', icon: 'image' },
         { id: 'link', label: 'Link', icon: 'link' },
       ]} @select=${this.handleNewType}>
