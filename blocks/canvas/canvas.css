@@ -64,6 +64,7 @@ ew-editor-doc {
 }
 
 ew-editor-wysiwyg {
+  contain: inline-size layout;
   overflow-x: auto;
 }
 

@@ -119,6 +119,38 @@ describe('canvas editor view visibility', () => {
       });
     });
 
+    it('does not widen the canvas column when a side panel leaves less space', async () => {
+      const layout = document.createElement('div');
+      layout.style.cssText = 'display: grid; grid-template-columns: 475px 360px; width: 835px; height: 400px;';
+      layout.innerHTML = `
+        <main style="display: grid; overflow: auto;">
+          <section><div class="nx-canvas-editor-mount"></div></section>
+        </main>
+        <aside></aside>
+      `;
+      const card = layout.querySelector('main');
+      const section = layout.querySelector('section');
+      const loaded = new Promise((resolve) => {
+        iframe.addEventListener('load', resolve, { once: true });
+      });
+      preview.style.width = '';
+      layout.querySelector('.nx-canvas-editor-mount').append(preview);
+      document.body.append(layout);
+      preview.shadowRoot.adoptedStyleSheets = [stylesheet];
+      try {
+        await loaded;
+        [['desktop', 475], ['tablet', 768], ['mobile', 390]].forEach(([viewport, width]) => {
+          selectViewport(viewport);
+          expect(section.clientWidth).to.equal(475);
+          expect(preview.clientWidth).to.equal(475);
+          expect(card.scrollWidth).to.equal(475);
+          expect(iframe.contentWindow.innerWidth).to.equal(width);
+        });
+      } finally {
+        layout.remove();
+      }
+    });
+
     it('unsubscribes on removal and receives the latest selection on reconnection', () => {
       selectViewport('tablet');
       const subscribers = canvasBus.viewportState.subscriberCount;
