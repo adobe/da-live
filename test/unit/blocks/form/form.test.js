@@ -173,6 +173,34 @@ describe('ew-form-editor', () => {
     expect(heading.textContent).to.equal('Schema not found');
   });
 
+  it('renders a blocked message for a page of an outdated schema', async () => {
+    const el = makeForm();
+    el._context = {
+      status: 'blocked',
+      blocker: { type: 'outdated-schema', schemaName: 'old' },
+      displayPath: '/adobe/demo/page',
+    };
+    el.ctx = { org: 'adobe', repo: 'demo', path: 'adobe/demo/page' };
+    await el.updateComplete;
+    const message = el.shadowRoot.querySelector('.ew-form-message');
+    expect(message.querySelector('h2').textContent).to.equal('Schema not supported');
+    expect(message.getAttribute('role')).to.equal('alert');
+    expect(message.textContent).to.contain('older').and.contain('old')
+      .and.contain('replace the schema');
+    expect(message.querySelector('a').textContent).to.equal('Open Schema Editor (opens in a new tab)');
+  });
+
+  it('tells the author when every schema of the project is outdated', async () => {
+    const el = makeForm();
+    el._context = { status: 'outdated-schemas', schemas: {} };
+    el.ctx = { org: 'adobe', repo: 'demo', path: 'adobe/demo/page' };
+    await el.updateComplete;
+    const hint = el.shadowRoot.querySelector('.ew-form-schema-hint').textContent;
+    expect(hint).to.contain('older format').and.not.contain('no schemas yet');
+    expect(el.shadowRoot.querySelector('.ew-form-schema-card').getAttribute('role')).to.equal('status');
+    expect(el.shadowRoot.querySelector('.ew-form-schema-cta').textContent).to.equal('Open Schema Editor (opens in a new tab)');
+  });
+
   it('renders the schema selector when asked to choose', async () => {
     const el = makeForm();
     el._context = {
@@ -187,7 +215,7 @@ describe('ew-form-editor', () => {
     // used to rely on ew-form-picker's description slot, which no longer exists).
     const link = el.shadowRoot.querySelector('.ew-form-schema-hint .ew-form-schema-text-link');
     expect(link, 'schema editor link').to.exist;
-    expect(link.textContent).to.equal('Schema Editor');
+    expect(link.textContent).to.equal('Schema Editor (opens in a new tab)');
   });
 
   it('seeds empty rows for a required array up to minItems on load', async () => {

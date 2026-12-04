@@ -29,6 +29,7 @@ decorate(block)                                  ← form.js (EW workspace wrapp
             │    ├─ 'blocked'        → inline message
             │    ├─ 'select-schema'  → schema picker
             │    ├─ 'no-schemas'     → "Create a schema" CTA
+            │    ├─ 'outdated-schemas' → "Create a schema" CTA (older schemas only)
             │    └─ 'ready'          → _start({ schema, json })
             └─ _start({ schema, json })
                  ├─ createEngine({ schema, document, onChange })   ← synchronous
@@ -50,8 +51,10 @@ decorate(block)                                  ← form.js (EW workspace wrapp
 | Source GET fails other            | `blocked: load-failed`      | "Couldn't open"        |
 | HTML is empty AND schemas exist   | `select-schema`             | Schema picker          |
 | HTML is empty AND no schemas      | `no-schemas`                | "Create a schema" CTA  |
+| HTML is empty AND only outdated schemas (Helix 6) | `outdated-schemas` | "Create a schema" CTA |
 | HTML is not structured content    | `blocked: not-form-content` | "Unsupported resource" |
 | HTML has unknown `schemaName`     | `blocked: missing-schema`   | "Schema not found"     |
+| HTML's schema is outdated (Helix 6) | `blocked: outdated-schema` | "Schema not supported" |
 | Otherwise                         | `ready`                     | Editor                 |
 
 **What's lazy.** `views/editor.js` dynamically imports `array-menu`, `reorder` and the nx2 dialog in `firstUpdated`, which Lit calls after the first render. While the status is `loading`, the editor renders nothing.
