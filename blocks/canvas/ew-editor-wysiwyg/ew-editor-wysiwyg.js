@@ -5,6 +5,7 @@ import { initIms as loadIms } from '../../shared/utils.js';
 import { toolbarController } from '../editor-utils/toolbar-controller.js';
 import { MESSAGE_TYPES } from '../utils/quick-edit-messages.js';
 import { canvasBus } from '../utils/canvas-bus.js';
+import { VIEWPORTS } from '../utils/viewports.js';
 
 const { loadStyle } = await import(`${getNx()}/utils/utils.js`);
 
@@ -62,11 +63,16 @@ export class EwEditorWysiwyg extends LitElement {
       this._canvasActiveView = view;
       this._syncCanvasVisibility();
     });
+    this._unsubscribeViewport = canvasBus.viewportState.subscribe(({ viewport }) => {
+      this._viewportWidth = VIEWPORTS.find(([id]) => id === viewport)?.[2] ?? '100%';
+      this._syncCanvasVisibility();
+    });
     this._syncCanvasVisibility();
   }
 
   disconnectedCallback() {
     this._unsubscribeEditorActive?.();
+    this._unsubscribeViewport?.();
     this._clearQuickEditRetry();
     super.disconnectedCallback();
   }
@@ -105,6 +111,7 @@ export class EwEditorWysiwyg extends LitElement {
     const view = this._canvasActiveView ?? 'layout';
     const showWysiwyg = view === 'layout' || view === 'split';
     this.hidden = !showWysiwyg;
+    this.style.setProperty('--ew-viewport-width', view === 'layout' ? this._viewportWidth ?? '100%' : '100%');
   }
 
   _resetCookieStateForCtxChange() {
