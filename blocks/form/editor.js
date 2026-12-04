@@ -4,6 +4,7 @@ import { createEngine } from '../../deps/da-sc-sdk/dist/index.js';
 import { getNx2 } from '../../scripts/utils.js';
 import { loadAssetSetup } from './assets/setup.js';
 import { loadFormContext } from './utils/context.js';
+import { checkHelix6 } from './utils/da-api.js';
 import { attachPersistence } from './utils/persistence.js';
 import { loadPreviewOrigin } from './utils/preview.js';
 import { addRecentFile } from '../shared/recent-files.js';
@@ -31,6 +32,9 @@ const LEADING_SLASHES = /^\/+/;
 /** The extension of the DA source document behind a form. */
 const HTML_EXTENSION = '.html';
 
+/** The extension of the DA source document behind a form on a Helix 6 site. */
+const JSON_EXTENSION = '.json';
+
 /** The pointer of the document's data, which is selected when a form starts. */
 const DATA_POINTER = '/data';
 
@@ -40,14 +44,17 @@ const ASSET_CONTEXT_STATUSES = new Set(['ready', 'select-schema']);
 /** Tells screen reader users that a link opens in a new tab. */
 const NEW_TAB_HINT = html`<span class="ew-form-visually-hidden"> (opens in a new tab)</span>`;
 
-/** The hint of the empty state when the site has no schemas. */
-const NO_SCHEMAS_HINT = 'This project has no schemas yet. Open the schema editor to add one, '
-  + 'then return here.';
+/** The empty state when the site has no schemas. */
+const NO_SCHEMAS = {
+  title: 'No schemas available',
+  reason: 'Structured content documents are based on a schema, and this site does not have one yet.',
+};
 
-/** The hint of the empty state when all schemas of the site are in an older format. */
-const OUTDATED_SCHEMAS_HINT = 'The schemas of this project are in an older format, which this '
-  + 'site does not support. Open the schema editor to add a schema with the shared Metadata and '
-  + 'a Data group, then return here.';
+/** The empty state when all schemas of the site are in an older format. */
+const OUTDATED_SCHEMAS = {
+  title: 'No supported schemas available',
+  reason: 'The schemas on this site use an older format that is no longer supported.',
+};
 
 /** The da.live origin the form links back to. */
 const DA_ORIGIN = 'https://da.live';
@@ -56,31 +63,93 @@ const DA_ORIGIN = 'https://da.live';
 const SCHEMA_EDITOR_URL = `${DA_ORIGIN}/apps/schema`;
 
 /**
+ * Returns the source extension a path names.
+ * @param {string} path The document path.
+ * @returns {string|undefined} `.html` or `.json`, or undefined when the path names neither.
+ */
+function getSourceExtension(path) {
+  const lowerPath = path.toLowerCase();
+  return [HTML_EXTENSION, JSON_EXTENSION].find((extension) => lowerPath.endsWith(extension));
+}
+
+/**
+ * Answers whether the source of the context depends on the Helix version of its site,
+ * because its path names no extension.
+ * @param {{ org?: string, repo?: string, path?: string }} [context] The editor context.
+ * @returns {boolean} Whether the site must be checked for Helix 6.
+ */
+function needsHelixCheck(context) {
+  return Boolean(context?.org && context?.repo && context?.path)
+    && !getSourceExtension(String(context.path));
+}
+
+/**
+ * Answers whether a source path is a `.json` document, saved as JSON rather than HTML.
+ * @param {string} [path] The source path.
+ * @returns {boolean} Whether the source is JSON.
+ */
+function isJsonSource(path) {
+  return getSourceExtension(path ?? '') === JSON_EXTENSION;
+}
+
+/**
  * Derives the legacy `details` shape the form utils expect from the EW supplied `ctx`. The
- * DA source is the `.html` document at `ctx.path`. `parent` and `name` match the upload
- * context Canvas uses.
+ * DA source is the `.html` document at `ctx.path`, or the `.json` document on a Helix 6
+ * site. A path that names its `.html` or `.json` extension keeps it. `parent` and `name`
+ * match the upload context Canvas uses.
  * @param {{ org?: string, repo?: string, path?: string }} [context] The editor context,
  *   where `path` is the full `org/site/path` locator.
+ * @param {{ hlx6?: boolean }} [options] Whether the site is a Helix 6 site.
  * @returns {object|null} The document details, or null when the context is incomplete.
  */
-function detailsFromContext(context) {
+function detailsFromContext(context, { hlx6 = false } = {}) {
   if (!context?.org || !context?.repo || !context?.path) {
     return null;
   }
 
   const absolutePath = `/${String(context.path).replace(LEADING_SLASHES, '')}`;
-  const fullpath = absolutePath.toLowerCase().endsWith(HTML_EXTENSION)
+  const extension = getSourceExtension(absolutePath)
+    ?? (hlx6 ? JSON_EXTENSION : HTML_EXTENSION);
+  const fullpath = absolutePath.toLowerCase().endsWith(extension)
     ? absolutePath
-    : `${absolutePath}${HTML_EXTENSION}`;
+    : `${absolutePath}${extension}`;
   const separatorIndex = fullpath.lastIndexOf('/');
   return {
     owner: context.org,
     repo: context.repo,
     parent: fullpath.slice(0, separatorIndex),
-    name: fullpath.slice(separatorIndex + 1, -HTML_EXTENSION.length),
+    name: fullpath.slice(separatorIndex + 1, -extension.length),
     fullpath,
     sourceUrl: fullpath,
   };
+}
+
+/**
+ * The meta tags of the /form page that point the workspace preview and live links at the
+ * da-sc worker, which converts an `.html` document to JSON. A `.json` document is
+ * delivered as is, so its links are the plain `.aem.page` and `.aem.live` ones.
+ */
+const DA_SC_URL_METAS = ['preview-url', 'live-url'];
+
+/** The meta tags removed while a `.json` document is open, kept to restore them. */
+const removedUrlMetas = new Map();
+
+/**
+ * Removes the da-sc preview and live meta tags while a `.json` document is open, and
+ * restores them for an `.html` one.
+ * @param {boolean} json Whether the open document is a `.json` document.
+ */
+function syncDeliveryUrlMetas(json) {
+  DA_SC_URL_METAS.forEach((name) => {
+    const meta = document.head.querySelector(`meta[name="${name}"]`);
+    if (json && meta) {
+      removedUrlMetas.set(name, meta);
+      meta.remove();
+    } else if (!json && !meta && removedUrlMetas.has(name)) {
+      document.head.append(removedUrlMetas.get(name));
+      removedUrlMetas.delete(name);
+    }
+  });
 }
 
 /**
@@ -246,6 +315,7 @@ class Form extends LitElement {
     // The writer config is read on every save, because it loads after the form starts.
     this._persistence = attachPersistence(this._editor, {
       path: this._details?.fullpath,
+      json: isJsonSource(this._details?.fullpath),
       getConfig: () => this._writerConfig,
     });
     this._navigation = { pointer: DATA_POINTER, origin: null, seq: 0 };
@@ -297,7 +367,17 @@ class Form extends LitElement {
     this._previewOrigin = undefined;
     this._writerConfig = undefined;
 
-    this._details = detailsFromContext(this.ctx);
+    let hlx6 = false;
+    if (needsHelixCheck(this.ctx)) {
+      this._details = null;
+      this._context = { status: 'loading', schemas: {} };
+      ({ hlx6 = false } = await checkHelix6({ owner: this.ctx.org, repo: this.ctx.repo }));
+      if (version !== this._loadVersion) {
+        return;
+      }
+    }
+    this._details = detailsFromContext(this.ctx, { hlx6 });
+    syncDeliveryUrlMetas(isJsonSource(this._details?.fullpath));
 
     if (!this._details) {
       this._context = undefined;
@@ -454,12 +534,13 @@ class Form extends LitElement {
    * @param {object} [options] The message settings.
    * @param {boolean} [options.showHomeAction] Whether a button leads back to the da.live
    *   home.
+   * @param {string} [options.role] The ARIA role of the message.
    * @returns {import('da-lit').TemplateResult} The message.
    */
-  _renderMessage(title, body, { showHomeAction = false } = {}) {
+  _renderMessage(title, body, { showHomeAction = false, role = 'alert' } = {}) {
     return this._renderCentered(html`
       <div class="ew-form-schema-shell">
-        <section class="ew-form-message" role="alert">
+        <section class="ew-form-message" role=${role}>
           ${title ? html`<h2>${title}</h2>` : nothing}
           <p>${body}</p>
           ${showHomeAction ? html`
@@ -564,21 +645,17 @@ class Form extends LitElement {
   /**
    * Asks the author to create a schema first, because the site has no schemas that the form
    * can open.
-   * @param {string} hint Tells the author why the form cannot start a document.
+   * @param {{ title: string, reason: string }} message Tells the author why the form cannot
+   *   start a document.
    * @returns {import('da-lit').TemplateResult} The message.
    */
-  _renderNoSchemas(hint) {
-    return html`
-      <div class="ew-form-schema-shell">
-        <div class="ew-form-schema-card" role="status">
-          <p class="ew-form-title">Please create a schema</p>
-          <p class="ew-form-schema-hint">${hint}</p>
-          <div class="ew-form-schema-field ew-form-schema-field-link">
-            ${this._renderSchemaEditorLink({ className: 'ew-form-schema-cta' })}
-          </div>
-        </div>
-      </div>
-    `;
+  _renderNoSchemas({ title, reason }) {
+    return this._renderMessage(
+      title,
+      html`${reason} Create a schema in the
+        ${this._renderSchemaEditorLink({ label: 'Schema Editor' })}, then reopen this document.`,
+      { role: 'status' },
+    );
   }
 
   /**
@@ -640,10 +717,10 @@ class Form extends LitElement {
       return this._renderCentered(this._renderSchemaSelector());
     }
     if (status === 'no-schemas') {
-      return this._renderCentered(this._renderNoSchemas(NO_SCHEMAS_HINT));
+      return this._renderNoSchemas(NO_SCHEMAS);
     }
     if (status === 'outdated-schemas') {
-      return this._renderCentered(this._renderNoSchemas(OUTDATED_SCHEMAS_HINT));
+      return this._renderNoSchemas(OUTDATED_SCHEMAS);
     }
     if (status === 'ready') {
       return this._renderReady();

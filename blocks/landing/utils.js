@@ -10,10 +10,10 @@ export function getBrowseHref({ path = '', href = window.location.href }) {
   return url.href;
 }
 
-export function getFileHref({ item, href = window.location.href, editor = '/edit#' }) {
+export function getFileHref({ item, href = window.location.href, editor = '/edit#', hlx6 }) {
   if (item.ext === 'link') return getFileItemHref(item);
   if (!item.ext) return getBrowseHref({ path: item.path, href });
-  const url = new URL(getFileItemHref({ ...item, editor }), href);
+  const url = new URL(getFileItemHref({ ...item, editor, hlx6 }), href);
   const current = new URL(href);
   if (url.origin !== current.origin) return url.href;
   ['nx', 'nxver', 'quick-edit', 'ew', 'nx-chat-ao', 'theme', 'rum'].forEach((key) => {
@@ -23,12 +23,13 @@ export function getFileHref({ item, href = window.location.href, editor = '/edit
   return url.href;
 }
 
-export function getListItems({ files, favorites, editor = '/edit#', editorConfs }) {
+export function getListItems({ files, favorites, editor = '/edit#', editorConfs, hlx6 }) {
   return files.map((item) => ({
     ...item,
     href: getFileHref({
       item,
       editor: getConfiguredEditor(item.path, editorConfs, editor),
+      hlx6,
     }),
     folderHref: getBrowseHref({ path: item.path.slice(0, item.path.lastIndexOf('/')) }),
     imagePreview: false,

@@ -20,6 +20,7 @@ export default class DaBrowseSearch extends LitElement {
     fullpath: { type: String },
     editor: { type: String },
     editorConfs: { attribute: false },
+    hlx6: { type: Boolean },
     defaultEditor: { type: String },
     matchCase: { type: Boolean },
     toolsOpen: { type: Boolean },
@@ -220,7 +221,7 @@ export default class DaBrowseSearch extends LitElement {
       const editor = this.editorConfs
         ? getConfiguredEditor(option.item.path, this.editorConfs, this.defaultEditor)
         : this.editor;
-      const href = await getFileItemHref({ ...option.item, editor });
+      const href = await getFileItemHref({ ...option.item, editor, hlx6: this.hlx6 });
       if (this._navigationRequest === request && this.isConnected && !this.disabled) {
         this.navigate(href);
       }

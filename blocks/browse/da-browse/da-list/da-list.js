@@ -47,6 +47,7 @@ export default class DaList extends DaListBase {
     canAskCoworker: { type: Boolean },
     editorConfs: { attribute: false },
     defaultEditor: { type: String },
+    hlx6: { type: Boolean },
     _collapsedTypes: { state: true },
     _hiddenTypes: { state: true },
     _sort: { state: true },
@@ -397,6 +398,7 @@ export default class DaList extends DaListBase {
           date="${item.lastModified}"
           ext="${item.ext}"
           editor="${this.getEditorForItem(item)}"
+          ?hlx6=${this.hlx6}
           .href=${item.href}
           .imagePreview=${item.imagePreview}
           .folder=${this.showFolder ? {

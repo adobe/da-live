@@ -3,7 +3,7 @@ import { getEditorConfigs, fetchDaConfigs } from '../../shared/utils.js';
 import { getNx, sanitizePathParts, getNxEWFlags } from '../../../scripts/utils.js';
 import { getChatPanelContent, chatAvailability, chatTurnCompleted } from '../../shared/chat-panel.js';
 import { getBrowseSettings, updateBrowseSettings } from '../shared/settings.js';
-import { getConfiguredEditor } from '../../shared/da-file-item/edit-path.js';
+import { getConfiguredEditor, isFormJsonSite } from '../../shared/da-file-item/edit-path.js';
 
 // Components
 import './da-new/da-new.js';
@@ -32,6 +32,7 @@ export default class DaBrowse extends LitElement {
   static properties = {
     details: { attribute: false },
     _ewEnabled: { state: true },
+    _hlx6: { state: true },
     _chatEnabled: { state: true },
     _typesFilterState: { state: true },
     _sortState: { state: true },
@@ -283,6 +284,11 @@ export default class DaBrowse extends LitElement {
 
       // Re-fetch editor configs when the org or site changes: site rules live in the site config.
       this.editor = await this.getEditor(siteChanged);
+      if (siteChanged) {
+        const { org, site } = this.details;
+        this._hlx6 = await isFormJsonSite({ org, site, editorConfs: this.editorConfs });
+        if (this._navField) this._navField.hlx6 = this._hlx6;
+      }
     }
 
     super.update(props);
@@ -393,6 +399,7 @@ export default class DaBrowse extends LitElement {
     this._navField.placeholder = label;
     this._navField.fullpath = fullpath;
     this._navField.editorConfs = this.editorConfs;
+    this._navField.hlx6 = this._hlx6;
     this._navField.defaultEditor = this._ewEnabled ? '/canvas#' : '/edit#';
     this._navField.setAttribute('aria-label', label);
   }
@@ -495,6 +502,7 @@ export default class DaBrowse extends LitElement {
       field.matchCase = search.matchCase;
       field.editor = this.editor;
       field.editorConfs = this.editorConfs;
+      field.hlx6 = this._hlx6;
       field.defaultEditor = this._ewEnabled ? '/canvas#' : '/edit#';
       field.toolsOpen = this._toolsOpen;
       const value = search.draft ?? search.term ?? '';
@@ -569,6 +577,7 @@ export default class DaBrowse extends LitElement {
           @selectionchanged=${this._chatEnabled ? this._handleBrowseSelection : nothing}
           editor=${this.editor}
           .editorConfs=${this.editorConfs}
+          ?hlx6=${this._hlx6}
           .defaultEditor=${this._ewEnabled ? '/canvas#' : '/edit#'}
           .listItems=${this._search.items}
           .hidePublishConfs=${this.hidePublishConfs}
@@ -593,6 +602,7 @@ export default class DaBrowse extends LitElement {
         fullpath="${this.details.fullpath}"
         editor="${this.editor}"
         .editorConfs=${this.editorConfs}
+        ?hlx6=${this._hlx6}
         .defaultEditor=${this._ewEnabled ? '/canvas#' : '/edit#'}
         .hidePublishConfs=${this.hidePublishConfs}
         .enforcePreflight=${this.enforcePreflight ?? false}
@@ -651,7 +661,8 @@ export default class DaBrowse extends LitElement {
         @groupbytypechange=${({ detail }) => this.setGroupByType(detail.group)}>
         <da-new slot="actions" variant="accent" .permissions=${this._permissions}
           @newitem=${this.handleNewItem}
-          fullpath="${this.details.fullpath}" editor="${this.editor}"></da-new>
+          fullpath="${this.details.fullpath}" editor="${this.editor}"
+          ?hlx6=${this._hlx6}></da-new>
       </da-browse-header>
       <div class="da-browse-content">
         ${search.error ? html`<p role="alert">${search.error}</p>` : nothing}

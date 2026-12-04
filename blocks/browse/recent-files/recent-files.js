@@ -5,6 +5,7 @@ import { getSiteFavorites, toggleFavorite } from '../shared/favorites.js';
 import { getRecentFileEntries } from '../../shared/recent-files.js';
 import { getListItems, loadFilesByPath } from '../../landing/utils.js';
 import { getBrowseSettings, updateBrowseSettings } from '../shared/settings.js';
+import { isFormJsonSite } from '../../shared/da-file-item/edit-path.js';
 import '../da-browse/da-list/da-list.js';
 
 const { loadStyle } = await import(`${getNx()}/utils/utils.js`);
@@ -126,17 +127,20 @@ export class DaRecentFiles extends LitElement {
   async getSiteContext(scope, request, contexts = this._siteContexts) {
     if (!contexts.has(scope)) {
       const [org, site] = scope.split('/');
+      const editorConfs = Promise.all(fetchDaConfigs({ org, site }))
+        .then((configs) => getEditorConfigs(configs).editorConfs);
       contexts.set(scope, Promise.all([
-        Promise.all(fetchDaConfigs({ org, site })),
+        editorConfs,
         getNxEWFlags()
           .then(({ isEWEnabled }) => isEWEnabled({ org, site }))
           .then((enabled) => (enabled ? '/canvas#' : '/edit#'))
           .catch(() => '/edit#'),
+        editorConfs.then((confs) => isFormJsonSite({ org, site, editorConfs: confs })),
       ]));
     }
-    const [configs, editor] = await contexts.get(scope);
+    const [editorConfs, editor, hlx6] = await contexts.get(scope);
     request.signal.throwIfAborted();
-    return { editor, editorConfs: getEditorConfigs(configs).editorConfs };
+    return { editor, editorConfs, hlx6 };
   }
 
   async loadPreview(tab, request, knownFiles = this._files) {

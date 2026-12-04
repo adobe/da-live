@@ -274,4 +274,20 @@ describe('attachPersistence', () => {
     expect(calls[1].html).to.include(`<img src="${upload}" alt="">`);
     p.detach();
   });
+
+  it('saves a .json document as is, { metadata, data }, without HTML', async () => {
+    const editor = makeEditor();
+    const calls = [];
+    const save = async (args) => { calls.push(args); };
+    const p = attachPersistence(editor, { path: '/x.json', json: true, save });
+
+    editor.setValues({ name: 'Mug' });
+    p.notify();
+    await tick();
+    expect(calls).to.deep.equal([{
+      path: '/x.json',
+      json: JSON.stringify({ metadata: { schemaName: 'demo' }, data: { name: 'Mug' } }),
+    }]);
+    p.detach();
+  });
 });
