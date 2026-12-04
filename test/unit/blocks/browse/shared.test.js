@@ -1,6 +1,6 @@
 import { expect } from '@esm-bundle/chai';
 import '../../setup-nx.js';
-import getEditPath, { isFormEditor } from '../../../../blocks/shared/da-file-item/edit-path.js';
+import getEditPath from '../../../../blocks/shared/da-file-item/edit-path.js';
 
 describe('browse/shared getEditPath', () => {
   it('Builds an edit path for html using the editor route', () => {
@@ -37,15 +37,5 @@ describe('browse/shared getEditPath', () => {
       editor: '/edit#',
     });
     expect(result).to.equal('/media#/adobe/geometrixx/image.png');
-  });
-});
-
-describe('browse/shared isFormEditor', () => {
-  it('Recognizes relative and absolute form editor URLs only', () => {
-    expect(isFormEditor('/form#')).to.equal(true);
-    expect(isFormEditor('https://da.live/form#')).to.equal(true);
-    expect(isFormEditor('/formy#')).to.equal(false);
-    expect(isFormEditor('/edit#')).to.equal(false);
-    expect(isFormEditor(undefined)).to.equal(false);
   });
 });

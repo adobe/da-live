@@ -1,4 +1,4 @@
-// Test double for nx2/utils/editor-path.js (da-nx). Same EDITOR and matching logic.
+// Test double for nx2/utils/editor-path.js (da-nx). Same EDITOR, matching and name logic.
 export const EDITOR = Object.freeze({
   EDIT: 'edit',
   CANVAS: 'canvas',
@@ -16,6 +16,16 @@ export function getConfiguredEditor(path, editorConfs, defaultEditor) {
     (a, b) => b.split('=')[0].length - a.split('=')[0].length,
   )[0];
   return matchedConf.split('=')[1];
+}
+
+export function toEditorName(editor) {
+  if (!editor) return undefined;
+  try {
+    const name = new URL(editor, window.location.origin).pathname.slice(1);
+    return Object.values(EDITOR).find((value) => value === name);
+  } catch {
+    return undefined;
+  }
 }
 
 export const getEditorName = async () => undefined;
