@@ -1,7 +1,7 @@
 import { LitElement, html, nothing } from 'da-lit';
 import { NodeSelection } from 'da-y-wrapper';
 import { getNx } from '../../../scripts/utils.js';
-import { getBlocksExtension, loadBlockLibrary } from '../ew-panel-extensions/helpers.js';
+import { getBlocksExtension, loadBlockLibrary, getBlockEditor } from '../ew-panel-extensions/helpers.js';
 import { replaceBlockRange, setTableBlockVariant, appendBlockRow } from '../editor-utils/blocks.js';
 import { isMultiBlock, getMultiBlockTemplateRow } from '../editor-utils/multi-block.js';
 import { requestComment } from '../editor-utils/command-helpers.js';
@@ -18,6 +18,7 @@ import { blockLabel } from '../ew-page-outline/drop-targets.js';
 
 const nx = getNx();
 const { loadStyle } = await import(`${nx}/utils/utils.js`);
+const { PANEL_EVENT } = await import(`${nx}/utils/panel.js`);
 await import(`${nx}/blocks/shared/picker/picker.js`);
 
 const styles = await loadStyle(import.meta.url);
@@ -67,6 +68,7 @@ class EwBlockToolbar extends LitElement {
     _variantOptions: { state: true },
     _hasBlockLibrary: { state: true },
     _multiTemplateRow: { state: true },
+    _blockEditor: { state: true },
     _pendingDelete: { state: true },
   };
 
@@ -105,6 +107,7 @@ class EwBlockToolbar extends LitElement {
   updated(changed) {
     if (changed.has('org') || changed.has('site')) {
       this._checkBlockLibrary();
+      this._loadBlockEditor(this._blockName);
     }
     syncRovingTabindex(this._wrap, this._rovingItem);
   }
@@ -163,6 +166,20 @@ class EwBlockToolbar extends LitElement {
     this._multiTemplateRow = (multi && row) ? row : null;
   }
 
+  async _loadBlockEditor(blockName) {
+    this._blockEditor = null;
+    const { org, site } = this;
+    if (!org || !site || !blockName) return;
+    const editor = await getBlockEditor(org, site, blockName);
+    if (this.org !== org || this.site !== site || this._blockName !== blockName) return;
+    this._blockEditor = editor;
+  }
+
+  _onEditBlock() {
+    if (!this.view || this.view.editable === false || !this._blockEditor) return;
+    document.dispatchEvent(new CustomEvent(PANEL_EVENT.OPEN, { detail: { section: 'tools', id: this._blockEditor } }));
+  }
+
   _onAddItem() {
     if (!this.view || !this._multiTemplateRow) return;
     const { from } = this.view.state.selection;
@@ -218,6 +235,7 @@ class EwBlockToolbar extends LitElement {
     if (!sameBlock) {
       this._loadVariants(blockName);
       this._loadMultiBlock(blockName);
+      this._loadBlockEditor(blockName);
     }
     this.classList.add('open');
     this.requestUpdate();
@@ -337,6 +355,15 @@ class EwBlockToolbar extends LitElement {
             title="Add item"
             @click=${() => this._onAddItem()}
           >${this._icon('addcircle')}<span>Add item</span></button>` : nothing}
+        ${this._blockEditor ? html`
+          <span class="toolbar-sep" aria-hidden="true"></span>
+          <button
+            type="button"
+            class="toolbar-btn block-edit icon-only"
+            aria-label="Edit block"
+            title="Edit block"
+            @click=${() => this._onEditBlock()}
+          >${this._icon('edit')}</button>` : nothing}
         <span class="toolbar-sep" aria-hidden="true"></span>
         <button
           type="button"
