@@ -565,6 +565,25 @@ describe('DaBrowse Component', () => {
     });
   });
 
+  describe('update', () => {
+    it('Re-fetches editor configs when the site changes within the same org', async () => {
+      const reFetches = [];
+      daBrowseComp.getEditor = async (reFetch) => {
+        reFetches.push(reFetch);
+        return '/edit#';
+      };
+      daBrowseComp.render = () => '';
+      daBrowseComp.renderRoot = document.createElement('div');
+      const prev = daBrowseComp.details;
+      daBrowseComp.details = { ...prev, fullpath: '/myorg/othersite/folder', site: 'othersite' };
+      await daBrowseComp.update(new Map([['details', prev]]));
+      const sameSite = daBrowseComp.details;
+      daBrowseComp.details = { ...sameSite, fullpath: '/myorg/othersite/other' };
+      await daBrowseComp.update(new Map([['details', sameSite]]));
+      expect(reFetches).to.deep.equal([true, false]);
+    });
+  });
+
   describe('handlePermissions', () => {
     it('Stores permissions for the header binding', () => {
       daBrowseComp.handlePermissions({ detail: ['read', 'write'] });

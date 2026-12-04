@@ -265,6 +265,7 @@ export default class DaBrowse extends LitElement {
     if (props.has('details') && this.details) {
       const prevDetails = props.get('details');
       const orgChanged = prevDetails?.org !== this.details.org;
+      const siteChanged = orgChanged || prevDetails?.site !== this.details.site;
       if (prevDetails?.fullpath !== this.details.fullpath) {
         this._permissions = undefined;
         this._clearBrowseSelection();
@@ -274,14 +275,14 @@ export default class DaBrowse extends LitElement {
 
       // EW flag lives at site level — re-check whenever org or site changes,
       // and do this before getEditor so the default editor reflects EW state
-      if (orgChanged || prevDetails?.site !== this.details.site) {
+      if (siteChanged) {
         const { org, site } = this.details;
         const { isEWEnabled } = await getNxEWFlags();
         this._ewEnabled = await isEWEnabled({ org, site });
       }
 
-      // Only re-fetch editor configs if the org changes
-      this.editor = await this.getEditor(orgChanged);
+      // Re-fetch editor configs when the org or site changes: site rules live in the site config.
+      this.editor = await this.getEditor(siteChanged);
     }
 
     super.update(props);
