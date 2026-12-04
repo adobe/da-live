@@ -44,8 +44,7 @@ blocks/form/
   views/
     editor.js / .css      ew-form-fields, field rendering + array rendering
     preview.js / .css     ew-form-preview, read-only JSON preview
-    array-menu.js         ew-form-array-menu, per-item actions
-    reorder.js            ew-form-reorder, reorder dialog
+    array-menu.js         ew-form-array-menu, per-item actions and removal dialog
   deps/                   prism syntax highlighting
   docs/                   (this directory)
 ```

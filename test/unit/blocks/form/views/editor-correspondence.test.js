@@ -190,18 +190,44 @@ describe('ew-form-fields add-array-item action', () => {
     const schema = {
       type: 'object',
       title: 'Capped',
-      properties: { xs: { type: 'array', title: 'Xs', maxItems: 1, items: { type: 'string', title: 'X' } } },
+      properties: {
+        xs: {
+          type: 'array',
+          title: 'Xs',
+          maxItems: 1,
+          items: { type: 'object', title: 'X', properties: { name: { type: 'string', title: 'Name' } } },
+        },
+      },
     };
-    const doc = { metadata: { schemaName: 'capped' }, data: { xs: ['a'] } };
+    const doc = { metadata: { schemaName: 'capped' }, data: { xs: [{ name: 'a' }] } };
     const { el } = await mountEditor(schema, doc);
     const addBtn = groupAt(el, '/data/xs').querySelector('.add-item-btn');
     expect(addBtn.disabled).to.equal(true);
   });
+
+  describe('lists of single values', () => {
+    const schema = {
+      type: 'object',
+      title: 'Values',
+      properties: { xs: { type: 'array', title: 'Xs', items: { type: 'string', title: 'X' } } },
+    };
+    const doc = (xs) => ({ metadata: { schemaName: 'values' }, data: { xs } });
+
+    it('leaves out the add button, because the item menu adds items', async () => {
+      const { el } = await mountEditor(schema, doc(['a']));
+      expect(groupAt(el, '/data/xs').querySelector('.add-item-btn')).to.equal(null);
+    });
+
+    it('shows the add button while the list is empty', async () => {
+      const { el } = await mountEditor(schema, doc([]));
+      expect(groupAt(el, '/data/xs').querySelector('.add-item-btn')).to.exist;
+    });
+  });
 });
 
 // The Add action is covered above; these drive the per-row menu actions
-// (remove / insert / reorder) end-to-end through the real buttons, and assert
-// both the DOM and the engine document change.
+// (add above / add below / move / remove) end-to-end through the real buttons, and
+// assert both the DOM and the engine document change.
 describe('ew-form-fields array item menu actions', () => {
   const ACTION_SCHEMA = {
     type: 'object',
@@ -220,50 +246,60 @@ describe('ew-form-fields array item menu actions', () => {
   };
   const actionDoc = (authors) => ({ metadata: { schemaName: 't' }, data: { authors } });
   const rowCount = (el) => groupAt(el, '/data/authors').querySelectorAll(':scope > .form-array-item').length;
+  const names = (engine) => engine.getState().document.data.authors.map((a) => a?.name);
   const menuOf = (el, ptr) => el.shadowRoot.querySelector(`[data-pointer="${esc(ptr)}"] ew-form-array-menu`);
-  const menuItem = (menu, re) => [...menu.shadowRoot.querySelectorAll('.menu-item')].find((b) => re.test(b.textContent));
+  const menuItem = (menu, action) => menu.shadowRoot.querySelector(`.menu-item[data-action="${action}"]`);
   async function openMenu(el, ptr) {
     menuOf(el, ptr).shadowRoot.querySelector('.menu-trigger').click();
     await settle(el);
     return menuOf(el, ptr);
   }
 
-  it('removes a row from the DOM and the document when Remove is confirmed', async () => {
+  it('removes a row from the DOM and the document when the removal is confirmed', async () => {
     const { el, engine } = await mountEditor(ACTION_SCHEMA, actionDoc([{ name: 'Ada' }, { name: 'Grace' }]));
-    expect(rowCount(el)).to.equal(2);
     const menu = await openMenu(el, '/data/authors/0');
-    menuItem(menu, /remov/i).click(); // arms the confirm step
+    menuItem(menu, 'remove').click();
     await settle(el);
-    menuItem(menu, /remov/i).click(); // confirms -> emits array-remove
+    menu.shadowRoot.querySelector('.array-remove-confirm').click();
     await settle(el);
-    expect(rowCount(el)).to.equal(1);
-    expect(engine.getState().document.data.authors).to.deep.equal([{ name: 'Grace' }]);
+    expect([rowCount(el), names(engine)]).to.deep.equal([1, ['Grace']]);
   });
 
-  it('inserts a row before the item when Insert before is chosen', async () => {
+  it('inserts a row above the item for Add above', async () => {
     const { el, engine } = await mountEditor(ACTION_SCHEMA, actionDoc([{ name: 'Ada' }]));
-    const menu = await openMenu(el, '/data/authors/0');
-    menuItem(menu, /insert/i).click();
+    menuItem(await openMenu(el, '/data/authors/0'), 'add-above').click();
     await settle(el);
-    expect(rowCount(el)).to.equal(2);
-    const { authors } = engine.getState().document.data;
-    // Inserted before -> the new (empty) row is index 0, Ada shifts to index 1.
-    expect(authors).to.have.lengthOf(2);
-    expect(authors[1]).to.deep.equal({ name: 'Ada' });
+    expect([rowCount(el), names(engine)[1]]).to.deep.equal([2, 'Ada']);
   });
 
-  it('reorders rows when a move is applied in the reorder toolbar', async () => {
+  it('inserts a row between two items for Add below', async () => {
     const { el, engine } = await mountEditor(ACTION_SCHEMA, actionDoc([{ name: 'Ada' }, { name: 'Grace' }]));
-    const menu = await openMenu(el, '/data/authors/0');
-    menuItem(menu, /reorder/i).click();
+    menuItem(await openMenu(el, '/data/authors/0'), 'add-below').click();
     await settle(el);
-    el.shadowRoot.querySelector(`[data-pointer="${esc('/data/authors/0')}"] ew-form-reorder`)
-      .shadowRoot.querySelector('[aria-label^="Move down"]').click();
+    expect(names(engine)).to.deep.equal(['Ada', '', 'Grace']);
+  });
+
+  it('focuses the gear of the new row after Add below', async () => {
+    const { el } = await mountEditor(ACTION_SCHEMA, actionDoc([{ name: 'Ada' }, { name: 'Grace' }]));
+    menuItem(await openMenu(el, '/data/authors/0'), 'add-below').click();
     await settle(el);
-    el.shadowRoot.querySelector(`[data-pointer="${esc('/data/authors/0')}"] ew-form-reorder`)
-      .shadowRoot.querySelector('.reorder-confirm').click();
+    expect(menuOf(el, '/data/authors/1').shadowRoot.activeElement?.className).to.equal('menu-trigger');
+  });
+
+  it('appends a row for Add below on the last item', async () => {
+    const { el, engine } = await mountEditor(ACTION_SCHEMA, actionDoc([{ name: 'Ada' }]));
+    menuItem(await openMenu(el, '/data/authors/0'), 'add-below').click();
     await settle(el);
-    expect(engine.getState().document.data.authors.map((a) => a.name)).to.deep.equal(['Grace', 'Ada']);
+    expect(names(engine)).to.deep.equal(['Ada', '']);
+  });
+
+  it('moves a row down, closes the menu and focuses the gear of the moved row', async () => {
+    const { el, engine } = await mountEditor(ACTION_SCHEMA, actionDoc([{ name: 'Ada' }, { name: 'Grace' }]));
+    menuItem(await openMenu(el, '/data/authors/0'), 'move-down').click();
+    await settle(el);
+    const moved = menuOf(el, '/data/authors/1');
+    expect([names(engine), moved.open, moved.shadowRoot.activeElement?.className])
+      .to.deep.equal([['Grace', 'Ada'], false, 'menu-trigger']);
   });
 });
 

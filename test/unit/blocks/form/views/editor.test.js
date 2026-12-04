@@ -95,7 +95,7 @@ describe('ew-form-fields primitive controls', () => {
     expect(calls).to.deep.equal([['/data/body', undefined]]);
   });
 
-  it('stretches a rich-text item to fill an array row', async () => {
+  it('renders a rich-text item at the full width of the array item', async () => {
     const root = objectRoot([
       {
         kind: 'array',
@@ -106,9 +106,8 @@ describe('ew-form-fields primitive controls', () => {
       },
     ]);
     const formEditor = await mountEditor(root);
-    const field = formEditor.shadowRoot.querySelector('.form-array-item-input-row > ew-form-rich-text');
-    expect(field).to.exist;
-    expect(getComputedStyle(field).flexGrow).to.equal('1');
+    const field = formEditor.shadowRoot.querySelector('.form-array-item > ew-form-rich-text');
+    expect(field.offsetWidth).to.equal(field.closest('.form-array-item').offsetWidth);
   });
 
   it('renders a single-line input for a plain string node', async () => {
@@ -348,7 +347,7 @@ describe('ew-form-fields primitive controls', () => {
     expect(field.error).to.equal('Must be a valid date (YYYY-MM-DD).');
   });
 
-  it('stretches a long-text item to fill an array row', async () => {
+  it('renders a long-text item at the full width of the array item', async () => {
     const root = objectRoot([
       {
         kind: 'array',
@@ -361,10 +360,9 @@ describe('ew-form-fields primitive controls', () => {
       },
     ]);
     const el = await mountEditor(root);
-    const textarea = el.shadowRoot.querySelector('.form-array-item-input-row > ew-form-textarea');
-    expect(textarea).to.exist;
-    // flex:1 is what makes it take the row width beside the action menu.
-    expect(getComputedStyle(textarea).flexGrow).to.equal('1');
+    // The item menu sits in the label row, so it takes no width from the field.
+    const textarea = el.shadowRoot.querySelector('.form-array-item > ew-form-textarea');
+    expect(textarea.offsetWidth).to.equal(textarea.closest('.form-array-item').offsetWidth);
   });
 });
 

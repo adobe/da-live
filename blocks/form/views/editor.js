@@ -41,6 +41,18 @@ const schemaErrors = (state) => (state?.schemaIssues ?? [])
   .filter((issue) => issue.severity !== 'warning');
 
 /**
+ * Builds a selector for the element of a JSON pointer.
+ * @param {string} pointer The JSON pointer.
+ * @returns {string} The `data-pointer` attribute selector.
+ */
+const pointerSelector = (pointer) => {
+  const escaped = typeof CSS !== 'undefined' && typeof CSS.escape === 'function'
+    ? CSS.escape(pointer)
+    : pointer.replace(/"/g, '\\"');
+  return `[data-pointer="${escaped}"]`;
+};
+
+/**
  * Builds the document value of an asset field. Removing the file clears the whole asset,
  * alt text included.
  * @param {{ value?: string, altText?: string }} field The asset field.
@@ -79,10 +91,6 @@ class Editor extends LitElement {
     assetSources: { attribute: false },
     previewOrigin: { attribute: false },
 
-    _reorderPointer: { state: true },
-    _reorderTargetIndex: { state: true },
-    _reorderConfirmed: { state: true },
-
     _issuesOpen: { state: true },
     _openMenuPointer: { state: true },
   };
@@ -92,16 +100,15 @@ class Editor extends LitElement {
    */
   constructor() {
     super();
-    /** The pointer of the array item that is being moved, or an empty string. */
-    this._reorderPointer = '';
-    /** The position the moved item would take. */
-    this._reorderTargetIndex = 0;
-    /** Whether the move was confirmed and waits for the engine's new state. */
-    this._reorderConfirmed = false;
     /** Whether the schema issues dialog is open. */
     this._issuesOpen = false;
     /** The pointer of the array item whose menu is open, or an empty string. */
     this._openMenuPointer = '';
+    /**
+     * The pointer of an added or moved item, which the editor shows and focuses once it
+     * renders.
+     */
+    this._followPointer = '';
     /** The pending debounced saves, by field pointer. */
     this._inputTimers = new Map();
     /** The schema issues the dialog last opened for. */
@@ -137,12 +144,11 @@ class Editor extends LitElement {
 
   /**
    * Lazily registers the array and dialog sub-elements after the first render. Browsers
-   * upgrade existing tags (`ew-form-array-menu`, `ew-form-reorder`) once the
-   * modules call `customElements.define`.
+   * upgrade existing tags (`ew-form-array-menu`) once the modules call
+   * `customElements.define`.
    */
   firstUpdated() {
     import('./array-menu.js');
-    import('./reorder.js');
     import(`${getNx2()}/blocks/shared/dialog/dialog.js`);
   }
 
@@ -156,8 +162,8 @@ class Editor extends LitElement {
   }
 
   /**
-   * Opens the schema issues dialog for new issues, ends a confirmed move and scrolls to a
-   * field the outline selected.
+   * Opens the schema issues dialog for new issues, follows an added or moved item and
+   * scrolls to a field the outline selected.
    * @param {Map<string, unknown>} changedProperties The properties that changed, with their
    *   previous values.
    */
@@ -168,8 +174,8 @@ class Editor extends LitElement {
 
     this._syncIssuesDialog();
 
-    if (this._reorderConfirmed) {
-      this._resetReorder();
+    if (this._followPointer) {
+      this._followItem();
       return;
     }
 
@@ -194,10 +200,7 @@ class Editor extends LitElement {
    * @param {string} pointer The JSON pointer of the field.
    */
   _scrollTo(pointer) {
-    const escapedPointer = typeof CSS !== 'undefined' && typeof CSS.escape === 'function'
-      ? CSS.escape(pointer)
-      : pointer.replace(/"/g, '\\"');
-    const element = this.shadowRoot?.querySelector(`[data-pointer="${escapedPointer}"]`);
+    const element = this.shadowRoot?.querySelector(pointerSelector(pointer));
     element?.scrollIntoView({ block: 'start', behavior: 'auto' });
   }
 
@@ -561,26 +564,9 @@ class Editor extends LitElement {
     return itemLabel ? `Add ${itemLabel}` : 'Add item';
   }
 
-  /** Ends the current move, confirmed or not. */
-  _resetReorder() {
-    this._reorderPointer = '';
-    this._reorderTargetIndex = 0;
-    this._reorderConfirmed = false;
-  }
-
-  /**
-   * Sets the position the moved item would take, kept within the array.
-   * @param {number} index The requested position.
-   * @param {number} itemCount The number of items in the array.
-   */
-  _setReorderTarget(index, itemCount) {
-    const lastIndex = Math.max(itemCount - 1, 0);
-    this._reorderTargetIndex = Math.max(0, Math.min(index, lastIndex));
-  }
-
   /**
    * Opens or closes the menu of an array item and selects the item, or the array for a
-   * primitive item. Opening a menu cancels a move.
+   * primitive item.
    * @param {CustomEvent<{ pointer: string }>} event The menu's `array-menu-toggle` event.
    * @param {object} node The array node.
    */
@@ -599,9 +585,6 @@ class Editor extends LitElement {
     const structured = isStructured(item);
     this._openMenu(pointer);
     this._select(structured ? pointer : (node?.pointer ?? pointer));
-    if (this._reorderPointer) {
-      this._resetReorder();
-    }
   }
 
   /**
@@ -632,36 +615,66 @@ class Editor extends LitElement {
   }
 
   /**
-   * Starts moving an array item from its current position.
-   * @param {CustomEvent<{ pointer: string, index: number }>} event The menu's
-   *   `array-reorder-start` event.
-   * @param {number} itemCount The number of items in the array.
+   * Adds an empty item above or below an array item and follows the new item. Below the
+   * last item, the engine appends to the array.
+   * @param {CustomEvent<{ pointer: string, index: number, position: string }>} event The
+   *   menu's `array-insert` event.
+   * @param {object} node The array node.
    */
-  _onReorderStart(event, itemCount) {
+  _onArrayInsert(event, node) {
     event.stopPropagation();
     this._closeMenu();
-    const pointer = event?.detail?.pointer ?? '';
+    const { pointer, index, position } = event?.detail ?? {};
     if (!pointer) {
       return;
     }
+    if (position !== 'after') {
+      this._followPointer = pointer;
+      this._mutate((editor) => editor.insertItem(pointer));
+      return;
+    }
 
-    this._reorderPointer = pointer;
-    this._setReorderTarget(event?.detail?.index ?? 0, itemCount);
+    const next = node?.items?.[index + 1];
+    this._followPointer = `${node.pointer}/${index + 1}`;
+    this._mutate((editor) => (next
+      ? editor.insertItem(next.pointer)
+      : editor.addItem(node.pointer)));
   }
 
   /**
-   * Inserts an empty item before an array item.
-   * @param {CustomEvent<{ pointer: string }>} event The menu's `array-insert` event.
+   * Moves an array item one position up or down and closes the menu. The editor then
+   * follows the item to its new position.
+   * @param {CustomEvent<{ pointer: string, index: number, offset: number }>} event The
+   *   menu's `array-move` event.
+   * @param {object} node The array node.
    */
-  _onArrayInsert(event) {
+  _onArrayMove(event, node) {
     event.stopPropagation();
-    this._closeMenu();
-    const pointer = event?.detail?.pointer ?? '';
-    if (!pointer) {
+    const { index, offset } = event?.detail ?? {};
+    const itemCount = node?.items?.length ?? 0;
+    const toIndex = index + offset;
+    if (!Number.isInteger(toIndex) || toIndex < 0 || toIndex >= itemCount) {
       return;
     }
 
-    this._mutate((editor) => editor.insertItem(pointer));
+    this._closeMenu();
+    this._followPointer = `${node.pointer}/${toIndex}`;
+    this._mutate((editor) => editor.moveItem(node.pointer, index, toIndex));
+  }
+
+  /**
+   * Scrolls an added or moved item into view and moves the focus to its gear, without
+   * opening the menu. Thus the author sees where the item is and can act on it again.
+   */
+  _followItem() {
+    const item = this.shadowRoot?.querySelector(pointerSelector(this._followPointer));
+    this._followPointer = '';
+    if (!item) {
+      return;
+    }
+    const reduceMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    item.scrollIntoView({ block: 'nearest', behavior: reduceMotion ? 'auto' : 'smooth' });
+    item.querySelector('ew-form-array-menu')?.focusTrigger?.();
   }
 
   /**
@@ -677,62 +690,6 @@ class Editor extends LitElement {
     }
 
     this._mutate((editor) => editor.removeItem(pointer));
-  }
-
-  /**
-   * Orders array items as they would be after the current move, so the author previews
-   * the new position before confirming it.
-   * @param {object[]} items The array items in document order.
-   * @returns {object[]} The items in preview order, or the items as they are without a
-   *   move.
-   */
-  _itemsInPreviewOrder(items) {
-    if (!this._reorderPointer) {
-      return items;
-    }
-
-    const currentIndex = items.findIndex((item) => item.pointer === this._reorderPointer);
-    if (currentIndex < 0) {
-      return items;
-    }
-
-    const lastIndex = Math.max(items.length - 1, 0);
-    const targetIndex = Math.max(0, Math.min(this._reorderTargetIndex, lastIndex));
-    if (targetIndex === currentIndex) {
-      return items;
-    }
-
-    const reordered = items.slice();
-    const [item] = reordered.splice(currentIndex, 1);
-    reordered.splice(targetIndex, 0, item);
-    return reordered;
-  }
-
-  /**
-   * Moves the item to its previewed position in the document. A move that ends where it
-   * started, or whose item is gone, is dropped.
-   * @param {string} arrayPointer The JSON pointer of the array.
-   * @param {object[]} items The array items in document order.
-   */
-  _confirmReorder(arrayPointer, items) {
-    if (!this._reorderPointer) {
-      return;
-    }
-
-    const fromIndex = items.findIndex((item) => item.pointer === this._reorderPointer);
-    if (fromIndex < 0) {
-      this._resetReorder();
-      return;
-    }
-
-    const toIndex = this._reorderTargetIndex;
-    if (toIndex === fromIndex) {
-      this._resetReorder();
-      return;
-    }
-
-    this._reorderConfirmed = true;
-    this._mutate((editor) => editor.moveItem(arrayPointer, fromIndex, toIndex));
   }
 
   /**
@@ -781,25 +738,19 @@ class Editor extends LitElement {
   }
 
   /**
-   * Renders an array as a section of its items, each with its menu, the move controls of
-   * the moved item and the button that adds an item.
+   * Renders an array as a section of its items, each with its menu at the end of its label
+   * or title row. Lists of field groups end with a button that adds an item. Lists of single
+   * values add items from the item menu, and show the button only while they are empty.
    * @param {object} node The array node.
    * @returns {import('da-lit').TemplateResult} The array section.
    */
   _renderArray(node) {
-    const {
-      items = [],
-      readonly: nodeReadonly,
-      minItems: nodeMinItems,
-      maxItems,
-    } = node ?? {};
+    const { items = [], readonly: nodeReadonly, maxItems } = node ?? {};
     const itemCount = items.length;
-    const displayItems = this._itemsInPreviewOrder(items);
-    const displayPointers = displayItems.map((item) => item.pointer);
     const readonly = !!nodeReadonly;
-    const minItems = nodeMinItems ?? 0;
     const canAdd = !readonly && (maxItems === undefined || itemCount < maxItems);
     const addLabel = this._addLabel(node);
+    const showAddButton = itemCount === 0 || isStructured(items[0]);
     const error = this._error(node.pointer);
     const showDescription = !error && node.description;
 
@@ -812,8 +763,8 @@ class Editor extends LitElement {
         @click=${activate}
         @focusin=${activate}
         @array-menu-toggle=${(event) => this._onArrayMenuToggle(event, node)}
-        @array-reorder-start=${(event) => this._onReorderStart(event, itemCount)}
-        @array-insert=${(event) => this._onArrayInsert(event)}
+        @array-insert=${(event) => this._onArrayInsert(event, node)}
+        @array-move=${(event) => this._onArrayMove(event, node)}
         @array-remove=${(event) => this._onArrayRemove(event)}
       >
         <div class="form-node-header">
@@ -824,24 +775,23 @@ class Editor extends LitElement {
         ${error ? html`<p class="form-node-error">${error}</p>` : nothing}
         ${showDescription ? html`<p class="form-node-description">${node.description}</p>` : nothing}
 
-        ${displayItems.map((item, index) => {
+        ${items.map((item, index) => {
       const structured = isStructured(item);
-      const reorderActive = this._reorderPointer === item.pointer && !this._reorderConfirmed;
       const title = `#${index + 1} ${item.label ?? node.itemLabel ?? 'Item'}`;
+      const menuOpen = this._openMenuPointer === item.pointer;
       const menu = html`
-      <ew-form-array-menu
-        .pointer=${item.pointer}
-        .index=${index}
-        .pointers=${displayPointers}
-        .readonly=${readonly}
-        .itemCount=${itemCount}
-        .minItems=${minItems}
-        .maxItems=${maxItems}
-        .required=${!!node.required}
-        .active=${reorderActive}
-        .open=${this._openMenuPointer === item.pointer}
-        @focusin=${(event) => event.stopPropagation()}
-      ></ew-form-array-menu>
+      <div class="form-array-item-actions">
+        <ew-form-array-menu
+          .pointer=${item.pointer}
+          .index=${index}
+          .itemCount=${itemCount}
+          .maxItems=${maxItems}
+          .readonly=${readonly}
+          .label=${title}
+          .open=${menuOpen}
+          @focusin=${(event) => event.stopPropagation()}
+        ></ew-form-array-menu>
+      </div>
     `;
 
       /**
@@ -859,7 +809,7 @@ class Editor extends LitElement {
       };
       return html`
             <article
-              class="form-array-item${this._activeClass(item.pointer)}${structured ? '' : ' form-array-item-primitive'}${reorderActive ? ' move-item-picked' : ''}${this._openMenuPointer === item.pointer ? ' menu-open' : ''}"
+              class="form-array-item${this._activeClass(item.pointer)}${structured ? '' : ' form-array-item-primitive'}${menuOpen ? ' menu-open' : ''}"
               data-pointer=${item.pointer}
               @click=${itemActivate}
               @focusin=${itemActivate}
@@ -867,34 +817,22 @@ class Editor extends LitElement {
               ${structured ? html`
                 <div class="form-array-item-header">
                   <p class="form-array-item-title">${title}</p>
-                  <div class="form-array-item-actions">${menu}</div>
+                  ${menu}
                 </div>
                 ${this._renderStructuredItem(item, index)}
               ` : html`
-                <p class="form-array-item-simple-label">${title}</p>
-                <div class="form-array-item-input-row">
-                  ${isSharedSchemaField(item)
+                <div class="form-array-item-label-row">
+                  <p class="form-array-item-simple-label">${title}</p>
+                  ${menu}
+                </div>
+                ${isSharedSchemaField(item)
           ? this._renderSharedSchemaField(item, { hideLabel: true })
           : this._renderPrimitive(item, { hideLabel: true })}
-                  <div class="form-array-item-actions">${menu}</div>
-                </div>
               `}
-              ${reorderActive ? html`
-                <ew-form-reorder
-                  .targetIndex=${this._reorderTargetIndex}
-                  .totalItems=${itemCount}
-                  @reorder-move-up=${() => this._setReorderTarget(this._reorderTargetIndex - 1, itemCount)}
-                  @reorder-move-down=${() => this._setReorderTarget(this._reorderTargetIndex + 1, itemCount)}
-                  @reorder-move-to-first=${() => this._setReorderTarget(0, itemCount)}
-                  @reorder-move-to-last=${() => this._setReorderTarget(itemCount - 1, itemCount)}
-                  @reorder-confirm=${() => this._confirmReorder(node.pointer, items)}
-                  @reorder-cancel=${() => this._resetReorder()}
-                ></ew-form-reorder>
-              ` : nothing}
             </article>
           `;
     })}
-        <div class="form-array-footer">
+        ${showAddButton ? html`<div class="form-array-footer">
           <ew-form-button
             variant="secondary"
             class="add-item-btn"
@@ -905,7 +843,7 @@ class Editor extends LitElement {
               }
             }}
           >${icon('add')}<span>${addLabel}</span></ew-form-button>
-        </div>
+        </div>` : nothing}
       </section>
     `;
   }

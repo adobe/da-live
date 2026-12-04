@@ -57,7 +57,7 @@ decorate(block)                                  ← form.js (EW workspace wrapp
 | HTML's schema is outdated (Helix 6) | `blocked: outdated-schema` | "Schema not supported" |
 | Otherwise                         | `ready`                     | Editor                 |
 
-**What's lazy.** `views/editor.js` dynamically imports `array-menu`, `reorder` and the nx2 dialog in `firstUpdated`, which Lit calls after the first render. While the status is `loading`, the editor renders nothing.
+**What's lazy.** `views/editor.js` dynamically imports `array-menu` and the nx2 dialog in `firstUpdated`, which Lit calls after the first render. While the status is `loading`, the editor renders nothing.
 
 ---
 
@@ -162,18 +162,24 @@ addItem → click "Add item" button
   └─ editor._mutate(engine => engine.addItem(arrayPointer))
      (engine guards maxItems/readonly, seeds defaults for the new item, commits)
 
-removeItem → array-menu "Remove"
+insertItem → array-menu "Add above" / "Add below"
+  └─ engine.insertItem(itemPointer)            (above)
+     engine.insertItem(nextItemPointer)        (below)
+     engine.addItem(arrayPointer)              (below the last item)
+     (engine guards maxItems/readonly, seeds defaults, commits)
+
+removeItem → array-menu "Remove", confirmed in the "Remove item?" dialog
   └─ engine.removeItem(itemPointer)
      (engine guards minItems/readonly, removes the item, commits)
 
-moveItem  → reorder dialog confirm
-  └─ engine.moveItem(arrayPointer, fromIndex, toIndex)
+moveItem  → array-menu "Move up" / "Move down"
+  └─ engine.moveItem(arrayPointer, index, index ± 1)
      (engine guards length/readonly, reorders, commits)
 ```
 
 Each commit flows through the same `onChange` path as §2: shell re-renders, persistence saves. See [SDK schema-builder.md](https://github.com/adobe-rnd/da-sc-sdk/blob/main/docs/schema-builder.md) and [SDK model-builder.md](https://github.com/adobe-rnd/da-sc-sdk/blob/main/docs/model-builder.md) for how the engine builds default-seeded items and rebuilds the model.
 
-After a reorder, the model is rebuilt positionally — items have no separate stable id. DOM nodes are diffed by index; focus tracking lives at the editor level via `data-pointer` attributes.
+After a move, the model is rebuilt positionally — items have no separate stable id. DOM nodes are diffed by index; focus tracking lives at the editor level via `data-pointer` attributes.
 
 ---
 
