@@ -269,7 +269,22 @@ export function extractCursors(view) {
 // The node views render a block as a bare table, but prose2aem only turns a
 // table inside a .tableWrapper into a block, so each table gets its wrapper back.
 function unwrapDiffViews(root) {
-  root.querySelectorAll('.loc-pair-hidden').forEach((el) => el.remove());
+  const emptied = new Set();
+  const dropped = (el) => {
+    const item = el.parentElement?.closest('li');
+    if (item) emptied.add(item);
+    el.remove();
+  };
+  root.querySelectorAll('.loc-pair-hidden, .diff-group-member').forEach(dropped);
+  root.querySelectorAll('.diff-group-card').forEach((card) => {
+    const local = card.querySelector('.diff-group-side.is-local .diff-group-side-content');
+    if (!local) {
+      dropped(card);
+      return;
+    }
+    wrapTablesInWrappers(local);
+    card.replaceWith(...local.childNodes);
+  });
   root.querySelectorAll('.loc-tabbed-container').forEach((container) => {
     const local = container.querySelector('.diff-tab-pane[data-tab="added"]');
     if (!local) {
@@ -283,6 +298,9 @@ function unwrapDiffViews(root) {
     container.querySelectorAll(':scope > .loc-color-overlay').forEach((el) => el.remove());
     wrapTablesInWrappers(container);
     container.replaceWith(...container.childNodes);
+  });
+  emptied.forEach((item) => {
+    if (item.parentNode && !item.children.length && !item.textContent.trim()) item.remove();
   });
 }
 
