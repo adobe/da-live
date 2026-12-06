@@ -59,6 +59,27 @@ describe('diff-review-view', () => {
     editor = undefined;
   });
 
+  describe('preview content while the engine is not ready', () => {
+    const local = () => getSchema().nodeFromJSON({
+      type: 'diff_added',
+      attrs: { diffGroup: 'g1', diffSide: 'local', diffKind: 'changed' },
+      content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Kept local' }] }],
+    });
+    const viewFor = () => ({ state: { schema: getSchema() }, dispatch() {} });
+
+    ['pending', 'failed', 'member'].forEach((role) => {
+      it(`keeps the local content of a ${role} marker for the preview`, () => {
+        const nodeView = createReviewNodeViews(fallback).diff_added(
+          local(),
+          viewFor(),
+          () => 0,
+          [{ spec: { diffRole: role } }],
+        );
+        expect(nodeView.dom.querySelector('.diff-group-local').textContent).to.equal('Kept local');
+      });
+    });
+  });
+
   describe('loading', () => {
     it('shows plain panes first and adds the diff once it loads', async () => {
       editor = await openEditor(PAGE, { withDiff: false });

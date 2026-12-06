@@ -25,7 +25,6 @@ export const SHOW = Object.freeze({ source: 'source', both: 'both', local: 'loca
 const TEXT_LEAVES = new Set(['paragraph', 'heading', 'code_block']);
 const TEXT_CONTAINERS = new Set(['blockquote', 'bullet_list', 'ordered_list', 'list_item']);
 const MARKERS = new Set(['diff_added', 'diff_deleted']);
-export const LIST_ITEM_START = 'data-list-item-start';
 const ROLE = Object.freeze({ card: 'card', member: 'member', pending: 'pending', failed: 'failed' });
 const rolesKey = new PluginKey('diffReviewRoles');
 
@@ -90,14 +89,32 @@ function roleOf(decorations = []) {
   return decorations.find((deco) => deco.spec?.diffRole)?.spec.diffRole;
 }
 
-function hiddenView(role) {
+function serialize(schema, entries) {
+  const serializer = DOMSerializer.fromSchema(schema);
+  const frag = document.createDocumentFragment();
+  entries.forEach(({ node }) => frag.append(serializer.serializeFragment(node.content)));
+  return frag;
+}
+
+function localPreview(node, schema) {
+  if (node.type.name !== 'diff_added') return null;
+  const preview = el('span', 'diff-group-local');
+  preview.hidden = true;
+  preview.append(serialize(schema, [{ node }]));
+  return preview;
+}
+
+function hiddenView(role, node, schema) {
   const dom = el('span', 'diff-group-member');
   dom.hidden = true;
+  const preview = node && schema ? localPreview(node, schema) : null;
+  if (preview) dom.append(preview);
+  const update = (next, deco) => roleOf(deco) === role && (!preview || next.eq(node));
   return {
     dom,
     stopEvent: () => true,
     ignoreMutation: () => true,
-    ...(role && { update: (node, decorations) => roleOf(decorations) === role }),
+    ...(role && { update }),
   };
 }
 
@@ -163,19 +180,6 @@ export function createReviewPlugin() {
   });
 }
 
-function serialize(schema, entries, doc) {
-  const serializer = DOMSerializer.fromSchema(schema);
-  const frag = document.createDocumentFragment();
-  entries.forEach(({ node, pos }) => {
-    const part = serializer.serializeFragment(node.content);
-    if (doc && doc.resolve(pos).parent.type.name === 'list_item') {
-      part.firstElementChild?.setAttribute(LIST_ITEM_START, '');
-    }
-    frag.append(part);
-  });
-  return frag;
-}
-
 function isTextUnit(node) {
   if (TEXT_LEAVES.has(node.type.name)) return true;
   return TEXT_CONTAINERS.has(node.type.name) && node.content.content.every(isTextUnit);
@@ -200,7 +204,7 @@ function canDiff(entries, reference) {
 function toHtml(fragment) {
   const div = document.createElement('div');
   div.append(fragment);
-  return div.innerHTML.replace(/ (?:da-diff-added|dadiffadded|data-id|dataid|data-list-item-start)="[^"]*"/g, '');
+  return div.innerHTML.replace(/ (?:da-diff-added|dadiffadded|data-id|dataid)="[^"]*"/g, '');
 }
 
 let htmlDiff;
@@ -274,7 +278,7 @@ class GroupCardView {
       return;
     }
     if (role !== ROLE.card) {
-      Object.assign(this, hiddenView(role));
+      Object.assign(this, hiddenView(role, node, view.state.schema));
       return;
     }
     this.group = getDiffEngine().findGroup(view.state.doc, this.id);
@@ -331,7 +335,7 @@ class GroupCardView {
         return;
       }
       const content = el('div', 'diff-group-side-content');
-      content.append(serialize(schema, entries, this.view.state.doc));
+      content.append(serialize(schema, entries));
       side.append(content);
       const [reference, referenceLabel] = bases.length ? [bases, BASE_LABEL] : [other, otherLabel];
       if (canDiff(entries, reference)) {
@@ -379,6 +383,8 @@ class GroupCardView {
       card.append(details);
     }
     card.append(this.reasonEl, actions);
+    const preview = localPreview(this.node, schema);
+    if (preview) card.append(preview);
     return card;
   }
 
@@ -397,6 +403,8 @@ class GroupCardView {
       el('p', 'diff-group-reason', 'This change cannot be reviewed or resolved right now. Retry, or reload the page.'),
       retry,
     );
+    const preview = localPreview(this.node, this.view.state.schema);
+    if (preview) box.append(preview);
     return box;
   }
 

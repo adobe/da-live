@@ -239,6 +239,31 @@ describe('getInstrumentedHTML with grouped merge conflicts', () => {
     }
   });
 
+  it('keeps each local member at its own place when members sit in different containers', () => {
+    const li = (...content) => ({ type: 'list_item', content });
+    const member = (type, side, text) => ({
+      type,
+      attrs: { diffGroup: 'g1', diffSide: side, diffKind: 'changed', diffReason: 'both-changed' },
+      content: [para(text)],
+    });
+    const { view, cleanup } = makeGroupedView([
+      {
+        type: 'ordered_list',
+        content: [li(para('One')), li(member('diff_deleted', 'source', 'S2'))],
+      },
+      para('between'),
+      member('diff_added', 'local', 'L2'),
+    ]);
+    try {
+      const html = getInstrumentedHTML(view);
+      expect(html).to.not.include('S2');
+      expect(html.indexOf('between')).to.be.below(html.indexOf('L2'));
+      expect((html.match(/<li/g) || [])).to.have.length(1);
+    } finally {
+      cleanup();
+    }
+  });
+
   it('drops a source-only group', () => {
     const { view, cleanup } = makeGroupedView([
       para('intro'),
