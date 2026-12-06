@@ -425,7 +425,7 @@
   background: var(--diff-side-color);
 }
 
-.ew-editor-doc-mount li:has(> .diff-group-member) {
+.ew-editor-doc-mount li:has(> .diff-group-member):not(:has(> :not(.diff-group-member))) {
   display: none;
 }
 
