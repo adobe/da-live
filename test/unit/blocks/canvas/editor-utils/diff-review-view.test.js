@@ -80,6 +80,43 @@ describe('diff-review-view', () => {
     });
   });
 
+  describe('node views after a marker changes', () => {
+    const marker = (type, text) => getSchema().nodeFromJSON({
+      type,
+      attrs: { diffGroup: 'g1', diffSide: type === 'diff_added' ? 'local' : 'source', diffKind: 'changed' },
+      content: [{ type: 'paragraph', content: [{ type: 'text', text }] }],
+    });
+    const viewFor = () => ({ state: { schema: getSchema() }, dispatch() {} });
+    const create = (node, role) => createReviewNodeViews(fallback).diff_added(
+      node,
+      viewFor(),
+      () => 0,
+      [{ spec: { diffRole: role } }],
+    );
+
+    ['pending', 'failed', 'member'].forEach((role) => {
+      it(`re-creates a ${role} view when the local content changes`, () => {
+        const first = marker('diff_added', 'Old');
+        const nodeView = create(first, role);
+        const changed = marker('diff_added', 'Old NEW');
+        expect(nodeView.update(changed, [{ spec: { diffRole: role } }])).to.equal(false);
+        expect(nodeView.update(first, [{ spec: { diffRole: role } }])).to.equal(true);
+      });
+    });
+
+    it('re-creates a hidden source view when it becomes a local marker', () => {
+      const source = marker('diff_deleted', 'Was');
+      const nodeView = createReviewNodeViews(fallback).diff_deleted(
+        source,
+        viewFor(),
+        () => 0,
+        [{ spec: { diffRole: 'member' } }],
+      );
+      expect(nodeView.update(marker('diff_added', 'Now'), [{ spec: { diffRole: 'member' } }]))
+        .to.equal(false);
+    });
+  });
+
   describe('loading', () => {
     it('shows plain panes first and adds the diff once it loads', async () => {
       editor = await openEditor(PAGE, { withDiff: false });

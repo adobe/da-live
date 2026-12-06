@@ -268,9 +268,39 @@ export function extractCursors(view) {
 // pair, the content of a lone node. The hidden second half of a pair goes.
 // The node views render a block as a bare table, but prose2aem only turns a
 // table inside a .tableWrapper into a block, so each table gets its wrapper back.
+const LIST_PARTS = new Set(['LI', 'UL', 'OL']);
+
+function wrapLooseItems(content, parent) {
+  if (LIST_PARTS.has(parent?.tagName) && parent.tagName !== 'LI') return;
+  let run = null;
+  [...content.childNodes].forEach((child) => {
+    if (child.nodeName !== 'LI') {
+      run = null;
+      return;
+    }
+    if (!run) {
+      run = child.ownerDocument.createElement('ul');
+      child.before(run);
+    }
+    run.append(child);
+  });
+}
+
+function pruneEmpty(start) {
+  let node = start;
+  const empty = (n) => n && LIST_PARTS.has(n.tagName)
+    && !n.children.length && !n.textContent.trim();
+  while (empty(node)) {
+    const next = node.parentElement;
+    node.remove();
+    node = next;
+  }
+}
+
 function unwrapDiffViews(root) {
   const emptied = new Set();
   const dropped = (el) => {
+    if (el.parentElement) emptied.add(el.parentElement);
     const item = el.parentElement?.closest('li');
     if (item) emptied.add(item);
     el.remove();
@@ -283,6 +313,7 @@ function unwrapDiffViews(root) {
       return;
     }
     wrapTablesInWrappers(local);
+    wrapLooseItems(local, view.parentElement);
     view.replaceWith(...local.childNodes);
   });
   root.querySelectorAll('.loc-tabbed-container').forEach((container) => {
@@ -299,9 +330,7 @@ function unwrapDiffViews(root) {
     wrapTablesInWrappers(container);
     container.replaceWith(...container.childNodes);
   });
-  emptied.forEach((item) => {
-    if (item.parentNode && !item.children.length && !item.textContent.trim()) item.remove();
-  });
+  emptied.forEach(pruneEmpty);
 }
 
 export function getInstrumentedHTML(view, options) {

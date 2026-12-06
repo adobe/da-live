@@ -264,6 +264,54 @@ describe('getInstrumentedHTML with grouped merge conflicts', () => {
     }
   });
 
+  it('drops lists left empty when a source-only marker was their only content', () => {
+    const marker = (type, side, id, text) => ({
+      type,
+      attrs: { diffGroup: id, diffSide: side, diffKind: 'removed', diffReason: 'source-removed' },
+      content: [para(text)],
+    });
+    const li = (...content) => ({ type: 'list_item', content });
+    const { view, cleanup } = makeGroupedView([
+      para('Keep'),
+      {
+        type: 'bullet_list',
+        content: [li(marker('diff_deleted', 'source', 'g1', 'Gone'), {
+          type: 'bullet_list',
+          content: [li(marker('diff_deleted', 'source', 'g2', 'Also gone'))],
+        })],
+      },
+    ]);
+    try {
+      const html = getInstrumentedHTML(view);
+      expect(html).to.include('Keep');
+      expect(html).to.not.include('<ul');
+      expect(html).to.not.include('<li');
+    } finally {
+      cleanup();
+    }
+  });
+
+  it('wraps list items of a section-level local marker in a list', () => {
+    const { view, cleanup } = makeGroupedView([
+      para('Lead'),
+      {
+        type: 'diff_added',
+        attrs: { diffGroup: 'g1', diffSide: 'local', diffKind: 'changed', diffReason: 'both-changed' },
+        content: [
+          { type: 'list_item', content: [para('Loose one')] },
+          { type: 'list_item', content: [para('Loose two')] },
+        ],
+      },
+    ]);
+    try {
+      const html = getInstrumentedHTML(view);
+      expect(html).to.match(/<ul>\s*<li>[\s\S]*Loose one[\s\S]*Loose two[\s\S]*<\/ul>/);
+      expect((html.match(/<ul/g) || [])).to.have.length(1);
+    } finally {
+      cleanup();
+    }
+  });
+
   it('drops a source-only group', () => {
     const { view, cleanup } = makeGroupedView([
       para('intro'),

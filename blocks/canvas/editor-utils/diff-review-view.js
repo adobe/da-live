@@ -109,7 +109,8 @@ function hiddenView(role, node, schema) {
   dom.hidden = true;
   const preview = node && schema ? localPreview(node, schema) : null;
   if (preview) dom.append(preview);
-  const update = (next, deco) => roleOf(deco) === role && (!preview || next.eq(node));
+  const update = (next, deco) => roleOf(deco) === role
+    && (!node || next.type === node.type) && (!preview || next.eq(node));
   return {
     dom,
     stopEvent: () => true,
@@ -274,7 +275,7 @@ class GroupCardView {
     const role = roleOf(decorations);
     if (role === ROLE.failed) {
       this.dom = this.buildError();
-      this.update = (_, next) => roleOf(next) === ROLE.failed;
+      this.update = (next, deco) => roleOf(deco) === ROLE.failed && next.eq(this.node);
       return;
     }
     if (role !== ROLE.card) {
