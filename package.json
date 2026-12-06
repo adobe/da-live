@@ -9,7 +9,7 @@
     "url": "git+https://github.com/adobe/da-live.git"
   },
   "dependencies": {
-    "@adobe/da-merge": "file:deps/da-merge/pkg/adobe-da-merge-cc1e94c.tgz",
+    "@adobe/da-merge": "file:deps/da-merge/pkg/adobe-da-merge-9caf0fd.tgz",
     "@adobe/da-parser": "file:deps/da-parser/pkg/adobe-da-parser-6cc133c.tgz",
     "@adobe/da-sc-sdk": "0.9.0",
     "@open-wc/lit-helpers": "0.7.0",
