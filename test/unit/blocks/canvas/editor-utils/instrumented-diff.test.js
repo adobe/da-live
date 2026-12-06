@@ -207,6 +207,38 @@ describe('getInstrumentedHTML with grouped merge conflicts', () => {
     }
   });
 
+  it('keeps one list item per local member of a group', () => {
+    const li = (...content) => ({ type: 'list_item', content });
+    const member = (id, type, side, text) => ({
+      type,
+      attrs: { diffGroup: id, diffSide: side, diffKind: 'changed', diffReason: 'both-changed' },
+      content: [para(text)],
+    });
+    const { view, cleanup } = makeGroupedView([
+      {
+        type: 'ordered_list',
+        content: [
+          li(para('One')),
+          li(para('Two')),
+          li(member('g1', 'diff_deleted', 'source', 'S3')),
+          li(member('g1', 'diff_added', 'local', 'L3')),
+          li(member('g1', 'diff_deleted', 'source', 'S4')),
+          li(member('g1', 'diff_added', 'local', 'L4')),
+        ],
+      },
+    ]);
+    try {
+      const html = getInstrumentedHTML(view);
+      expect(html).to.include('L3');
+      expect(html).to.include('L4');
+      expect(html).to.not.include('S3');
+      expect(html).to.not.include('S4');
+      expect((html.match(/<li/g) || [])).to.have.length(4);
+    } finally {
+      cleanup();
+    }
+  });
+
   it('drops a source-only group', () => {
     const { view, cleanup } = makeGroupedView([
       para('intro'),

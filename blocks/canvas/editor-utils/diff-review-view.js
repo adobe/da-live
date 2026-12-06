@@ -25,6 +25,7 @@ export const SHOW = Object.freeze({ source: 'source', both: 'both', local: 'loca
 const TEXT_LEAVES = new Set(['paragraph', 'heading', 'code_block']);
 const TEXT_CONTAINERS = new Set(['blockquote', 'bullet_list', 'ordered_list', 'list_item']);
 const MARKERS = new Set(['diff_added', 'diff_deleted']);
+export const LIST_ITEM_START = 'data-list-item-start';
 const ROLE = Object.freeze({ card: 'card', member: 'member', pending: 'pending', failed: 'failed' });
 const rolesKey = new PluginKey('diffReviewRoles');
 
@@ -162,10 +163,16 @@ export function createReviewPlugin() {
   });
 }
 
-function serialize(schema, entries) {
+function serialize(schema, entries, doc) {
   const serializer = DOMSerializer.fromSchema(schema);
   const frag = document.createDocumentFragment();
-  entries.forEach(({ node }) => frag.append(serializer.serializeFragment(node.content)));
+  entries.forEach(({ node, pos }) => {
+    const part = serializer.serializeFragment(node.content);
+    if (doc && doc.resolve(pos).parent.type.name === 'list_item') {
+      part.firstElementChild?.setAttribute(LIST_ITEM_START, '');
+    }
+    frag.append(part);
+  });
   return frag;
 }
 
@@ -193,7 +200,7 @@ function canDiff(entries, reference) {
 function toHtml(fragment) {
   const div = document.createElement('div');
   div.append(fragment);
-  return div.innerHTML.replace(/ (?:da-diff-added|dadiffadded|data-id|dataid)="[^"]*"/g, '');
+  return div.innerHTML.replace(/ (?:da-diff-added|dadiffadded|data-id|dataid|data-list-item-start)="[^"]*"/g, '');
 }
 
 let htmlDiff;
@@ -324,7 +331,7 @@ class GroupCardView {
         return;
       }
       const content = el('div', 'diff-group-side-content');
-      content.append(serialize(schema, entries));
+      content.append(serialize(schema, entries, this.view.state.doc));
       side.append(content);
       const [reference, referenceLabel] = bases.length ? [bases, BASE_LABEL] : [other, otherLabel];
       if (canDiff(entries, reference)) {

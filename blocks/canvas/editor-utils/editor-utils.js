@@ -268,6 +268,21 @@ export function extractCursors(view) {
 // pair, the content of a lone node. The hidden second half of a pair goes.
 // The node views render a block as a bare table, but prose2aem only turns a
 // table inside a .tableWrapper into a block, so each table gets its wrapper back.
+const LIST_ITEM_START = 'data-list-item-start';
+
+function splitListItems(content) {
+  const segments = [];
+  [...content.childNodes].forEach((node) => {
+    if (node.nodeType === 1 && node.hasAttribute(LIST_ITEM_START)) {
+      node.removeAttribute(LIST_ITEM_START);
+      segments.push([]);
+    }
+    if (!segments.length) segments.push([]);
+    segments.at(-1).push(node);
+  });
+  return segments;
+}
+
 function unwrapDiffViews(root) {
   const emptied = new Set();
   const dropped = (el) => {
@@ -283,6 +298,18 @@ function unwrapDiffViews(root) {
       return;
     }
     wrapTablesInWrappers(local);
+    const segments = splitListItems(local);
+    const item = card.parentElement?.closest('li');
+    if (item && card.parentElement === item && segments.length > 1) {
+      card.replaceWith(...segments[0]);
+      segments.slice(1).reduce((anchor, nodes) => {
+        const next = item.ownerDocument.createElement('li');
+        next.append(...nodes);
+        anchor.after(next);
+        return next;
+      }, item);
+      return;
+    }
     card.replaceWith(...local.childNodes);
   });
   root.querySelectorAll('.loc-tabbed-container').forEach((container) => {
