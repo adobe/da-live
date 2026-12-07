@@ -214,7 +214,7 @@ for targets, required test documents, coverage, and safety.
 | `pr-title.yaml` | Pull request opened or edited | Conventional Commits check on the title |
 | `playwright.yml` | Pull requests, push to `main`, manual | E2E against the da-admin backend |
 | `playwright-hlx.yml` | Pull requests, push to `main`, manual | E2E against the Helix backend |
-| `playwright-accessibility.yml` | Pull requests, push to `main`, nightly, manual | Accessibility tooling fixtures, then an audit of the deployed branch |
+| `playwright-accessibility.yml` | Pull requests, push to `main`, nightly, manual | Accessibility tooling fixtures, then a non-blocking audit of the deployed branch, with results posted as a PR comment |
 | `cleanup.yml` | Every 6 hours, manual | Sweeper for stale E2E content |
 
 The E2E workflows upload the Playwright report as an artifact. Download it from the workflow run to inspect a failure.

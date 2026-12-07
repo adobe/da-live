@@ -102,9 +102,11 @@ through. The guard is not a backend-level zero-write guarantee.
    Sync has deployed the branch by then.
 
 The live audit never blocks a merge: findings, or a failed sign-in or journey, keep the
-job green and add an "Accessibility audit" warning to the run. Read the results in the
-run's warning and the `accessibility-report` artifact. A failing tooling fixture still
-fails the job, since it means the suite itself is broken.
+job green and add an "Accessibility audit" warning to the run. On pull requests, the
+job also posts the results as one PR comment, updated on every run: the outcome, rules
+that failed, are known, or need review, and each new violation with its targets. The
+full results are in the `accessibility-report` artifact. A failing tooling fixture
+still fails the job, since it means the suite itself is broken.
 
 The nightly run catches regressions shipped by da-nx, which no PR here covers. In CI,
 a failed sign-in or live journey is retried once and reported as `FLAKY` if it then

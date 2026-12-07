@@ -2,7 +2,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { test, expect } from '@playwright/test';
-import { buildSummary, formatSummary } from '../helpers/summary.js';
+import { buildSummary, formatMarkdown, formatSummary } from '../helpers/summary.js';
 import { knownIssueKey } from '../known-issues.js';
 import SummaryReporter from '../summary-reporter.js';
 
@@ -102,6 +102,42 @@ test('formats a deterministic failure-first table without terminal control chara
   expect(output).toContain('| Status');
   expect(output).toContain('not counted as passes');
   expect(output).not.toContain('\u001b');
+});
+
+test('pull request markdown leads with the outcome and lists only rows needing attention', () => {
+  const violation = {
+    ...rule('button-name'),
+    help: 'Buttons must have discernible text',
+    helpUrl: 'https://dequeuniversity.com/rules/axe/4.14/button-name',
+    nodes: [{ target: [['nx-nav', 'button']] }],
+  };
+  const markdown = formatMarkdown(buildSummary([{
+    ...record([scan({
+      violations: [violation],
+      known: [rule('region', ['best-practice'])],
+      incomplete: [rule('region', ['best-practice'])],
+      passes: [rule('image-alt')],
+    })], 'failed'),
+    title: 'Canvas | toolbar',
+  }]));
+  expect(markdown.split('\n')[0]).toBe('### Accessibility audit: 1 rule with new violations');
+  // A known rule with review findings still counts as needing manual review.
+  expect(markdown).toContain('1 rule passed, 1 with known issues, 1 needing manual review');
+  expect(markdown).toContain('| FAILED | button-name | WCAG A/AA | 1 | 0 | 0 | 1 |');
+  expect(markdown).toContain('| KNOWN | region | Best practice |');
+  expect(markdown).toContain('| FAILED | Canvas \\| toolbar | Test journey |');
+  expect(markdown).not.toContain('image-alt');
+  expect(markdown).toContain('- **button-name** on page 1: [Buttons must have discernible text]'
+    + '(https://dequeuniversity.com/rules/axe/4.14/button-name). Targets: `nx-nav >>> button`');
+  expect(markdown).not.toContain('part of the audit did not run');
+});
+
+test('pull request markdown separates broken journeys and missing scans from clean results', () => {
+  const broken = formatMarkdown(buildSummary([record([scan({ passes: [rule('image-alt')] })], 'failed')]));
+  expect(broken.split('\n')[0]).toBe('### Accessibility audit: no new violations');
+  expect(broken).toContain('1 journey failed without new violations, so part of the audit did not run');
+  const empty = formatMarkdown(buildSummary([record([], 'failed')]));
+  expect(empty.split('\n')[0]).toBe('### Accessibility audit: no scans completed');
 });
 
 test('reporter uses only the final attempt and handles body and file attachments', async () => {

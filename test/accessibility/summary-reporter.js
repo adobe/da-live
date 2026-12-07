@@ -1,5 +1,5 @@
-import { readFileSync } from 'node:fs';
-import { buildSummary, formatSummary } from './helpers/summary.js';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { buildSummary, formatMarkdown, formatSummary } from './helpers/summary.js';
 import KNOWN_ISSUES from './known-issues.js';
 
 export default class AccessibilitySummaryReporter {
@@ -62,7 +62,12 @@ export default class AccessibilitySummaryReporter {
   }
 
   onEnd() {
-    console.info(formatSummary(this.getSummary()));
+    const summary = this.getSummary();
+    console.info(formatSummary(summary));
+    // CI posts this file as the pull request comment.
+    if (process.env.A11Y_SUMMARY_FILE) {
+      writeFileSync(process.env.A11Y_SUMMARY_FILE, formatMarkdown(summary));
+    }
   }
 
   printsToStdio() {
