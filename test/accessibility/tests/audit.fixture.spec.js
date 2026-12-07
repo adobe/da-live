@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { scan, formatFindings, partitionViolations } from '../helpers/audit.js';
+import { scan, checkReflow, formatFindings, partitionViolations } from '../helpers/audit.js';
 
 test('detects an unnamed control in nested open shadow roots and preserves its target path', async ({ page, context }, testInfo) => {
   await context.route('**/*', (route) => route.abort());
@@ -53,7 +53,7 @@ test('known issues match rule, screen, and target-path prefix only', () => {
     { id: 'button-name', nodes: [node('nx-toast', 'button')] },
   ];
   const issues = [{ rule: 'color-contrast', scenarios: ['canvas'], target: ['nx-toast'] }];
-  const canvas = partitionViolations(violations, 'canvas', issues);
+  const canvas = partitionViolations(violations, { scenario: 'canvas' }, issues);
   expect(canvas.known).toEqual([{ id: 'color-contrast', nodes: [node('nx-toast', '.cta')] }]);
   expect(canvas.violations).toEqual([
     { id: 'color-contrast', nodes: [node('nx-nav', '.cta')] },
@@ -61,8 +61,39 @@ test('known issues match rule, screen, and target-path prefix only', () => {
   ]);
   expect(canvas.matched).toEqual(['color-contrast: nx-toast']);
   // The same finding on a screen the entry does not cover is a new violation.
-  const browse = partitionViolations(violations, 'browse', issues);
+  const browse = partitionViolations(violations, { scenario: 'browse' }, issues);
   expect(browse.known).toEqual([]);
   expect(browse.violations).toEqual(violations);
   expect(browse.matched).toEqual([]);
+});
+
+test('a known issue limited to variants applies only to those views', () => {
+  const violations = [{ id: 'color-contrast', nodes: [{ target: [['nx-nav', '.cta']] }] }];
+  const issue = { rule: 'color-contrast', scenarios: ['canvas'], target: ['nx-nav'] };
+  const issues = [{ ...issue, variants: ['dark'] }];
+  const dark = partitionViolations(violations, { scenario: 'canvas', variant: 'dark' }, issues);
+  expect(dark.violations).toEqual([]);
+  expect(dark.matched).toEqual(['color-contrast: nx-nav [dark]']);
+  // The default light view and other variants still fail on the same element.
+  for (const variant of [undefined, 'narrow']) {
+    expect(partitionViolations(violations, { scenario: 'canvas', variant }, issues).violations)
+      .toEqual(violations);
+  }
+});
+
+test('reflow check flags horizontal page scrolling at the current viewport only', async ({ page, context }) => {
+  await context.route('**/*', (route) => route.abort());
+  await page.setViewportSize({ width: 320, height: 640 });
+  await page.setContent('<!doctype html><html lang="en"><body style="margin:0"><div style="width:300px">Fits</div></body></html>');
+  expect(await checkReflow(page)).toMatchObject({ violations: [], passes: [{ id: 'reflow-horizontal-scroll' }] });
+  // Inner scroll containers (editors, tables) are allowed; only the page itself counts.
+  await page.setContent('<!doctype html><html lang="en"><body style="margin:0"><div style="overflow:auto;width:300px"><div style="width:900px">Wide</div></div></body></html>');
+  expect((await checkReflow(page)).violations).toEqual([]);
+  await page.setContent('<!doctype html><html lang="en"><body style="margin:0"><div style="width:600px">Too wide</div></body></html>');
+  const { violations } = await checkReflow(page);
+  expect(violations).toMatchObject([{
+    id: 'reflow-horizontal-scroll',
+    tags: ['wcag21aa', 'wcag1410'],
+    nodes: [{ target: ['html'], failureSummary: 'The page is 600px wide in a 320px viewport.' }],
+  }]);
 });

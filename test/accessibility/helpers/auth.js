@@ -87,9 +87,26 @@ export async function authenticate({ page, context, href, env = process.env, tim
       description: 'the Adobe authentication page',
       check: () => findAuthPage({ page, context }),
     });
-    await fillField({ page: authPage, locator: authPage.getByLabel('Email address'), value: email, timeout });
-    await clickAuth({ page: authPage, locator: authPage.getByRole('button', { name: 'Continue', exact: true }), timeout });
-    await fillField({ page: authPage, locator: authPage.getByLabel(/^(continue with )?password$/i), value: password, timeout });
+    // IMS can re-render the email step once its scripts load and drop a value entered
+    // before that ("Please enter an email address."). Re-enter it until the password
+    // step appears.
+    const emailField = authPage.getByLabel('Email address');
+    const passwordField = authPage.getByLabel(/^(continue with )?password$/i);
+    await waitUntil({
+      timeout,
+      description: 'the Adobe password step',
+      check: async () => {
+        if (await passwordField.isVisible()) return true;
+        const entered = await emailField.isVisible()
+          && await emailField.inputValue({ timeout: 1000 }).catch(() => email);
+        if (entered !== false && entered !== email) {
+          await fillField({ page: authPage, locator: emailField, value: email, timeout });
+          await clickAuth({ page: authPage, locator: authPage.getByRole('button', { name: 'Continue', exact: true }), timeout });
+        }
+        return false;
+      },
+    });
+    await fillField({ page: authPage, locator: passwordField, value: password, timeout });
     await clickAuth({ page: authPage, locator: authPage.locator('[data-id="PasswordPage-ContinueButton"]'), timeout });
     await clickAuth({ page: authPage, locator: authPage.getByLabel(env.AUTH_PROFILE || 'Foundation Internal', { exact: true }), timeout });
     if (authPage !== page) {

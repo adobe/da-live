@@ -1,13 +1,38 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect } from '@playwright/test';
 import KNOWN_ISSUES, { knownIssueKey } from '../known-issues.js';
+import { DEFAULT_VARIANT } from './settings.js';
 
 const TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice'];
 const STATUS = { violations: 'violation', known: 'known', incomplete: 'needs-review' };
 
-// Splits violations into new and known nodes. A known issue applies only on its
-// own screens (`scenarios`); `matched` lists the entries seen, for UNMATCHED reports.
-export function partitionViolations(violations, scenario, knownIssues = KNOWN_ISSUES) {
+// axe has no reflow rule; this reports page-level horizontal scrolling in its result shape.
+const REFLOW_RULE = {
+  id: 'reflow-horizontal-scroll',
+  impact: 'serious',
+  tags: ['wcag21aa', 'wcag1410'],
+  help: 'Page must reflow without horizontal scrolling at 320 CSS pixels',
+  helpUrl: 'https://www.w3.org/WAI/WCAG22/Understanding/reflow.html',
+};
+
+export async function checkReflow(page) {
+  const { scrollWidth, clientWidth } = await page.evaluate(() => ({
+    scrollWidth: document.documentElement.scrollWidth,
+    clientWidth: document.documentElement.clientWidth,
+  }));
+  if (scrollWidth <= clientWidth) return { violations: [], passes: [{ ...REFLOW_RULE, nodes: [{ target: ['html'] }] }] };
+  const failureSummary = `The page is ${scrollWidth}px wide in a ${clientWidth}px viewport.`;
+  return { violations: [{ ...REFLOW_RULE, nodes: [{ target: ['html'], failureSummary }] }], passes: [] };
+}
+
+// Splits violations into new and known nodes. A known issue applies only on its own
+// screens (`scenarios`) and views (`variants`, when set); `matched` lists the entries
+// seen, for UNMATCHED reports.
+export function partitionViolations(
+  violations,
+  { scenario, variant = DEFAULT_VARIANT },
+  knownIssues = KNOWN_ISSUES,
+) {
   const matched = new Set();
   const unknown = [];
   const known = [];
@@ -17,6 +42,7 @@ export function partitionViolations(violations, scenario, knownIssues = KNOWN_IS
       const path = [node.target].flat(Infinity);
       const issue = knownIssues.find((entry) => entry.rule === violation.id
         && entry.scenarios.includes(scenario)
+        && (!entry.variants || entry.variants.includes(variant))
         && entry.target.every((selector, index) => path[index] === selector));
       if (issue) matched.add(knownIssueKey(issue));
       nodes[issue ? 'known' : 'unknown'].push(node);
@@ -41,14 +67,22 @@ export function formatFindings(results) {
   )));
 }
 
-export async function scan({ page, testInfo, name, scenario, knownIssues }) {
+export async function scan({
+  page, testInfo, name, scenario, variant, reflow = false, knownIssues,
+}) {
   const raw = await new AxeBuilder({ page }).withTags(TAGS).analyze();
-  const { matched, ...partition } = partitionViolations(raw.violations, scenario, knownIssues);
+  if (reflow) {
+    const result = await checkReflow(page);
+    raw.violations.push(...result.violations);
+    raw.passes.push(...result.passes);
+  }
+  const context = { scenario, variant };
+  const { matched, ...partition } = partitionViolations(raw.violations, context, knownIssues);
   const results = { ...raw, ...partition };
   const findings = formatFindings(results);
   await testInfo.attach(`${name}.json`, {
     body: JSON.stringify({
-      name, scenario, href: page.url(), knownIssues: matched, results, findings,
+      name, scenario, variant, href: page.url(), knownIssues: matched, results, findings,
     }, null, 2),
     contentType: 'application/json',
   });
@@ -65,8 +99,12 @@ export async function scan({ page, testInfo, name, scenario, knownIssues }) {
   return results;
 }
 
-export async function audit({ page, testInfo, name, scenario }) {
-  const results = await scan({ page, testInfo, name, scenario });
+export async function audit({
+  page, testInfo, name, scenario, variant, reflow,
+}) {
+  const results = await scan({
+    page, testInfo, name, scenario, variant, reflow,
+  });
   // Every new violation fails, regardless of impact. Known issues are reported, and
   // incomplete findings stay marked for manual review instead of becoming passes.
   expect.soft(results.violations, `Accessibility violations in "${name}"`).toEqual([]);

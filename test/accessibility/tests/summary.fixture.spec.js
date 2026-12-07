@@ -38,14 +38,16 @@ test('aggregates applicable rules across checkpoints and puts every failure firs
   expect(summary.inapplicable).toBe(1);
 });
 
-test('distinguishes supplementary best practices and identifies scanned pages', () => {
+test('distinguishes supplementary best practices and identifies scanned pages and variants', () => {
   const summary = buildSummary([record([
     scan({ violations: [rule('region', ['best-practice'])] }),
     scan({ passes: [rule('region', ['best-practice'])] }, 'https://da.live/#/org/site'),
+    { ...scan({ passes: [rule('region', ['best-practice'])] }), variant: 'dark' },
   ])]);
   expect(summary.rows.find((row) => row.check === 'region'))
-    .toMatchObject({ scope: 'Best practice', status: 'FAILED', pages: '1, 2' });
+    .toMatchObject({ scope: 'Best practice', status: 'FAILED', pages: '1, 2, 3' });
   expect(formatSummary(summary)).toContain('Page 2: https://da.live/#/org/site');
+  expect(formatSummary(summary)).toContain('Page 3: https://da.live/canvas#/org/site/doc (dark)');
 });
 
 test('never counts synthetic fixture violations or absent scan evidence as application passes', () => {
@@ -77,9 +79,11 @@ test('flags known issues that matched nothing on a scanned screen they apply to'
   const seen = issue('html-has-lang', ['canvas', 'browse']);
   const fixed = issue('page-has-heading-one', ['canvas']);
   const unscanned = issue('region', ['browse']);
+  const darkOnly = { ...issue('color-contrast', ['canvas']), variants: ['dark'] };
   const summary = buildSummary([record([
     { ...scan({ known: [rule('html-has-lang')] }), knownIssues: [knownIssueKey(seen)] },
-  ])], [seen, fixed, unscanned]);
+  ])], [seen, fixed, unscanned, darkOnly]);
+  // No dark scan ran, so the dark-only entry cannot be judged.
   expect(summary.rows.filter((row) => row.status === 'UNMATCHED').map((row) => row.check))
     .toEqual([knownIssueKey(fixed)]);
   expect(summary.rows[0]).toMatchObject({ status: 'UNMATCHED', scope: 'Known issue' });

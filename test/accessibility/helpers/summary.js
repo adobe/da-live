@@ -1,3 +1,4 @@
+import { DEFAULT_VARIANT } from './settings.js';
 import { knownIssueKey } from '../known-issues.js';
 
 const STATUS_ORDER = {
@@ -52,10 +53,13 @@ export function buildSummary(records, knownIssues = []) {
     if (record.project === 'fixtures') return;
     (record.scans || []).forEach((scan) => {
       scans += 1;
-      scanned.add(scan.scenario);
+      const variant = scan.variant || DEFAULT_VARIANT;
+      scanned.add(`${scan.scenario}|${variant}`);
       (scan.knownIssues || []).forEach((key) => matched.add(key));
-      if (!urls.includes(scan.href)) urls.push(scan.href);
-      const page = urls.indexOf(scan.href) + 1;
+      // The same URL in another variant is a separate page, so findings point at it.
+      const label = variant === DEFAULT_VARIANT ? scan.href : `${scan.href} (${variant})`;
+      if (!urls.includes(label)) urls.push(label);
+      const page = urls.indexOf(label) + 1;
       ['violations', 'known', 'incomplete', 'passes'].forEach((category) => {
         (scan.results[category] || []).forEach((finding) => {
           if (!rules.has(finding.id)) {
@@ -100,8 +104,13 @@ export function buildSummary(records, knownIssues = []) {
     status: ruleStatus(row),
     pages: [...row.pages].sort((a, b) => a - b).join(', '),
   }));
-  // Judge an entry only if this run scanned a screen it applies to.
-  knownIssues.filter((issue) => issue.scenarios.some((scenario) => scanned.has(scenario))
+  // Judge an entry only if this run scanned a screen and variant it applies to.
+  const applies = (issue, key) => {
+    const [scenario, variant] = key.split('|');
+    return issue.scenarios.includes(scenario)
+      && (!issue.variants || issue.variants.includes(variant));
+  };
+  knownIssues.filter((issue) => [...scanned].some((key) => applies(issue, key))
     && !matched.has(knownIssueKey(issue))).forEach((issue) => rows.push({
     status: 'UNMATCHED', check: knownIssueKey(issue), scope: 'Known issue', passed: 0, failed: 0, known: 0, review: 0, pages: '',
   }));

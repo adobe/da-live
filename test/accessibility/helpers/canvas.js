@@ -11,19 +11,21 @@ export async function selectText({ page, editor }) {
   const paragraph = editor.locator('p').filter({ hasText: /\S/ }).first();
   await expect(paragraph, 'Use a fixture with a plain-text paragraph').toBeVisible();
   await paragraph.scrollIntoViewIfNeeded();
-  // A paragraph's center is often blank space. Measure a real glyph without
-  // changing DOM selection, then double-click it using the browser's mouse API.
+  // A paragraph's center is often blank space, and in a view that does not reflow its
+  // first glyphs can sit off-screen. Measure an on-screen glyph without changing DOM
+  // selection, then double-click it using the browser's mouse API.
   const point = await paragraph.evaluate((element) => {
     const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+    const range = document.createRange();
     for (let text = walker.nextNode(); text; text = walker.nextNode()) {
-      const offset = text.textContent.search(/\S/);
-      if (offset >= 0) {
-        const range = document.createRange();
-        range.setStart(text, offset);
-        range.setEnd(text, offset + 1);
-        const rect = range.getBoundingClientRect();
-        if (rect.width && rect.height) {
-          return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
+      for (let offset = 0; offset < text.length; offset += 1) {
+        if (/\S/.test(text.data[offset])) {
+          range.setStart(text, offset);
+          range.setEnd(text, offset + 1);
+          const rect = range.getBoundingClientRect();
+          if (rect.width && rect.height && rect.left >= 0 && rect.right <= window.innerWidth) {
+            return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
+          }
         }
       }
     }

@@ -1,8 +1,10 @@
 // Violations the app already has. A listed finding is reported as KNOWN and does
 // not fail the live audit; anything else does. `scenarios` limits an entry to the
-// screens it occurs on (`canvas`, `editor`, `browse`). `target` must match the
-// start of axe's node target path (shadow hosts first). An entry that matches
-// nothing on a scanned screen is reported as UNMATCHED: remove it once fixed.
+// screens it occurs on (`canvas`, `editor`, `browse`); optional `variants` limits it
+// to views (`default`, `dark`, `narrow`; see settings.js), otherwise it applies to all.
+// `target` must match the start of axe's node target path (shadow hosts first). An
+// entry that matches nothing on a scanned screen and view is reported as UNMATCHED:
+// remove it once fixed.
 export default [
   {
     rule: 'color-contrast',
@@ -52,8 +54,35 @@ export default [
     target: ['html'],
     reason: 'The browse page has no level-one heading.',
   },
+  {
+    rule: 'reflow-horizontal-scroll',
+    scenarios: ['canvas', 'editor', 'browse'],
+    variants: ['narrow'],
+    target: ['html'],
+    reason: 'At 320 px wide every screen scrolls horizontally (canvas 624 px, editor 462 px, browse 401 px).',
+  },
+  {
+    rule: 'scrollable-region-focusable',
+    scenarios: ['canvas'],
+    variants: ['narrow'],
+    target: ['ew-editor-doc', '.ew-editor-doc'],
+    reason: 'At 320 px wide the canvas document scrolls but cannot be reached by keyboard.',
+  },
+  {
+    rule: 'target-size',
+    scenarios: ['canvas', 'editor', 'browse'],
+    target: ['nx-toast', '.close'],
+    reason: 'The toast close button is smaller than 24 px (nx-toast, da-nx). Intermittent: only when a toast is showing during the scan, so UNMATCHED alone does not mean fixed.',
+  },
+  {
+    rule: 'button-name',
+    scenarios: ['editor'],
+    variants: ['narrow'],
+    target: ['da-title', 'da-prepare', '.da-prepare-toggle'],
+    reason: 'At 320 px wide the prepare menu toggle has no accessible name. Intermittent (seen in 1 of 2 runs), so UNMATCHED alone does not mean fixed.',
+  },
 ];
 
-export function knownIssueKey({ rule, target }) {
-  return `${rule}: ${target.join(' > ')}`;
+export function knownIssueKey({ rule, target, variants }) {
+  return `${rule}: ${target.join(' > ')}${variants ? ` [${variants.join(', ')}]` : ''}`;
 }

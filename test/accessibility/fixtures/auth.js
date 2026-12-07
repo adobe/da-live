@@ -20,7 +20,7 @@ function appHtml(mode) {
     </script></body></html>`;
 }
 
-function authHtml(email) {
+function authHtml(email, resetEmailOnce) {
   return `<!doctype html><html lang="en"><title>IMS fixture</title><body>
     <div id="form"><label>Email address<input></label><button>Continue</button></div>
     <script>
@@ -39,7 +39,15 @@ function authHtml(email) {
         return input.value === expected && input.dataset.input && input.dataset.change;
       }
       track(document.querySelector('input'));
+      // Simulates IMS loading its scripts after the email was entered and dropping it.
+      let resets = ${resetEmailOnce ? 1 : 0};
       document.querySelector('button').onclick = () => {
+        if (resets) {
+          resets -= 1;
+          Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')
+            .set.call(document.querySelector('input'), '');
+          return;
+        }
         if (!filled(${JSON.stringify(email)})) return;
         form.innerHTML = '<label>Continue with password<input type="password"></label>'
           + '<button data-id="PasswordPage-ContinueButton">Continue</button>';
@@ -53,7 +61,9 @@ function authHtml(email) {
     </script></body></html>`;
 }
 
-export async function authFixture({ page, context, mode = 'manual', email = 'da-test@adobetest.com' }) {
+export async function authFixture(options) {
+  const { page, context, mode = 'manual', email = 'da-test@adobetest.com' } = options;
+  const { resetEmailOnce = false } = options;
   const requests = [];
   await context.route('**/*', (route) => {
     const href = route.request().url();
@@ -66,7 +76,9 @@ export async function authFixture({ page, context, mode = 'manual', email = 'da-
       </script>` : appHtml(mode);
       return route.fulfill({ contentType: 'text/html', body });
     }
-    if (href === AUTH_HREF) return route.fulfill({ contentType: 'text/html', body: authHtml(email) });
+    if (href === AUTH_HREF) {
+      return route.fulfill({ contentType: 'text/html', body: authHtml(email, resetEmailOnce) });
+    }
     return route.abort();
   });
   await page.goto(HREF);

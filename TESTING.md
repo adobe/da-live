@@ -186,9 +186,10 @@ test('Create document', async ({ page }, workerInfo) => {
 ## 4. Accessibility tests
 
 A separate Playwright + axe suite in `test/accessibility/` checks WCAG 2.2 AA and
-best-practice rules, plus keyboard journeys in the canvas editor. It only reads
-dedicated documents in `da-testautomation/ew-a11y-test` and never creates or
-cleans up content.
+best-practice rules, plus keyboard journeys in the canvas editor. Every page is
+scanned in light desktop, dark mode, and a 320 px viewport that also checks reflow.
+It only reads dedicated documents in `da-testautomation/ew-a11y-test` and never
+creates or cleans up content.
 
 ```bash
 npm run test:accessibility:install   # dependencies and Chromium

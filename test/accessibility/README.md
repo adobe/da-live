@@ -3,7 +3,7 @@
 Playwright + axe checks in Chromium, targeting **WCAG 2.2 Level AA** plus
 supplementary best-practice rules, and keyboard journeys for the canvas editor.
 A pass is not a conformance assessment: focus not being obscured, dragging
-alternatives, authentication, zoom/reflow, and screen-reader behavior still need
+alternatives, authentication, text resize, and screen-reader behavior still need
 manual review.
 
 ## Run
@@ -31,6 +31,20 @@ By default the live suite audits dedicated documents that only it uses:
 | `/canvas#/da-testautomation/ew-a11y-test/a11y-general` | Loaded document, selection toolbar, link dialog, block-type picker, keyboard focus |
 | `/edit#/da-testautomation/ew-a11y-test/a11y-general` | Loaded classic editor |
 | `/#/da-testautomation/ew-a11y-test` | Browse listing |
+
+Each URL is scanned in three views (`VARIANTS` in `helpers/settings.js`):
+
+| View | Setup | Checks |
+| --- | --- | --- |
+| `default` | Light, 1280×1024 | Every journey above |
+| `dark` | `prefers-color-scheme: dark` | Loaded page; on canvas also the selection toolbar. Covers dark-mode contrast (1.4.3, 1.4.11) |
+| `narrow` | Light, 320×640 | Same scans, plus a reflow check: the page must not scroll horizontally at 320 CSS px, which equals 1280 px at 400% zoom (1.4.10) |
+
+Each variant test first confirms the view is active (the `dark-scheme` body class,
+or the 320 px viewport), so a page that ignores the setting fails rather than
+being scanned in the wrong view. The reflow check is reported as the
+`reflow-horizontal-scroll` rule; scroll containers inside the page (editors,
+tables) are allowed.
 
 The origin follows the E2E suite (`test/e2e/utils/env.js`):
 
@@ -65,17 +79,18 @@ Don't edit these documents for other purposes: every run depends on them.
 ### Not covered
 
 Sheet, form, config, permissions, media, the start page, browse dialogs (new,
-actions, search), and canvas panels/chat are not audited. All scans run in light
-mode at 1280×1024, so dark-mode contrast and reflow are untested. Each new screen
-needs a target route and a readiness check before it can be added.
+actions, search), and canvas panels/chat are not audited. Keyboard journeys run
+only in the default view. Each new screen needs a target route and a readiness
+check before it can be added.
 
 ## Results
 
 Every new violation fails, whatever its impact. Violations the app already has are
-listed in `known-issues.js` (axe rule, the screens it occurs on, and the start of the
-target path). They are reported as `KNOWN` and do not fail. An entry that matches
-nothing on a scanned screen it applies to is reported as `UNMATCHED`: the issue is
-probably fixed (or a journey stopped before reaching it), so remove the entry.
+listed in `known-issues.js` (axe rule, the screens it occurs on, optionally the views,
+and the start of the target path). They are reported as `KNOWN` and do not fail. An
+entry that matches nothing on a scanned screen and view it applies to is reported as
+`UNMATCHED`: the issue is probably fixed (or a journey stopped before reaching it), so
+remove the entry.
 `needs-review` findings are reported but do not fail.
 
 After a run, the console shows a table of rules and journeys with failures first.

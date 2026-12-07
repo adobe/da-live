@@ -20,6 +20,12 @@ test('automatic redirect and a custom account', async ({ page, context }) => {
   await expect(page).toHaveURL(HREF);
 });
 
+test('re-enters an email that the sign-in page dropped while loading', async ({ page, context }) => {
+  const fixture = await authFixture({ page, context, resetEmailOnce: true });
+  await authenticate({ ...fixture, env: { TEST_PASSWORD: PASSWORD } });
+  await expect(page).toHaveURL(HREF);
+});
+
 test('authentication popup', async ({ page, context }) => {
   const fixture = await authFixture({ page, context, mode: 'popup', email: 'legacy@example.com' });
   await authenticate({ ...fixture, env: { AUTH_EMAIL: 'legacy@example.com', TEST_PASSWORD: PASSWORD } });

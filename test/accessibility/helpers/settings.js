@@ -10,6 +10,14 @@ export const DEFAULT_PATHS = [
   '/#/da-testautomation/ew-a11y-test',
 ];
 
+// Every target is scanned in the default light desktop view, and again in each variant.
+// `narrow` is 320 CSS px wide: WCAG 1.4.10 reflow, equivalent to 1280 px at 400% zoom.
+export const DEFAULT_VARIANT = 'default';
+export const VARIANTS = {
+  dark: { use: { colorScheme: 'dark' } },
+  narrow: { use: { viewport: { width: 320, height: 640 } }, reflow: true },
+};
+
 // Mirrors test/e2e/utils/env.js: a PR branch is audited on its AEM preview.
 export function getOrigin(env = process.env) {
   if (env.A11Y_ORIGIN) return env.A11Y_ORIGIN.replace(/\/+$/, '');
