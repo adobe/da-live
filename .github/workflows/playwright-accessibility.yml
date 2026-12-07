@@ -65,8 +65,9 @@ jobs:
       if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
       env:
         A11Y_BRANCH: ${{ github.head_ref || github.ref_name }}
-        AUTH_EMAIL: ${{ vars.A11Y_AUTH_EMAIL || 'da-test@adobetest.com' }}
-        AUTH_PROFILE: ${{ vars.A11Y_AUTH_PROFILE || 'Foundation Internal' }}
+        # Unset variables arrive empty; helpers/auth.js holds the default account.
+        AUTH_EMAIL: ${{ vars.A11Y_AUTH_EMAIL }}
+        AUTH_PROFILE: ${{ vars.A11Y_AUTH_PROFILE }}
         TEST_PASSWORD: ${{ secrets.TEST_PASSWORD }}
         A11Y_SUMMARY_FILE: ${{ runner.temp }}/accessibility-summary.md
       run: npm run test:accessibility:live
