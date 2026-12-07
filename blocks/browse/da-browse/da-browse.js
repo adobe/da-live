@@ -629,6 +629,7 @@ export default class DaBrowse extends LitElement {
   render() {
     const search = this._search;
     return html`
+      <h1 class="da-browse-title">${this.details.fullpath.split('/').pop()}</h1>
       <da-browse-header exportparts="chat-btn"
         .details=${this.details}
         .chatEnabled=${this._chatEnabled}
