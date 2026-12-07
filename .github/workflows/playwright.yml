@@ -25,6 +25,18 @@ jobs:
         node-version: lts/*
     - name: Install dependencies
       run: cd test/e2e && npm ci
+    - name: Get Playwright version
+      id: playwright
+      run: echo "version=$(cd test/e2e && node -p "require('@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
+    # Shared with playwright-hlx.yml and playwright-accessibility.yml: keep key and paths identical.
+    - name: Cache Playwright Chromium
+      uses: actions/cache@v4
+      with:
+        path: |
+          ~/.cache/ms-playwright/chromium-*
+          ~/.cache/ms-playwright/chromium_headless_shell-*
+          ~/.cache/ms-playwright/ffmpeg-*
+        key: playwright-chromium-${{ runner.os }}-${{ steps.playwright.outputs.version }}
     - name: Install Playwright Browsers
       run: cd test/e2e && npx playwright install --with-deps
     - name: Run Playwright tests

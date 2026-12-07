@@ -33,6 +33,18 @@ jobs:
         cache-dependency-path: test/accessibility/package-lock.json
     - name: Install dependencies
       run: npm --prefix test/accessibility ci
+    - name: Get Playwright version
+      id: playwright
+      run: echo "version=$(cd test/accessibility && node -p "require('@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
+    # Shared with playwright.yml and playwright-hlx.yml: keep key and paths identical.
+    - name: Cache Playwright Chromium
+      uses: actions/cache@v4
+      with:
+        path: |
+          ~/.cache/ms-playwright/chromium-*
+          ~/.cache/ms-playwright/chromium_headless_shell-*
+          ~/.cache/ms-playwright/ffmpeg-*
+        key: playwright-chromium-${{ runner.os }}-${{ steps.playwright.outputs.version }}
     - name: Install Playwright Chromium
       run: npm --prefix test/accessibility exec -- playwright install --with-deps chromium
     - name: Validate audit tooling (not an application audit)
