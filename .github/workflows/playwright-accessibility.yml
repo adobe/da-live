@@ -1,0 +1,53 @@
+name: Playwright Accessibility Tests
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+  # Nightly on main: catches regressions shipped by da-nx, which no PR here covers.
+  schedule:
+    - cron: '0 5 * * *'
+  pull_request:
+    types: [opened, synchronize, reopened]
+
+permissions:
+  contents: read
+
+# Read-only journeys on dedicated documents, so branches can run in parallel.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.head_ref || github.ref_name }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Accessibility audit
+    timeout-minutes: 30
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v4
+    - uses: actions/setup-node@v4
+      with:
+        node-version: lts/*
+        cache: npm
+        cache-dependency-path: test/accessibility/package-lock.json
+    - name: Install dependencies
+      run: npm --prefix test/accessibility ci
+    - name: Install Playwright Chromium
+      run: npm --prefix test/accessibility exec -- playwright install --with-deps chromium
+    - name: Validate audit tooling (not an application audit)
+      run: npm run test:accessibility
+    - name: Audit the deployed branch
+      # Fork PRs receive no secrets and have no preview in this repository.
+      if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+      env:
+        A11Y_BRANCH: ${{ github.head_ref || github.ref_name }}
+        AUTH_EMAIL: ${{ vars.A11Y_AUTH_EMAIL || 'da-test@adobetest.com' }}
+        AUTH_PROFILE: ${{ vars.A11Y_AUTH_PROFILE || 'Foundation Internal' }}
+        TEST_PASSWORD: ${{ secrets.TEST_PASSWORD }}
+      run: npm run test:accessibility:live
+    - uses: actions/upload-artifact@v4
+      if: always()
+      with:
+        name: accessibility-report
+        path: test/accessibility/playwright-report/
+        retention-days: 30

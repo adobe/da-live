@@ -1,0 +1,107 @@
+# Accessibility tests
+
+Playwright + axe checks in Chromium, targeting **WCAG 2.2 Level AA** plus
+supplementary best-practice rules, and keyboard journeys for the canvas editor.
+A pass is not a conformance assessment: focus not being obscured, dragging
+alternatives, authentication, zoom/reflow, and screen-reader behavior still need
+manual review.
+
+## Run
+
+From the `da-live` root (Node 22.13+):
+
+```sh
+npm run test:accessibility:install   # suite dependencies and Chromium
+npm run test:accessibility           # offline tooling fixtures (no app, no login)
+npm run test:accessibility:live      # audit the app (needs TEST_PASSWORD)
+npm run test:accessibility:report    # open the last HTML report
+```
+
+Put credentials in `test/accessibility/.env` (ignored; see `.env.example`) or
+export them. Shell values win. Credentials are entered only on HTTPS Adobe
+authentication hosts. CI runs the live audit on every pull request from this
+repository, so running it locally is optional.
+
+## What is audited
+
+By default the live suite audits dedicated documents that only it uses:
+
+| URL path | Journey |
+| --- | --- |
+| `/canvas#/da-testautomation/ew-a11y-test/a11y-general` | Loaded document, selection toolbar, link dialog, block-type picker, keyboard focus |
+| `/edit#/da-testautomation/ew-a11y-test/a11y-general` | Loaded classic editor |
+| `/#/da-testautomation/ew-a11y-test` | Browse listing |
+
+The origin follows the E2E suite (`test/e2e/utils/env.js`):
+
+- `GITHUB_HEAD_REF=<branch>`: `https://<branch>--da-live--adobe.aem.live`
+- unset: `https://da.live`
+- `A11Y_ORIGIN`: use this origin instead.
+- `A11Y_TEST_URLS`: whitespace-separated full URLs that replace the defaults.
+
+A local dev server (`aem up`) can't be audited live: da-nx sends `localhost` sign-in
+to Adobe's stage IMS, where the test account doesn't exist, and the suite only enters
+credentials on production IMS. To audit unmerged app changes, push the branch and
+set `GITHUB_HEAD_REF=<branch>` to audit its preview.
+
+Only localhost, `da.live`, and `*--da-live--*.aem.page|live` origins are accepted.
+Supported routes are `/canvas`, `/edit`, and `/` (browse); a new screen type needs
+a readiness check in `helpers/readiness.js` first.
+
+### Test documents
+
+The live suite does not create its content; these must exist in
+`da-testautomation/ew-a11y-test` and be **editable** by the test account
+(`AUTH_EMAIL`), since the canvas journeys require an editable toolbar:
+
+- `a11y-general`: at least one plain-text paragraph (no link or formatting on its
+  first characters). The journeys double-click its first non-empty paragraph to
+  open the selection toolbar.
+- The `ew-a11y-test` folder itself must list at least one item, so browse renders
+  real rows rather than an empty state.
+
+Don't edit these documents for other purposes: every run depends on them.
+
+### Not covered
+
+Sheet, form, config, permissions, media, the start page, browse dialogs (new,
+actions, search), and canvas panels/chat are not audited. All scans run in light
+mode at 1280×1024, so dark-mode contrast and reflow are untested. Each new screen
+needs a target route and a readiness check before it can be added.
+
+## Results
+
+Every new violation fails, whatever its impact. Violations the app already has are
+listed in `known-issues.js` (axe rule, the screens it occurs on, and the start of the
+target path). They are reported as `KNOWN` and do not fail. An entry that matches
+nothing on a scanned screen it applies to is reported as `UNMATCHED`: the issue is
+probably fixed (or a journey stopped before reaching it), so remove the entry.
+`needs-review` findings are reported but do not fail.
+
+After a run, the console shows a table of rules and journeys with failures first.
+Rules that never applied are counted separately, not as passes. Each scan attaches
+its URL and full axe results to the HTML report.
+
+## Safety
+
+The journeys select existing text and open/dismiss the toolbar, link dialog, and
+picker; they never format, type, or save. A guard blocks content-changing
+ProseMirror transactions and native input/paste/drop, and fails the test if the
+document changes. Changes from other collaborators arriving through Y.js are let
+through. The guard is not a backend-level zero-write guarantee.
+
+## CI
+
+`.github/workflows/playwright-accessibility.yml` runs on pull requests, pushes to
+`main`, nightly, and manually. One job runs:
+
+1. the offline tooling fixtures, without credentials;
+2. the live audit of the deployed branch (`main` audits `https://da.live`), using the
+   `TEST_PASSWORD` secret (optional repository variables: `A11Y_AUTH_EMAIL`,
+   `A11Y_AUTH_PROFILE`). It is skipped for fork PRs. Like E2E, it assumes AEM Code
+   Sync has deployed the branch by then.
+
+The nightly run catches regressions shipped by da-nx, which no PR here covers. In CI,
+a failed sign-in or live journey is retried once and reported as `FLAKY` if it then
+passes. Traces are disabled in CI because artifacts are public and traces contain
+tokens. The HTML report (with failure screenshots) is kept for 30 days.

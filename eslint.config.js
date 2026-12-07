@@ -7,6 +7,10 @@ export default defineConfig([
     'eslint.config.js',
     '**/deps',
     'test/e2e',
+    'test/accessibility/playwright-report/**',
+    'test/accessibility/test-results/**',
+    'test/accessibility/blob-report/**',
+    'test/accessibility/.auth/**',
     'coverage',
     '.claude',
   ]),
@@ -95,6 +99,17 @@ export default defineConfig([
   },
   source,
   test,
+  {
+    files: ['test/accessibility/**/*.js'],
+    languageOptions: { globals: globals.node },
+    rules: {
+      'import/no-extraneous-dependencies': ['error', { devDependencies: true }],
+      // Root CI lints before this independent test package is installed.
+      'import/no-unresolved': ['error', {
+        ignore: ['^@axe-core/playwright$', '^@playwright/test$'],
+      }],
+    },
+  },
   {
     // Allow console and relax a few rules in test files
     files: ['test/**/*.js'],
