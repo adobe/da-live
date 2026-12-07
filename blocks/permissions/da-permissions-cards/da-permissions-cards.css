@@ -138,22 +138,11 @@ nx-pills {
 }
 
 #permission-comment-text {
-  margin: 0 0 var(--s2-spacing-100);
+  margin: 0;
   white-space: pre-wrap;
 }
 
-.comment-close {
-  min-height: 24px;
-  padding: 0;
-  border: none;
-  background: none;
-  color: var(--s2-blue-1000);
-  cursor: pointer;
-  text-decoration: underline;
-}
-
-.permission-comment:focus-visible,
-.comment-close:focus-visible {
+.permission-comment:focus-visible {
   border-radius: 2px;
   outline: 2px solid var(--s2-blue-1000);
   outline-offset: 2px;

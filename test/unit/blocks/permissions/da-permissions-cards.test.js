@@ -351,7 +351,7 @@ describe('da-permissions-cards', () => {
       });
     });
 
-    it('toggles or closes explicitly without changing permissions', async () => {
+    it('toggles without changing permissions', async () => {
       const original = el.slots;
       const events = [];
       el.addEventListener('permissions-remove', () => events.push('remove'));
@@ -361,12 +361,6 @@ describe('da-permissions-cards', () => {
       trigger.click();
       await settleComment(el);
       expect(popover().open).to.equal(false);
-      trigger.click();
-      await settleComment(el);
-      popover().querySelector('button').click();
-      await settleComment(el);
-      expect(popover().open).to.equal(false);
-      expect(el.shadowRoot.activeElement).to.equal(trigger);
       expect(el.slots).to.equal(original);
       expect(events).to.deep.equal([]);
     });

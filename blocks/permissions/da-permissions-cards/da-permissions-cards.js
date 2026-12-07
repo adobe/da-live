@@ -202,7 +202,6 @@ class DaPermissionsCards extends LitElement {
       @focusout=${this._onCommentFocusOut}
     >
       <p id="permission-comment-text">${this._comment?.text}</p>
-      <button type="button" class="comment-close" aria-label="Close comment" @click=${() => this._closeComment(true)}>Close</button>
     </nx-popover>`;
   }
 
