@@ -133,17 +133,21 @@ through. The guard is not a backend-level zero-write guarantee.
 files or `test/e2e/` skip it. One job runs:
 
 1. the offline tooling fixtures, without credentials;
-2. the live audit of the deployed branch (`main` audits `https://da.live`), using the
+2. on pull requests from this repository and pushes to `main`, a wait until the
+   deployed branch serves the pushed commit (`wait-for-deploy.js`).
+   It compares the JS and CSS files the push changed with what the preview serves,
+   for up to 5 minutes. If AEM Code Sync hasn't deployed them by then, the audit
+   doesn't run and the check fails, so old code is never reported as clean;
+3. the live audit of the deployed branch (`main` audits `https://da.live`), using the
    `TEST_PASSWORD` secret (optional repository variables: `A11Y_AUTH_EMAIL`,
-   `A11Y_AUTH_PROFILE`). It is skipped for fork PRs. Like E2E, it assumes AEM Code
-   Sync has deployed the branch by then.
+   `A11Y_AUTH_PROFILE`). It is skipped for fork PRs.
 
-The live audit never blocks a merge: findings, or a failed sign-in or journey, keep the
-job green and add an "Accessibility audit" warning to the run. On pull requests, the
-job also posts the results as one PR comment, updated on every run: the outcome, rules
-that failed, are known, or need review, and each new violation with its targets. The
-full results are in the `accessibility-report` artifact. A failing tooling fixture
-still fails the job, since it means the suite itself is broken.
+New violations, a failed sign-in or journey, or a deployment that never arrived turn
+the "Accessibility audit" check red. The check is not required, so it never blocks a
+merge; don't add it to branch protection. On pull requests, the job also posts the
+results as one PR comment, updated on every run: the outcome, rules that failed, are
+known, or need review, and each new violation with its targets. The full results are
+in the `accessibility-report` artifact.
 
 The nightly run catches regressions shipped by da-nx, which no PR here covers. In CI,
 a failed sign-in or live journey is retried once and reported as `FLAKY` if it then

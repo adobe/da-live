@@ -34,6 +34,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
     - uses: actions/checkout@v4
+      with:
+        # test/accessibility/wait-for-deploy.js diffs HEAD against its first parent.
+        fetch-depth: 2
     - uses: actions/setup-node@v4
       with:
         node-version: lts/*
@@ -57,10 +60,20 @@ jobs:
       run: npm --prefix test/accessibility exec -- playwright install --with-deps chromium
     - name: Validate audit tooling (not an application audit)
       run: npm run test:accessibility
+    # The audit scans the deployed branch, which AEM Code Sync updates while this job
+    # starts. Wait until it serves this commit, so stale code is never reported as clean.
+    - name: Wait for the branch deployment
+      id: deploy
+      if: github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)
+      env:
+        A11Y_BRANCH: ${{ github.head_ref || github.ref_name }}
+        EXPECTED_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        A11Y_SUMMARY_FILE: ${{ runner.temp }}/accessibility-summary.md
+      run: node test/accessibility/wait-for-deploy.js
     - name: Audit the deployed branch
       id: audit
-      # Findings never block merging: the job stays green and the next step warns.
-      continue-on-error: true
+      # New violations or a failed journey turn this check red. It is not a required
+      # check, so it never blocks merging; keep it out of branch protection.
       # Fork PRs receive no secrets and have no preview in this repository.
       if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
       env:
@@ -71,9 +84,6 @@ jobs:
         TEST_PASSWORD: ${{ secrets.TEST_PASSWORD }}
         A11Y_SUMMARY_FILE: ${{ runner.temp }}/accessibility-summary.md
       run: npm run test:accessibility:live
-    - name: Warn about accessibility findings
-      if: steps.audit.outcome == 'failure'
-      run: echo "::warning title=Accessibility audit::New violations or a failed journey. Download the accessibility-report artifact for details."
     - uses: actions/upload-artifact@v4
       if: always()
       with:
@@ -81,8 +91,9 @@ jobs:
         path: test/accessibility/playwright-report/
         retention-days: 30
     - name: Comment audit results on the pull request
-      if: github.event_name == 'pull_request' && steps.audit.outcome != 'skipped'
-      # A failed comment must not block merging either.
+      # Also after a failed audit or a deployment that never arrived.
+      if: ${{ !cancelled() && github.event_name == 'pull_request' && steps.deploy.outcome != 'skipped' }}
+      # A failed comment must not turn the audit red.
       continue-on-error: true
       uses: actions/github-script@v7
       env:
