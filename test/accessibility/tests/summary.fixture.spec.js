@@ -50,14 +50,12 @@ test('distinguishes supplementary best practices and identifies scanned pages an
   expect(formatSummary(summary)).toContain('Page 3: https://da.live/canvas#/org/site/doc (dark)');
 });
 
-test('never counts synthetic fixture violations or absent scan evidence as application passes', () => {
+test('never counts synthetic fixture violations as application passes', () => {
   const summary = buildSummary([{ ...record([scan({ violations: [rule('intentional')] })]), project: 'fixtures' }]);
   expect(summary.rows).toHaveLength(1);
   expect(summary.rows[0].status).toBe('PASSED');
   expect(summary.scans).toBe(0);
   expect(formatSummary(summary)).toContain('No application axe scans completed');
-  const missing = buildSummary([{ ...record([]), unavailable: ['scan.json'] }]);
-  expect(missing.rows[0].status).toBe('UNAVAILABLE');
 });
 
 test('reports known issues separately from failures and passes', () => {
@@ -160,14 +158,11 @@ test('reporter uses only the final attempt and handles body and file attachments
   const path = info.outputPath('scan.json');
   const data = scan({ violations: [], incomplete: [], passes: [rule('button-name')], inapplicable: [] });
   await writeFile(path, JSON.stringify(data));
-  const invalidSchema = scan({ violations: [{}], incomplete: [], passes: [], inapplicable: [] });
   const result = {
     status: 'passed',
     attachments: [
       { name: 'file.json', contentType: 'application/json', path },
       { name: 'body.json', contentType: 'application/json', body: Buffer.from(JSON.stringify(data)) },
-      { name: 'broken.json', contentType: 'application/json', body: Buffer.from('invalid-json') },
-      { name: 'schema.json', contentType: 'application/json', body: Buffer.from(JSON.stringify(invalidSchema)) },
     ],
   };
   reporter.onTestEnd(testCase, result);
@@ -176,8 +171,6 @@ test('reporter uses only the final attempt and handles body and file attachments
   const summary = reporter.getSummary();
   expect(summary.scans).toBe(2);
   expect(summary.rows.find((row) => row.check === 'button-name').passed).toBe(2);
-  expect(summary.rows.find((row) => row.check === 'broken.json').status).toBe('UNAVAILABLE');
-  expect(summary.rows.find((row) => row.check === 'schema.json').status).toBe('UNAVAILABLE');
   expect(summary.rows.find((row) => row.check === 'Journey').status).toBe('FLAKY');
   reporter.onError({ message: 'Global runner failure\nextra details' });
   expect(reporter.getSummary().rows[0].status).toBe('FAILED');

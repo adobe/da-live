@@ -26,21 +26,15 @@ test('re-enters an email that the sign-in page dropped while loading', async ({ 
   await expect(page).toHaveURL(HREF);
 });
 
-test('authentication popup', async ({ page, context }) => {
-  const fixture = await authFixture({ page, context, mode: 'popup', email: 'legacy@example.com' });
-  await authenticate({ ...fixture, env: { AUTH_EMAIL: 'legacy@example.com', TEST_PASSWORD: PASSWORD } });
-  await expect(page).toHaveURL(HREF);
-});
-
 test('missing credentials fail before opening the sign-in flow', async ({ page, context }) => {
   const fixture = await authFixture({ page, context });
   await expect(authenticate({ ...fixture, env: {} })).rejects.toThrow(/requires TEST_PASSWORD/);
   expect(fixture.requests).not.toContain(AUTH_HREF);
 });
 
-test('a visible main is not proof of authentication', async ({ page, context }) => {
+test('a visible main is not proof of authentication', async ({ page }) => {
   await page.setContent('<main>Not signed in</main>');
-  await expect(authenticate({ page, context, href: HREF, env: {}, timeout: 250 }))
+  await expect(authenticate({ page, href: HREF, env: {}, timeout: 250 }))
     .rejects.toThrow(/Timed out waiting/);
 });
 

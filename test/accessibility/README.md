@@ -58,7 +58,6 @@ The origin follows the E2E suite (`test/e2e/utils/env.js`):
 
 - `GITHUB_HEAD_REF=<branch>`: `https://<branch>--da-live--adobe.aem.live`
 - unset: `https://da.live`
-- `A11Y_ORIGIN`: use this origin instead.
 - `A11Y_TEST_URLS`: whitespace-separated full URLs that replace the defaults.
 
 A local dev server (`aem up`) can't be audited live: da-nx sends `localhost` sign-in
@@ -66,7 +65,7 @@ to Adobe's stage IMS, where the test account doesn't exist, and the suite only e
 credentials on production IMS. To audit unmerged app changes, push the branch and
 set `GITHUB_HEAD_REF=<branch>` to audit its preview.
 
-Only localhost, `da.live`, and `*--da-live--*.aem.page|live` origins are accepted.
+Only `da.live`, `da.page`, and `*--da-live--*.aem.page|live` origins are accepted, over HTTPS.
 Supported routes are `/canvas`, `/edit`, `/sheet`, and `/form` (with a document
 path), `/` with a hash (browse), and `/` without one (sites list). A new screen type
 needs a readiness check in `helpers/readiness.js` first.

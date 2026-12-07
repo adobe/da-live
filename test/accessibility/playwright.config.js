@@ -8,7 +8,6 @@ const liveRetries = process.env.CI ? 1 : 0;
 
 export default defineConfig({
   testDir: './tests',
-  globalSetup: './global-setup.js',
   outputDir: './test-results',
   fullyParallel: false,
   workers: 1,

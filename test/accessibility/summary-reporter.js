@@ -20,30 +20,11 @@ export default class AccessibilitySummaryReporter {
   getSummary() {
     const records = [...this.results.values()].map(({ test, result }) => {
       const project = test.parent.project()?.name;
-      const scans = [];
-      const unavailable = [];
-      if (project !== 'fixtures') {
-        result.attachments.filter((attachment) => attachment.contentType === 'application/json')
-          .forEach((attachment) => {
-            try {
-              const body = attachment.body?.toString('utf8')
-                || (attachment.path && readFileSync(attachment.path, 'utf8'));
-              const scan = JSON.parse(body);
-              if (scan.name && scan.scenario && scan.href && scan.results) {
-                const keys = ['violations', 'incomplete', 'passes', 'inapplicable'];
-                if (scan.results.known) keys.push('known');
-                if (!keys.every((key) => Array.isArray(scan.results[key])
-                    && scan.results[key].every((finding) => typeof finding?.id === 'string'
-                      && (!finding.tags || Array.isArray(finding.tags))))) {
-                  throw new Error('Invalid axe rule evidence.');
-                }
-                scans.push(scan);
-              }
-            } catch {
-              unavailable.push(attachment.name);
-            }
-          });
-      }
+      // Fixture scans are synthetic, never application evidence.
+      const scans = project === 'fixtures' ? [] : result.attachments
+        .filter((attachment) => attachment.contentType === 'application/json')
+        .map((attachment) => JSON.parse(attachment.body?.toString('utf8')
+          ?? readFileSync(attachment.path, 'utf8')));
       const parent = test.parent.title.match(/^([a-z]+-\d+): /)?.[1];
       const title = /^([a-z]+-\d+): https?:/.test(test.title)
         ? `${test.title.split(':')[0]}: loaded page` : test.title;
@@ -54,7 +35,6 @@ export default class AccessibilitySummaryReporter {
         expectedStatus: test.expectedStatus,
         outcome: test.outcome(),
         scans,
-        unavailable,
       };
     });
     this.errors.forEach((title) => records.push({ title, project: 'runner', status: 'failed' }));

@@ -3,13 +3,12 @@ import { knownIssueKey } from '../known-issues.js';
 
 const STATUS_ORDER = {
   FAILED: 0,
-  UNAVAILABLE: 1,
-  UNMATCHED: 2,
-  KNOWN: 3,
-  'NEEDS REVIEW': 4,
-  FLAKY: 5,
-  PASSED: 6,
-  SKIPPED: 7,
+  UNMATCHED: 1,
+  KNOWN: 2,
+  'NEEDS REVIEW': 3,
+  FLAKY: 4,
+  PASSED: 5,
+  SKIPPED: 6,
 };
 
 function testStatus(record) {
@@ -98,9 +97,6 @@ export function buildSummary(records, knownIssues = []) {
       });
       (scan.results.inapplicable || []).forEach((finding) => inapplicable.add(finding.id));
     });
-    (record.unavailable || []).forEach((name) => rows.push({
-      status: 'UNAVAILABLE', check: name, scope: 'Scan evidence', passed: 0, failed: 0, known: 0, review: 0, pages: '',
-    }));
   });
   rules.forEach((row) => rows.push({
     ...row,

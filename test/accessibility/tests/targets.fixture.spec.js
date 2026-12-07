@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { validateTestUrls } from '../helpers/targets.js';
-import { DEFAULT_PATHS, getLiveSettings, getOrigin } from '../helpers/settings.js';
+import { DEFAULT_PATHS, getLiveTargets, getOrigin } from '../helpers/settings.js';
 
 const ORIGIN = 'https://branch--da-live--adobe.aem.live';
 const CANVAS = `${ORIGIN}/canvas#/org/site/doc`;
@@ -32,10 +32,13 @@ test('rejects relative, external, credential-bearing, duplicate, and mixed-origi
   expect(() => validateTestUrls([CANVAS, 'https://da.live/canvas#/org/site/doc'])).toThrow(/same origin/);
 });
 
-test('supports localhost and production URLs but rejects unsafe/unsupported routes', () => {
-  for (const href of ['http://localhost:3000/canvas?nx=local#/org/site/doc',
-    'https://da.live/edit#/org/site/doc', 'http://127.0.0.1:3100/#/org/site']) {
+test('supports production and preview URLs but rejects unsafe/unsupported routes', () => {
+  for (const href of ['https://da.live/canvas?nx=main#/org/site/doc',
+    'https://da.page/edit#/org/site/doc', 'https://main--da-live--adobe.aem.page/#/org/site']) {
     expect(validateTestUrls([href])[0].href).toBe(href);
+  }
+  for (const href of ['http://localhost:3000/canvas#/org/site/doc', 'https://da.live:8443/#/org/site']) {
+    expect(() => validateTestUrls([href])).toThrow(/approved/);
   }
   for (const href of [`${ORIGIN}/config#/org/site/doc`, `${ORIGIN}/canvas#/org/site`, `${ORIGIN}/#/org`,
     `${ORIGIN}/sheet#/org/site`]) {
@@ -50,16 +53,13 @@ test('derives the origin from the branch like the E2E suite', () => {
   expect(getOrigin({ GITHUB_HEAD_REF: 'feat/A11y_Tests' })).toBe('https://feat-a11y-tests--da-live--adobe.aem.live');
   expect(getOrigin({ GITHUB_HEAD_REF: 'ignored', A11Y_BRANCH: 'dispatch' }))
     .toBe('https://dispatch--da-live--adobe.aem.live');
-  expect(getOrigin({ GITHUB_HEAD_REF: 'local' })).toBe('http://localhost:3000');
-  expect(getOrigin({ GITHUB_HEAD_REF: 'x', A11Y_ORIGIN: 'http://localhost:3000/' })).toBe('http://localhost:3000');
 });
 
 test('defaults to the dedicated documents; A11Y_TEST_URLS replaces them', () => {
-  const defaults = getLiveSettings({ GITHUB_HEAD_REF: 'branch' });
-  expect(defaults.origin).toBe(ORIGIN);
-  expect(defaults.targets.map((target) => target.href)).toEqual(DEFAULT_PATHS.map((path) => `${ORIGIN}${path}`));
-  expect(defaults.targets[0].scenario).toBe('canvas');
-  const custom = getLiveSettings({ A11Y_TEST_URLS: ` ${CANVAS}\n${BROWSE} ` });
-  expect(custom.targets.map((target) => target.href)).toEqual([CANVAS, BROWSE]);
-  expect(() => getLiveSettings({ A11Y_ORIGIN: 'https://example.com' })).toThrow(/approved/);
+  const defaults = getLiveTargets({ GITHUB_HEAD_REF: 'branch' });
+  expect(defaults.map((target) => target.href)).toEqual(DEFAULT_PATHS.map((path) => `${ORIGIN}${path}`));
+  expect(defaults[0].scenario).toBe('canvas');
+  const custom = getLiveTargets({ A11Y_TEST_URLS: ` ${CANVAS}\n${BROWSE} ` });
+  expect(custom.map((target) => target.href)).toEqual([CANVAS, BROWSE]);
+  expect(() => getLiveTargets({ A11Y_TEST_URLS: 'https://example.com/canvas#/org/site/doc' })).toThrow(/approved/);
 });

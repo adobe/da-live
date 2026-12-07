@@ -28,15 +28,6 @@ async function waitUntil({ check, timeout, description }) {
   throw new Error(`Timed out waiting for ${description}.`);
 }
 
-async function findAuthPage({ page, context }) {
-  for (const candidate of context.pages()) {
-    if (isAuthPage(candidate) && (candidate === page || await candidate.opener() === page)) {
-      return candidate;
-    }
-  }
-  return undefined;
-}
-
 async function fillField({ page, locator, value, timeout }) {
   await locator.waitFor({ state: 'visible', timeout });
   assertAuthPage(page);
@@ -60,13 +51,14 @@ async function clickAuth({ page, locator, timeout }) {
   await locator.click({ timeout });
 }
 
-export async function authenticate({ page, context, href, env = process.env, timeout = 60000 }) {
+// Sign-in redirects this page to Adobe's sign-in domain; da-nx only uses a popup
+// inside an iframe, which the audit never loads.
+export async function authenticate({ page, href, env = process.env, timeout = 60000 }) {
   const state = await waitUntil({
     timeout,
     description: 'the Sign in button, Adobe authentication, or a signed-in profile',
     check: async () => {
-      const authPage = await findAuthPage({ page, context });
-      if (authPage) return { authPage };
+      if (isAuthPage(page)) return { authPage: true };
       if (await page.getByRole('button', { name: 'Open profile menu', exact: true }).isVisible()) {
         return { signedIn: true };
       }
@@ -82,16 +74,14 @@ export async function authenticate({ page, context, href, env = process.env, tim
     const password = env.TEST_PASSWORD;
     if (!password) throw new Error('Adobe sign-in requires TEST_PASSWORD.');
     if (state.signIn) await page.getByRole('button', { name: 'Sign in', exact: true }).click();
-    const authPage = state.authPage || await waitUntil({
-      timeout,
-      description: 'the Adobe authentication page',
-      check: () => findAuthPage({ page, context }),
-    });
+    if (!state.authPage) {
+      await waitUntil({ timeout, description: 'the Adobe authentication page', check: () => isAuthPage(page) });
+    }
     // IMS can re-render the email step once its scripts load and drop a value entered
     // before that ("Please enter an email address."). Re-enter it until the password
     // step appears.
-    const emailField = authPage.getByLabel('Email address');
-    const passwordField = authPage.getByLabel(/^(continue with )?password$/i);
+    const emailField = page.getByLabel('Email address');
+    const passwordField = page.getByLabel(/^(continue with )?password$/i);
     await waitUntil({
       timeout,
       description: 'the Adobe password step',
@@ -100,22 +90,15 @@ export async function authenticate({ page, context, href, env = process.env, tim
         const entered = await emailField.isVisible()
           && await emailField.inputValue({ timeout: 1000 }).catch(() => email);
         if (entered !== false && entered !== email) {
-          await fillField({ page: authPage, locator: emailField, value: email, timeout });
-          await clickAuth({ page: authPage, locator: authPage.getByRole('button', { name: 'Continue', exact: true }), timeout });
+          await fillField({ page, locator: emailField, value: email, timeout });
+          await clickAuth({ page, locator: page.getByRole('button', { name: 'Continue', exact: true }), timeout });
         }
         return false;
       },
     });
-    await fillField({ page: authPage, locator: passwordField, value: password, timeout });
-    await clickAuth({ page: authPage, locator: authPage.locator('[data-id="PasswordPage-ContinueButton"]'), timeout });
-    await clickAuth({ page: authPage, locator: authPage.getByLabel(env.AUTH_PROFILE || 'Foundation Internal', { exact: true }), timeout });
-    if (authPage !== page) {
-      await waitUntil({
-        timeout,
-        description: 'the authentication popup to return or close',
-        check: () => authPage.isClosed() || new URL(authPage.url()).origin === new URL(href).origin,
-      });
-    }
+    await fillField({ page, locator: passwordField, value: password, timeout });
+    await clickAuth({ page, locator: page.locator('[data-id="PasswordPage-ContinueButton"]'), timeout });
+    await clickAuth({ page, locator: page.getByLabel(env.AUTH_PROFILE || 'Foundation Internal', { exact: true }), timeout });
   }
   await expect(page).toHaveURL(href, { timeout });
   await expect(page.locator('a.brand-area')).toBeVisible({ timeout });

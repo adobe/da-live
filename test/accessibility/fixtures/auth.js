@@ -12,10 +12,7 @@ function appHtml(mode) {
       const profile = nav.querySelector('nx-profile').attachShadow({ mode: 'open' });
       profile.innerHTML = signedIn
         ? '<button aria-label="Open profile menu">Profile</button>' : '<button>Sign in</button>';
-      profile.querySelector('button').onclick = () => {
-        if (${JSON.stringify(mode)} === 'popup') window.open('${AUTH_HREF}');
-        else location.href = '${AUTH_HREF}';
-      };
+      profile.querySelector('button').onclick = () => { location.href = '${AUTH_HREF}'; };
       if (!signedIn && ${JSON.stringify(mode)} === 'automatic') location.href = '${AUTH_HREF}';
     </script></body></html>`;
 }
@@ -72,7 +69,7 @@ export async function authFixture(options) {
     if (url.origin === 'https://audit.example') {
       const body = url.pathname === '/complete' ? `<!doctype html><script>
         localStorage.setItem('signed-in', 'true');
-        if (opener) { opener.location.reload(); close(); } else location.replace('${HREF}');
+        location.replace('${HREF}');
       </script>` : appHtml(mode);
       return route.fulfill({ contentType: 'text/html', body });
     }
@@ -82,5 +79,5 @@ export async function authFixture(options) {
     return route.abort();
   });
   await page.goto(HREF);
-  return { page, context, href: HREF, timeout: 5000, requests };
+  return { page, href: HREF, timeout: 5000, requests };
 }

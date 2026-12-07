@@ -3,7 +3,7 @@ import { test } from '../fixtures/canvas.js';
 import { audit } from '../helpers/audit.js';
 import { selectText, openLinkDialog, openBlockTypePicker } from '../helpers/canvas.js';
 import { getToolbarButtons, getFocusStyles, hasVisibleFocusChange, containsDeepFocus } from '../helpers/keyboard.js';
-import { getLiveSettings } from '../helpers/settings.js';
+import { getLiveTargets } from '../helpers/settings.js';
 
 const auditCanvas = (page, testInfo, name) => audit({ page, testInfo, name, scenario: 'canvas' });
 
@@ -112,7 +112,7 @@ async function scanCanvasKeyboard({ page, protectedCanvas }, testInfo) {
   await expect(editor).toBeFocused();
 }
 
-for (const target of getLiveSettings().targets.filter((entry) => entry.scenario === 'canvas')) {
+for (const target of getLiveTargets().filter((entry) => entry.scenario === 'canvas')) {
   test.describe(`${target.id}: ${target.name}`, () => {
     test.use({ scanTarget: target });
     test('canvas: loaded document, selection toolbar, and link dialog', scanCanvasStates);

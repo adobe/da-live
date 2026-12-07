@@ -3,7 +3,7 @@ import { test } from '../fixtures/canvas.js';
 import { audit } from '../helpers/audit.js';
 import { selectText } from '../helpers/canvas.js';
 import { openPage } from '../helpers/readiness.js';
-import { getLiveSettings, VARIANTS } from '../helpers/settings.js';
+import { getLiveTargets, VARIANTS } from '../helpers/settings.js';
 
 // Dark mode and a 320 px viewport, on top of the default light desktop scans in
 // canvas.live.spec.js and targets.live.spec.js. Page scans only, plus the canvas
@@ -21,7 +21,7 @@ async function expectVariant(page, variant) {
 }
 
 for (const [variant, { use, reflow }] of Object.entries(VARIANTS)) {
-  for (const target of getLiveSettings().targets) {
+  for (const target of getLiveTargets()) {
     test.describe(`${target.id}: ${target.name}`, () => {
       const scanState = (page, testInfo, state, checkReflow = false) => audit({
         page,

@@ -9,8 +9,6 @@ export default defineConfig([
     'test/e2e',
     'test/accessibility/playwright-report/**',
     'test/accessibility/test-results/**',
-    'test/accessibility/blob-report/**',
-    'test/accessibility/.auth/**',
     'coverage',
     '.claude',
   ]),

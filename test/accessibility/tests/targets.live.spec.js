@@ -1,9 +1,9 @@
 import { test } from '@playwright/test';
 import { audit } from '../helpers/audit.js';
-import { getLiveSettings } from '../helpers/settings.js';
+import { getLiveTargets } from '../helpers/settings.js';
 import { openPage } from '../helpers/readiness.js';
 
-for (const target of getLiveSettings().targets.filter((entry) => entry.scenario !== 'canvas')) {
+for (const target of getLiveTargets().filter((entry) => entry.scenario !== 'canvas')) {
   test(`${target.id}: ${target.name}`, async ({ page }, testInfo) => {
     // Each page must show real content first: browse rows, a loaded editor, sheet
     // data, form fields, or site cards. These are page scans only: never type,
