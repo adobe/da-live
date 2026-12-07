@@ -129,7 +129,8 @@ through. The guard is not a backend-level zero-write guarantee.
 ## CI
 
 `.github/workflows/playwright-accessibility.yml` runs on pull requests, pushes to
-`main`, nightly, and manually. One job runs:
+`main`, nightly, and manually. Pull requests and pushes that only change Markdown
+files or `test/e2e/` skip it. One job runs:
 
 1. the offline tooling fixtures, without credentials;
 2. the live audit of the deployed branch (`main` audits `https://da.live`), using the

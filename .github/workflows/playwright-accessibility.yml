@@ -1,14 +1,22 @@
 name: Playwright Accessibility Tests
 on:
   workflow_dispatch:
+  # Docs and the E2E suite can't change what the app renders; the nightly run still
+  # covers main. Changes to test/accessibility/ (other than its README) still run.
   push:
     branches:
       - main
+    paths-ignore:
+      - '**/*.md'
+      - 'test/e2e/**'
   # Nightly on main: catches regressions shipped by da-nx, which no PR here covers.
   schedule:
     - cron: '0 5 * * *'
   pull_request:
     types: [opened, synchronize, reopened]
+    paths-ignore:
+      - '**/*.md'
+      - 'test/e2e/**'
 
 permissions:
   contents: read
