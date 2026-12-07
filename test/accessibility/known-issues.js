@@ -2,21 +2,22 @@
 // not fail the live audit; anything else does. `scenarios` limits an entry to the
 // screens it occurs on (`canvas`, `editor`, `browse`); optional `variants` limits it
 // to views (`default`, `dark`, `narrow`; see settings.js), otherwise it applies to all.
-// `target` must match the start of axe's node target path (shadow hosts first). An
-// entry that matches nothing on a scanned screen and view is reported as UNMATCHED:
-// remove it once fixed.
+// `target` must match the start of axe's node target path (shadow hosts first).
+//
+// Each entry also caps how bad the issue may get, so it cannot grow unnoticed:
+// `maxNodes` is the most matching nodes in one scan (default 1), and reflow entries
+// set `maxWidth`, the widest each screen's page may be in px. Set both to what the
+// app does today. Past a cap the nodes are new violations again, marked "over its limit".
+//
+// An entry that matches nothing on a scanned screen and view is reported as
+// UNMATCHED: remove it once fixed.
 export default [
   {
     rule: 'color-contrast',
     scenarios: ['canvas', 'editor', 'browse'],
     target: ['nx-toast'],
+    maxNodes: 2,
     reason: 'Toast text and action colors (nx-toast, da-nx).',
-  },
-  {
-    rule: 'html-has-lang',
-    scenarios: ['canvas', 'editor', 'browse'],
-    target: ['html'],
-    reason: 'DA Live pages have no lang attribute on <html>.',
   },
   {
     rule: 'label-content-name-mismatch',
@@ -49,17 +50,12 @@ export default [
     reason: 'Browse rows (role="row") have no cell/gridcell children.',
   },
   {
-    rule: 'page-has-heading-one',
-    scenarios: ['browse'],
-    target: ['html'],
-    reason: 'The browse page has no level-one heading.',
-  },
-  {
     rule: 'reflow-horizontal-scroll',
     scenarios: ['canvas', 'editor', 'browse'],
     variants: ['narrow'],
     target: ['html'],
-    reason: 'At 320 px wide every screen scrolls horizontally (canvas 624 px, editor 462 px, browse 401 px).',
+    maxWidth: { canvas: 624, editor: 462, browse: 401 },
+    reason: 'At 320 px wide every screen scrolls horizontally.',
   },
   {
     rule: 'scrollable-region-focusable',

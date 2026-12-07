@@ -22,30 +22,55 @@ export async function checkReflow(page) {
   }));
   if (scrollWidth <= clientWidth) return { violations: [], passes: [{ ...REFLOW_RULE, nodes: [{ target: ['html'] }] }] };
   const failureSummary = `The page is ${scrollWidth}px wide in a ${clientWidth}px viewport.`;
-  return { violations: [{ ...REFLOW_RULE, nodes: [{ target: ['html'], failureSummary }] }], passes: [] };
+  const node = { target: ['html'], failureSummary, width: scrollWidth };
+  return { violations: [{ ...REFLOW_RULE, nodes: [node] }], passes: [] };
 }
 
 // Splits violations into new and known nodes. A known issue applies only on its own
 // screens (`scenarios`) and views (`variants`, when set); `matched` lists the entries
-// seen, for UNMATCHED reports.
+// seen, for UNMATCHED reports. An entry also caps how bad the issue may get: at most
+// `maxNodes` matching nodes per scan (default 1) and, for reflow, a page no wider
+// than `maxWidth`. Past a cap, the entry's nodes are new violations again, marked
+// with `overLimit`, so a known issue that grows is not hidden.
 export function partitionViolations(
   violations,
   { scenario, variant = DEFAULT_VARIANT },
   knownIssues = KNOWN_ISSUES,
 ) {
+  const issueFor = (rule, node) => {
+    const path = [node.target].flat(Infinity);
+    return knownIssues.find((entry) => entry.rule === rule
+      && entry.scenarios.includes(scenario)
+      && (!entry.variants || entry.variants.includes(variant))
+      && entry.target.every((selector, index) => path[index] === selector));
+  };
+  const issues = violations.map((violation) => violation.nodes
+    .map((node) => issueFor(violation.id, node)));
+  const counts = new Map();
+  issues.flat().filter(Boolean).forEach((issue) => counts.set(issue, (counts.get(issue) || 0) + 1));
+  const overLimit = (issue, node) => {
+    const count = counts.get(issue);
+    const maxNodes = issue.maxNodes ?? 1;
+    if (count > maxNodes) return `${count} matching nodes, limit ${maxNodes}`;
+    const maxWidth = issue.maxWidth?.[scenario];
+    if (maxWidth && node.width > maxWidth) return `${node.width}px wide, limit ${maxWidth}px`;
+    return '';
+  };
   const matched = new Set();
   const unknown = [];
   const known = [];
-  violations.forEach((violation) => {
+  violations.forEach((violation, index) => {
     const nodes = { unknown: [], known: [] };
-    violation.nodes.forEach((node) => {
-      const path = [node.target].flat(Infinity);
-      const issue = knownIssues.find((entry) => entry.rule === violation.id
-        && entry.scenarios.includes(scenario)
-        && (!entry.variants || entry.variants.includes(variant))
-        && entry.target.every((selector, index) => path[index] === selector));
-      if (issue) matched.add(knownIssueKey(issue));
-      nodes[issue ? 'known' : 'unknown'].push(node);
+    violation.nodes.forEach((node, nodeIndex) => {
+      const issue = issues[index][nodeIndex];
+      if (!issue) {
+        nodes.unknown.push(node);
+        return;
+      }
+      matched.add(knownIssueKey(issue));
+      const exceeded = overLimit(issue, node);
+      if (exceeded) nodes.unknown.push({ ...node, overLimit: `known issue over its limit: ${exceeded}` });
+      else nodes.known.push(node);
     });
     if (nodes.unknown.length) unknown.push({ ...violation, nodes: nodes.unknown });
     if (nodes.known.length) known.push({ ...violation, nodes: nodes.known });
@@ -63,6 +88,7 @@ export function formatFindings(results) {
       helpUrl: finding.helpUrl,
       target: node.target,
       failureSummary: node.failureSummary,
+      overLimit: node.overLimit,
     }))
   )));
 }
@@ -91,7 +117,8 @@ export async function scan({
   const log = { violation: console.error, known: console.info, 'needs-review': console.warn };
   findings.forEach((finding) => {
     log[finding.status](`[${finding.status}] ${finding.rule} (${finding.impact}): ${finding.message}\n`
-      + `  Target: ${JSON.stringify(finding.target)}\n  ${finding.helpUrl}`);
+      + `  Target: ${JSON.stringify(finding.target)}\n`
+      + `${finding.overLimit ? `  ${finding.overLimit}\n` : ''}  ${finding.helpUrl}`);
   });
   if (results.violations.length) {
     await testInfo.attach(`${name}.png`, { body: await page.screenshot(), contentType: 'image/png' });

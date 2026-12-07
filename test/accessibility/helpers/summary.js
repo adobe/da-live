@@ -86,7 +86,10 @@ export function buildSummary(records, knownIssues = []) {
               help: finding.help,
               helpUrl: finding.helpUrl,
               page,
-              targets: (finding.nodes || []).map((node) => [node.target].flat(Infinity).join(' >>> ')),
+              targets: (finding.nodes || []).map((node) => {
+                const target = [node.target].flat(Infinity).join(' >>> ');
+                return node.overLimit ? `${target} (${node.overLimit})` : target;
+              }),
             });
           } else if (category === 'known') row.known += 1;
           else if (category === 'incomplete') row.review += 1;

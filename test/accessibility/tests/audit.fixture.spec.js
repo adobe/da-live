@@ -81,6 +81,28 @@ test('a known issue limited to variants applies only to those views', () => {
   }
 });
 
+test('a known issue that grows past its limit is reported as new again', () => {
+  const node = (...target) => ({ target: [target] });
+  const contrast = (count) => [{ id: 'color-contrast', nodes: Array.from({ length: count }, (_, i) => node('nx-toast', `.n${i}`)) }];
+  const issue = { rule: 'color-contrast', scenarios: ['canvas'], target: ['nx-toast'] };
+  const context = { scenario: 'canvas' };
+  // Without maxNodes an entry covers one node per scan.
+  expect(partitionViolations(contrast(1), context, [issue]).violations).toEqual([]);
+  const grown = partitionViolations(contrast(2), context, [issue]);
+  expect(grown.known).toEqual([]);
+  expect(grown.violations[0].nodes.map((entry) => entry.overLimit))
+    .toEqual(Array(2).fill('known issue over its limit: 2 matching nodes, limit 1'));
+  expect(grown.matched).toEqual(['color-contrast: nx-toast']);
+  const twoNodes = partitionViolations(contrast(2), context, [{ ...issue, maxNodes: 2 }]);
+  expect(twoNodes.violations).toEqual([]);
+  // Reflow is capped by page width, so a page that gets wider fails again.
+  const reflow = (width) => [{ id: 'reflow-horizontal-scroll', nodes: [{ target: ['html'], width }] }];
+  const wide = { rule: 'reflow-horizontal-scroll', scenarios: ['canvas'], target: ['html'], maxWidth: { canvas: 624 } };
+  expect(partitionViolations(reflow(624), context, [wide]).violations).toEqual([]);
+  expect(partitionViolations(reflow(700), context, [wide]).violations[0].nodes[0].overLimit)
+    .toBe('known issue over its limit: 700px wide, limit 624px');
+});
+
 test('reflow check flags horizontal page scrolling at the current viewport only', async ({ page, context }) => {
   await context.route('**/*', (route) => route.abort());
   await page.setViewportSize({ width: 320, height: 640 });
@@ -94,6 +116,6 @@ test('reflow check flags horizontal page scrolling at the current viewport only'
   expect(violations).toMatchObject([{
     id: 'reflow-horizontal-scroll',
     tags: ['wcag21aa', 'wcag1410'],
-    nodes: [{ target: ['html'], failureSummary: 'The page is 600px wide in a 320px viewport.' }],
+    nodes: [{ target: ['html'], failureSummary: 'The page is 600px wide in a 320px viewport.', width: 600 }],
   }]);
 });

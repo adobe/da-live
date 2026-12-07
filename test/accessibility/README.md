@@ -87,11 +87,17 @@ check before it can be added.
 
 Every new violation fails, whatever its impact. Violations the app already has are
 listed in `known-issues.js` (axe rule, the screens it occurs on, optionally the views,
-and the start of the target path). They are reported as `KNOWN` and do not fail. An
-entry that matches nothing on a scanned screen and view it applies to is reported as
-`UNMATCHED`: the issue is probably fixed (or a journey stopped before reaching it), so
-remove the entry.
-`needs-review` findings are reported but do not fail.
+and the start of the target path). They are reported as `KNOWN` and do not fail.
+
+A known issue can't silently get worse. Each entry is capped at what the app does
+today: `maxNodes` matching elements per scan (default 1) and, for reflow, a
+`maxWidth` per screen. If a scan goes past a cap, those elements are reported as new
+violations marked "known issue over its limit", with the count or width. When an
+issue improves, lower its cap.
+
+An entry that matches nothing on a scanned screen and view it applies to is reported
+as `UNMATCHED`: the issue is probably fixed (or a journey stopped before reaching
+it), so remove the entry. `needs-review` findings are reported but do not fail.
 
 After a run, the console shows a table of rules and journeys with failures first.
 Rules that never applied are counted separately, not as passes. Each scan attaches

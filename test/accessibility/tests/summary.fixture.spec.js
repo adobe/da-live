@@ -113,7 +113,7 @@ test('pull request markdown leads with the outcome and lists only rows needing a
     ...rule('button-name'),
     help: 'Buttons must have discernible text',
     helpUrl: 'https://dequeuniversity.com/rules/axe/4.14/button-name',
-    nodes: [{ target: [['nx-nav', 'button']] }],
+    nodes: [{ target: [['nx-nav', 'button']] }, { target: ['html'], overLimit: 'known issue over its limit: 2 matching nodes, limit 1' }],
   };
   const markdown = formatMarkdown(buildSummary([{
     ...record([scan({
@@ -132,7 +132,8 @@ test('pull request markdown leads with the outcome and lists only rows needing a
   expect(markdown).toContain('| FAILED | Canvas \\| toolbar | Test journey |');
   expect(markdown).not.toContain('image-alt');
   expect(markdown).toContain('- **button-name** on page 1: [Buttons must have discernible text]'
-    + '(https://dequeuniversity.com/rules/axe/4.14/button-name). Targets: `nx-nav >>> button`');
+    + '(https://dequeuniversity.com/rules/axe/4.14/button-name). Targets: `nx-nav >>> button`, '
+    + '`html (known issue over its limit: 2 matching nodes, limit 1)`');
   expect(markdown).not.toContain('part of the audit did not run');
 });
 
