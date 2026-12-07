@@ -4,11 +4,20 @@ import { validateTestUrls } from './targets.js';
 export const authFile = fileURLToPath(new URL('../.auth/user.json', import.meta.url));
 
 // Dedicated documents for this suite. Tests only read them; see document-guard.js.
+// Append new targets: ids (`canvas-1`) follow this order, and known issues use scenarios.
 export const DEFAULT_PATHS = [
   '/canvas#/da-testautomation/ew-a11y-test/a11y-general',
   '/edit#/da-testautomation/ew-a11y-test/a11y-general',
   '/#/da-testautomation/ew-a11y-test',
+  '/canvas#/da-testautomation/ew-a11y-test/a11y-rich',
+  '/sheet#/da-testautomation/ew-a11y-test/a11y-sheet',
+  '/form#/da-testautomation/ew-a11y-test/a11y-form',
+  '/',
 ];
+
+// The sites list shows recent sites from the browser's storage; a fresh browser has
+// none, so the audit lists this site as recent before opening it.
+export const RECENT_SITE = 'da-testautomation/ew-a11y-test';
 
 // Every target is scanned in the default light desktop view, and again in each variant.
 // `narrow` is 320 CSS px wide: WCAG 1.4.10 reflow, equivalent to 1280 px at 400% zoom.

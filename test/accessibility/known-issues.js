@@ -11,17 +11,21 @@
 //
 // An entry that matches nothing on a scanned screen and view is reported as
 // UNMATCHED: remove it once fixed.
+
+// Screens that share app-wide chrome such as the toast.
+const ALL_SCREENS = ['canvas', 'editor', 'browse', 'sheet', 'form', 'sites'];
+
 export default [
   {
     rule: 'color-contrast',
-    scenarios: ['canvas', 'editor', 'browse'],
+    scenarios: ALL_SCREENS,
     target: ['nx-toast'],
     maxNodes: 2,
     reason: 'Toast text and action colors (nx-toast, da-nx).',
   },
   {
     rule: 'label-content-name-mismatch',
-    scenarios: ['canvas'],
+    scenarios: ['canvas', 'form'],
     target: ['nx-nav', 'nx-ew-actions', '.send-btn'],
     reason: 'Send button aria-label does not contain its visible text (da-nx).',
   },
@@ -38,44 +42,77 @@ export default [
     reason: 'The block-type picker listbox has no accessible name (nx-picker, da-nx).',
   },
   {
+    // axe names the label by attribute or class depending on the DOM, so match the list.
     rule: 'aria-allowed-role',
     scenarios: ['browse'],
-    target: ['da-browse', 'da-list', '.da-browse-header-cell-select > label'],
+    target: ['da-browse', 'da-list'],
     reason: 'Browse select-all checkbox label has role="columnheader".',
   },
   {
+    // One node per row: the ew-a11y-test folder lists 4 items. Raise it with the folder.
     rule: 'aria-required-children',
     scenarios: ['browse'],
-    target: ['da-browse', 'da-list', 'da-file-item'],
+    target: ['da-browse', 'da-list'],
+    maxNodes: 4,
     reason: 'Browse rows (role="row") have no cell/gridcell children.',
   },
   {
+    rule: 'aria-required-children',
+    scenarios: ['sites'],
+    target: ['da-sites', 'da-recent-files', 'da-list'],
+    reason: 'Recent-file rows (role="row") have no cell/gridcell children. Intermittent: only when the recent files load before the scan, so UNMATCHED alone does not mean fixed.',
+  },
+  {
     rule: 'reflow-horizontal-scroll',
-    scenarios: ['canvas', 'editor', 'browse'],
+    scenarios: ALL_SCREENS,
     variants: ['narrow'],
     target: ['html'],
-    maxWidth: { canvas: 624, editor: 462, browse: 401 },
+    maxWidth: {
+      canvas: 624, editor: 462, browse: 401, sheet: 395, form: 560, sites: 370,
+    },
     reason: 'At 320 px wide every screen scrolls horizontally.',
   },
   {
     rule: 'scrollable-region-focusable',
     scenarios: ['canvas'],
-    variants: ['narrow'],
     target: ['ew-editor-doc', '.ew-editor-doc'],
-    reason: 'At 320 px wide the canvas document scrolls but cannot be reached by keyboard.',
+    reason: 'The canvas document scrolls but cannot be reached by keyboard: at 320 px wide, and in every view for documents taller than the window (a11y-rich).',
   },
   {
     rule: 'target-size',
-    scenarios: ['canvas', 'editor', 'browse'],
+    scenarios: ALL_SCREENS,
     target: ['nx-toast', '.close'],
     reason: 'The toast close button is smaller than 24 px (nx-toast, da-nx). Intermittent: only when a toast is showing during the scan, so UNMATCHED alone does not mean fixed.',
   },
   {
     rule: 'button-name',
-    scenarios: ['editor'],
-    variants: ['narrow'],
+    scenarios: ['editor', 'sheet'],
     target: ['da-title', 'da-prepare', '.da-prepare-toggle'],
-    reason: 'At 320 px wide the prepare menu toggle has no accessible name. Intermittent (seen in 1 of 2 runs), so UNMATCHED alone does not mean fixed.',
+    reason: 'The prepare menu toggle has no accessible name. Always on sheet; intermittent on the editor (seen in dark and narrow), so UNMATCHED alone does not mean fixed.',
+  },
+  {
+    rule: 'color-contrast',
+    scenarios: ['form'],
+    target: ['ew-form-editor', 'ew-form-fields', 'legend'],
+    reason: 'A form field group legend (ew-form-fields) is too light.',
+  },
+  {
+    rule: 'empty-table-header',
+    scenarios: ['sheet'],
+    target: ['.jexcel_selectall'],
+    reason: 'The sheet select-all corner header cell has no text (jexcel).',
+  },
+  {
+    rule: 'label',
+    scenarios: ['sheet'],
+    target: ['#jexcel_textarea'],
+    reason: 'The sheet hidden clipboard textarea has no label (jexcel).',
+  },
+  {
+    rule: 'page-has-heading-one',
+    scenarios: ['form'],
+    target: ['html'],
+    reason: 'The form page has no level-one heading.',
   },
 ];
 

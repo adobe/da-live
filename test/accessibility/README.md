@@ -26,11 +26,19 @@ repository, so running it locally is optional.
 
 By default the live suite audits dedicated documents that only it uses:
 
-| URL path | Journey |
-| --- | --- |
-| `/canvas#/da-testautomation/ew-a11y-test/a11y-general` | Loaded document, selection toolbar, link dialog, block-type picker, keyboard focus |
-| `/edit#/da-testautomation/ew-a11y-test/a11y-general` | Loaded classic editor |
-| `/#/da-testautomation/ew-a11y-test` | Browse listing |
+| URL path | Scenario | Journey |
+| --- | --- | --- |
+| `/canvas#/da-testautomation/ew-a11y-test/a11y-general` | `canvas` | Loaded document, selection toolbar, link dialog, block-type picker, keyboard focus |
+| `/edit#/da-testautomation/ew-a11y-test/a11y-general` | `editor` | Loaded classic editor |
+| `/#/da-testautomation/ew-a11y-test` | `browse` | Browse listing |
+| `/canvas#/da-testautomation/ew-a11y-test/a11y-rich` | `canvas` | Same as `a11y-general`, on content with an image, lists, links, and a block |
+| `/sheet#/da-testautomation/ew-a11y-test/a11y-sheet` | `sheet` | Loaded sheet |
+| `/form#/da-testautomation/ew-a11y-test/a11y-form` | `form` | Loaded form document with every field type |
+| `/` | `sites` | Sites list, with `ew-a11y-test` as a recent site |
+
+Known issues are scoped by scenario. A sites-list scan first stores
+`da-testautomation/ew-a11y-test` as a recent site in the browser's local storage,
+since a fresh browser has none and would show only the empty state.
 
 Each URL is scanned in three views (`VARIANTS` in `helpers/settings.js`):
 
@@ -59,8 +67,9 @@ credentials on production IMS. To audit unmerged app changes, push the branch an
 set `GITHUB_HEAD_REF=<branch>` to audit its preview.
 
 Only localhost, `da.live`, and `*--da-live--*.aem.page|live` origins are accepted.
-Supported routes are `/canvas`, `/edit`, and `/` (browse); a new screen type needs
-a readiness check in `helpers/readiness.js` first.
+Supported routes are `/canvas`, `/edit`, `/sheet`, and `/form` (with a document
+path), `/` with a hash (browse), and `/` without one (sites list). A new screen type
+needs a readiness check in `helpers/readiness.js` first.
 
 ### Test documents
 
@@ -71,6 +80,13 @@ The live suite does not create its content; these must exist in
 - `a11y-general`: at least one plain-text paragraph (no link or formatting on its
   first characters). The journeys double-click its first non-empty paragraph to
   open the selection toolbar.
+- `a11y-rich`: the same plain-text first paragraph, plus an image with alt text,
+  headings, a bulleted and a numbered list, links, and a `columns` block, so rules
+  for that content apply.
+- `a11y-sheet`: a sheet with data in its first cell.
+- `a11y-form`: a form document using the `a11y-schema` schema
+  (`/.da/forms/schemas/a11y-schema.html`), whose fields cover every form control: text,
+  long text, rich text, picker, number, checkbox, date, and an array.
 - The `ew-a11y-test` folder itself must list at least one item, so browse renders
   real rows rather than an empty state.
 
@@ -78,9 +94,9 @@ Don't edit these documents for other purposes: every run depends on them.
 
 ### Not covered
 
-Sheet, form, config, permissions, media, the start page, browse dialogs (new,
-actions, search), and canvas panels/chat are not audited. Keyboard journeys run
-only in the default view. Each new screen needs a target route and a readiness
+Config, permissions, media, the start page, browse dialogs (new, actions, search),
+and canvas panels/chat are not audited. Keyboard journeys run only in the default
+view and only on canvas. Each new screen needs a target route and a readiness
 check before it can be added.
 
 ## Results

@@ -2,7 +2,7 @@ import { expect } from '@playwright/test';
 import { test } from '../fixtures/canvas.js';
 import { audit } from '../helpers/audit.js';
 import { selectText } from '../helpers/canvas.js';
-import { waitForPageReady } from '../helpers/readiness.js';
+import { openPage } from '../helpers/readiness.js';
 import { getLiveSettings, VARIANTS } from '../helpers/settings.js';
 
 // Dark mode and a 320 px viewport, on top of the default light desktop scans in
@@ -43,8 +43,7 @@ for (const [variant, { use, reflow }] of Object.entries(VARIANTS)) {
       } else {
         test.use(use);
         test(`${variant}: loaded page`, async ({ page }, testInfo) => {
-          await page.goto(target.href, { waitUntil: 'domcontentloaded' });
-          await waitForPageReady({ page, href: target.href });
+          await openPage({ page, target });
           await expectVariant(page, variant);
           await scanState(page, testInfo, 'loaded', reflow);
         });

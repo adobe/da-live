@@ -6,11 +6,16 @@ const ORIGIN = 'https://branch--da-live--adobe.aem.live';
 const CANVAS = `${ORIGIN}/canvas#/org/site/doc`;
 const BROWSE = `${ORIGIN}/#/org/site`;
 const EDITOR = `${ORIGIN}/edit#/org/site/doc`;
+const SHEET = `${ORIGIN}/sheet#/org/site/data`;
+const FORM = `${ORIGIN}/form#/org/site/doc`;
+const SITES = `${ORIGIN}/`;
 
 test('full URLs select their own supported scenarios', () => {
-  const targets = validateTestUrls([CANVAS, BROWSE, EDITOR]);
-  expect(targets.map((target) => target.href)).toEqual([CANVAS, BROWSE, EDITOR]);
-  expect(targets.map((target) => target.scenario)).toEqual(['canvas', 'browse', 'editor']);
+  const urls = [CANVAS, BROWSE, EDITOR, SHEET, FORM, SITES];
+  const targets = validateTestUrls(urls);
+  expect(targets.map((target) => target.href)).toEqual(urls);
+  expect(targets.map((target) => target.scenario))
+    .toEqual(['canvas', 'browse', 'editor', 'sheet', 'form', 'sites']);
 });
 
 test('requires at least one URL', () => {
@@ -32,7 +37,8 @@ test('supports localhost and production URLs but rejects unsafe/unsupported rout
     'https://da.live/edit#/org/site/doc', 'http://127.0.0.1:3100/#/org/site']) {
     expect(validateTestUrls([href])[0].href).toBe(href);
   }
-  for (const href of [`${ORIGIN}/form#/org/site/doc`, `${ORIGIN}/canvas#/org/site`, `${ORIGIN}/#/org`]) {
+  for (const href of [`${ORIGIN}/config#/org/site/doc`, `${ORIGIN}/canvas#/org/site`, `${ORIGIN}/#/org`,
+    `${ORIGIN}/sheet#/org/site`]) {
     expect(() => validateTestUrls([href])).toThrow(/supported.*route/);
   }
 });

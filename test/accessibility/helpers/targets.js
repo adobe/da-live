@@ -1,4 +1,17 @@
-const SCENARIOS = { '/canvas': 'canvas', '/edit': 'editor', '/': 'browse' };
+// Editors need a document path, browse at least org/site; the sites list has no hash.
+const DOCUMENT = /^#\/[^/]+\/[^/]+\/.+/;
+const ROUTES = {
+  '/canvas': { scenario: 'canvas', hash: DOCUMENT },
+  '/edit': { scenario: 'editor', hash: DOCUMENT },
+  '/sheet': { scenario: 'sheet', hash: DOCUMENT },
+  '/form': { scenario: 'form', hash: DOCUMENT },
+};
+
+function routeFor(url) {
+  if (url.pathname !== '/') return ROUTES[url.pathname];
+  return url.hash ? { scenario: 'browse', hash: /^#\/[^/]+\/[^/]+/ } : { scenario: 'sites', hash: /^$/ };
+}
+
 const LOOPBACK = ['localhost', '127.0.0.1', '[::1]'];
 
 // Credentials only ever go to Adobe's sign-in domain (auth.js); this keeps the
@@ -26,16 +39,15 @@ export function validateTestUrls(urls) {
     if (!isAllowedOrigin(url)) {
       throw new Error(`${prefix} must use localhost or an approved HTTPS DA application origin, without credentials.`);
     }
-    // Browse needs at least org/site; editors need a document path.
-    const hash = url.pathname === '/' ? /^#\/[^/]+\/[^/]+/ : /^#\/[^/]+\/[^/]+\/.+/;
-    if (!Object.hasOwn(SCENARIOS, url.pathname) || !hash.test(url.hash)) {
-      throw new Error(`${prefix} requires a supported browse, canvas, or classic-editor route.`);
+    const route = routeFor(url);
+    if (!route?.hash.test(url.hash)) {
+      throw new Error(`${prefix} requires a supported browse, sites, canvas, editor, sheet, or form route.`);
     }
     origin ||= url.origin;
     if (url.origin !== origin) throw new Error(`${prefix} must use the same origin as the first URL (${origin}).`);
     if (seen.has(url.href)) throw new Error(`${prefix} duplicates another test URL.`);
     seen.add(url.href);
-    const scenario = SCENARIOS[url.pathname];
+    const { scenario } = route;
     return { id: `${scenario}-${index + 1}`, name: href, href: url.href, scenario };
   });
 }
