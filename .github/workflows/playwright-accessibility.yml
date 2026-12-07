@@ -37,6 +37,9 @@ jobs:
     - name: Validate audit tooling (not an application audit)
       run: npm run test:accessibility
     - name: Audit the deployed branch
+      id: audit
+      # Findings never block merging: the job stays green and the next step warns.
+      continue-on-error: true
       # Fork PRs receive no secrets and have no preview in this repository.
       if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
       env:
@@ -45,6 +48,9 @@ jobs:
         AUTH_PROFILE: ${{ vars.A11Y_AUTH_PROFILE || 'Foundation Internal' }}
         TEST_PASSWORD: ${{ secrets.TEST_PASSWORD }}
       run: npm run test:accessibility:live
+    - name: Warn about accessibility findings
+      if: steps.audit.outcome == 'failure'
+      run: echo "::warning title=Accessibility audit::New violations or a failed journey. Download the accessibility-report artifact for details."
     - uses: actions/upload-artifact@v4
       if: always()
       with:

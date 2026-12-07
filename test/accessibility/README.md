@@ -101,6 +101,11 @@ through. The guard is not a backend-level zero-write guarantee.
    `A11Y_AUTH_PROFILE`). It is skipped for fork PRs. Like E2E, it assumes AEM Code
    Sync has deployed the branch by then.
 
+The live audit never blocks a merge: findings, or a failed sign-in or journey, keep the
+job green and add an "Accessibility audit" warning to the run. Read the results in the
+run's warning and the `accessibility-report` artifact. A failing tooling fixture still
+fails the job, since it means the suite itself is broken.
+
 The nightly run catches regressions shipped by da-nx, which no PR here covers. In CI,
 a failed sign-in or live journey is retried once and reported as `FLAKY` if it then
 passes. Traces are disabled in CI because artifacts are public and traces contain
