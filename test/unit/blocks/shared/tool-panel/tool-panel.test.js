@@ -1323,3 +1323,112 @@ describe('DaToolPanel — host delegate', () => {
     });
   });
 });
+
+describe('DaToolPanel — hidden views', () => {
+  let panel;
+  let loads;
+
+  const settle = async () => {
+    for (let i = 0; i < 5; i += 1) {
+      await nextTask();
+      await panel.updateComplete;
+    }
+  };
+
+  const view = (id) => ({
+    id,
+    label: id,
+    load: async () => {
+      loads[id] = (loads[id] ?? 0) + 1;
+      await nextTask();
+      return document.createElement('div');
+    },
+  });
+
+  // A comments view with a controller set notifies as soon as it is subscribed.
+  const commentsView = () => ({
+    ...view('comments'),
+    isHidden: () => false,
+    subscribeLabel: (onChange) => {
+      onChange();
+      return () => {};
+    },
+  });
+
+  afterEach(() => panel.remove());
+
+  describe('switching site', () => {
+    const viewsFor = {
+      a: () => [view('ext-a'), view('outline'), view('files'), commentsView()],
+      b: () => [view('outline'), view('files'), commentsView()],
+    };
+
+    beforeEach(async () => {
+      loads = {};
+      panel = document.createElement('da-tool-panel');
+      panel.host = {
+        getViews: async ({ site }) => viewsFor[site](),
+        resolveInitialView: async () => {
+          await nextTask();
+          return 'files';
+        },
+      };
+      document.body.append(panel);
+      await panel.updateComplete;
+      await panel.setContext({ org: 'o', site: 'a' }, 'ext-a');
+      await settle();
+      loads = {};
+    });
+
+    it('opens the requested view', async () => {
+      await panel.setContext({ org: 'o', site: 'b' }, 'outline');
+      await settle();
+      expect(panel.activeId).to.equal('outline');
+    });
+
+    it('loads the fallback view once', async () => {
+      await panel.setContext({ org: 'o', site: 'b' });
+      await settle();
+      expect(panel.activeId).to.equal('files');
+      expect(loads).to.deep.equal({ files: 1 });
+    });
+  });
+
+  it('moves to another view when the view hides while it loads', async () => {
+    let hidden = false;
+    let notify;
+    let release;
+    let started;
+    const loading = new Promise((resolve) => { started = resolve; });
+    const comments = {
+      id: 'comments',
+      label: 'comments',
+      isHidden: () => hidden,
+      subscribeLabel: (onChange) => {
+        notify = onChange;
+        return () => {};
+      },
+      load: () => {
+        started();
+        return new Promise((resolve) => {
+          release = () => resolve(document.createElement('div'));
+        });
+      },
+    };
+    loads = {};
+    panel = document.createElement('da-tool-panel');
+    panel.host = { resolveInitialView: async () => 'comments' };
+    document.body.append(panel);
+    await panel.updateComplete;
+    panel.views = [view('outline'), comments];
+    await loading;
+
+    hidden = true;
+    notify();
+    release();
+    await settle();
+
+    expect(panel.activeId).to.equal('outline');
+    expect(panel.shadowRoot.querySelector('.tool-panel-content').children.length).to.equal(1);
+  });
+});

@@ -125,6 +125,15 @@ describe('comments-bridge', () => {
     expect(opens).to.deep.equal([{ section: 'tools', id: 'comments' }]);
   });
 
+  it('opens the panel and starts a comment as before while no controller is set', async () => {
+    setCommentsController(null);
+    const { opens, stop } = countPanelOpens();
+    await openCommentsPanel();
+    await composeComment();
+    stop();
+    expect(opens.length).to.equal(2);
+  });
+
   it('composeComment does nothing when comments are disabled', async () => {
     let composed = 0;
     setCommentsController({ available: false, requestCompose() { composed += 1; } });
