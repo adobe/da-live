@@ -7,6 +7,7 @@ import {
   isSearchable,
   getResultName,
   SITE_BUSY,
+  isBusy,
 } from '../shared/search.js';
 
 const { crawl, Queue } = await import(`${getNx()}/public/utils/tree.js`);
@@ -207,9 +208,9 @@ export default class SearchEngine extends EventTarget {
     this._cancelCrawl = crawling.cancelCrawl;
     await Promise.all([crawling.results, ...fileReads]);
     if (this._searchRun !== run) return;
-    (crawling.getListErrors?.() ?? []).forEach(({ path, status }) => {
-      unread.folders.push(path);
-      if (limit && (status === 429 || status === 0)) unread.busy = true;
+    (crawling.getListErrors?.() ?? []).forEach((error) => {
+      unread.folders.push(error.path);
+      if (limit && isBusy(error)) unread.busy = true;
     });
     if (unread.files.length || unread.folders.length) this._unread = unread;
     this.updateList();

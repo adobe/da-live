@@ -16,6 +16,7 @@ import {
   initIms,
 } from '../../../shared/utils.js';
 import { renderEmptyList, NOT_PERMITTED } from '../../../shared/empty-list.js';
+import { isBusy } from '../shared/search.js';
 import { createVersion } from '../../../shared/version/version-actions.js';
 
 export const MAX_DELETE_COUNT = 1000;
@@ -240,7 +241,6 @@ export default class DaListBase extends LitElement {
     }
   }
 
-  // tried: whether this list sent a request that the site turned down
   showBusy({ limit, path, tried = true }) {
     if (path !== this.fullpath) return [];
     const tries = (this._busy?.tries ?? 0) + (tried ? 1 : 0);
@@ -636,7 +636,6 @@ export default class DaListBase extends LitElement {
           getPathLimiter(this.fullpath),
         ]);
         const onPause = () => { this._deleteCountBusy = true; };
-        const isBusy = ({ status }) => status === 429 || status === 0;
         const crawlInstance = crawl({
           path: folders.map((folder) => folder.path),
           files,
@@ -648,7 +647,8 @@ export default class DaListBase extends LitElement {
         // If the user cancelled/closed the dialog while we were crawling, bail out
         if (this._confirm?.type !== 'delete' || this._deleteCrawl !== crawlInstance) return;
         this._deleteCount = allFiles.length;
-        this._deleteCountIncomplete = !!limit && !!crawlInstance.getListErrors?.().some(isBusy);
+        const listErrors = crawlInstance.getListErrors?.() ?? [];
+        this._deleteCountIncomplete = Boolean(limit && listErrors.some(isBusy));
       } finally {
         if (this._confirm?.type === 'delete') {
           this._deleteCountLoading = false;
