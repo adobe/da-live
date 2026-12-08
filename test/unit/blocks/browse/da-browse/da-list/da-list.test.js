@@ -779,8 +779,51 @@ describe('DaList helpers', () => {
       el.fullpath = '/busyorg/busyend';
       await el.getList();
       expect(el._emptyMessage).to.match(/^Site busy, trying again in \d+ s$/);
-      await new Promise((resolve) => { setTimeout(resolve, 1300); });
+      await new Promise((resolve) => { setTimeout(resolve, 400); });
       expect(el._listItems.map((item) => item.path)).to.deep.equal(['/busyorg/busyend/a.html']);
+    });
+
+    it('Applies the sort when it lists again after the pause', async () => {
+      const limit = await getSiteLimiter({ org: 'busyorg', site: 'busysort' });
+      limit.pause(100);
+      listResponse = () => new Response(JSON.stringify([{ name: 'a.html', 'content-type': 'text/html' }]), { status: 200 });
+      const el = makeList();
+      el.fullpath = '/busyorg/busysort';
+      el.sort = true;
+      el.sortPreference = { property: 'name', direction: 'ascending' };
+      const sorts = [];
+      el.setSort = async (property, direction) => { sorts.push(`${property} ${direction}`); };
+      await el.getList();
+      await new Promise((resolve) => { setTimeout(resolve, 400); });
+      expect(sorts).to.deep.equal(['name ascending']);
+    });
+
+    it('Ignores a 429 for a folder the author has left', async () => {
+      let respond;
+      let start;
+      const started = new Promise((resolve) => { start = resolve; });
+      listResponse = () => new Promise((resolve) => {
+        respond = resolve;
+        start();
+      });
+      const el = makeList();
+      el.fullpath = '/busyorg/busyleft';
+      const listing = el.getList();
+      await started;
+      el.fullpath = '/busyorg/busyleft/other';
+      respond(new Response('', { status: 429, headers: { 'retry-after': '60' } }));
+      await listing;
+      expect(el._busyTimer).to.equal(undefined);
+      expect(el._emptyMessage).to.equal('Empty');
+    });
+
+    it('Stops trying again after three busy answers', async () => {
+      const el = makeList();
+      el.fullpath = '/busyorg/busyrepeat';
+      el._busy = { path: '/busyorg/busyrepeat', tries: 2 };
+      await el.getList();
+      expect(el._emptyMessage).to.equal('Site busy, try again later');
+      expect(el._busyTimer).to.equal(undefined);
     });
 
     it('Still says Not permitted on a 403', async () => {
@@ -821,7 +864,18 @@ describe('DaList helpers', () => {
       el.checkCanUnpublish = async () => {};
       await el.handleDelete();
       expect(crawlConf.path).to.deep.equal(['/busyorg/busydel/folder']);
-      expect(typeof crawlConf.limit).to.equal('function');
+      const limit = await getSiteLimiter({ org: 'busyorg', site: 'busydel' });
+      let waited;
+      limit.pause(0);
+      const listed = { ok: true, items: [] };
+      await crawlConf.limit(async () => listed, { signal: new AbortController().signal, cost: 2 });
+      const before = Date.now();
+      const timed = async () => {
+        waited = Date.now() - before;
+        return listed;
+      };
+      await crawlConf.limit(timed, { signal: new AbortController().signal, cost: 2 });
+      expect(waited).to.be.at.least(350);
       expect(el._deleteCount).to.equal(1);
       expect(el._deleteCountIncomplete).to.equal(true);
     });
@@ -1745,15 +1799,16 @@ describe('DaList delete confirmation', () => {
     document.querySelectorAll('da-list').forEach((n) => n.remove());
   });
 
-  it('incomplete count: asks for YES and says the count may be low', async () => {
+  it('incomplete count: blocks the delete and says why', async () => {
     const el = await mountWithSelection([folderItem('busy')], { deleteCount: 2 });
     el._deleteCountIncomplete = true;
     el.requestUpdate();
     await el.updateComplete;
     const dialog = getDialog(el);
-    expect(dialog.title).to.equal('Deleting at least 2 items');
-    expect(getYesInput(el)).to.not.equal(null);
-    expect(dialog.textContent).to.include("Couldn't list some folders, so there may be more items.");
+    expect(dialog.title).to.equal("Couldn't count the items to delete");
+    expect(getDisabled(el)).to.equal(true);
+    expect(getYesInput(el)).to.equal(null);
+    expect(dialog.textContent).to.include("Some folders couldn't be listed");
   });
 
   it('below threshold, no unpublish: no YES input, button enabled, lead question shown alongside the checkbox', async () => {

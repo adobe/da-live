@@ -673,7 +673,44 @@ describe('SearchEngine', () => {
       fetchStub.resolves(new Response('old text', { status: 200 }));
       await searchEngine.getMatches('/org/site', 'old');
       expect(fetchStub.firstCall.args[0]).to.equal(`${DA_ORIGIN}/source/org/site/page.html`);
-      expect(typeof crawlConf.limit).to.equal('function');
+      expect(searchEngine._items.map((item) => item.path)).to.deep.equal([file.path]);
+      clock.t += 1000;
+      const start = clock.t;
+      const listed = { ok: true, items: [] };
+      await crawlConf.limit(async () => listed, { signal: new AbortController().signal, cost: 2 });
+      await crawlConf.limit(async () => listed, { signal: new AbortController().signal, cost: 2 });
+      expect(clock.t - start).to.equal(400);
+    });
+
+    it('reads the translation config through the DA admin and says when the site stays busy', async () => {
+      searchEngine.getSearchScope.restore();
+      globalThis.__crawlMock = crawlFile;
+      fetchStub.callsFake(async () => tooMany());
+      let error;
+      try {
+        await searchEngine.getMatches('/org/site', 'old');
+      } catch (e) {
+        error = e;
+      }
+      expect(fetchStub.firstCall.args[0]).to.equal(`${DA_ORIGIN}/source/org/site/.da/translate.json`);
+      expect(fetchStub.callCount).to.equal(3);
+      expect(error?.message).to.equal('The site is busy. Try again in a minute.');
+    });
+
+    it('does not list a result twice when it resumes a half-listed folder', async () => {
+      let crawls = 0;
+      globalThis.__crawlMock = (conf) => {
+        crawls += 1;
+        const first = crawls === 1;
+        return {
+          results: conf.callback(file),
+          getListErrors: () => (first ? [{ path: '/org/site', status: 429 }] : []),
+        };
+      };
+      fetchStub.callsFake(async () => new Response('old text', { status: 200 }));
+      await searchEngine.getMatches('/org/site', 'old');
+      await searchEngine.resume();
+      expect(crawls).to.equal(2);
       expect(searchEngine._items.map((item) => item.path)).to.deep.equal([file.path]);
     });
 
