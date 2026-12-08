@@ -32,6 +32,15 @@ const DEBOUNCE_DELAY_MILLISECONDS = 350;
 const textValue = (value) => (value === '' ? undefined : value);
 
 /**
+ * Returns the schema issues that affect the form. Warnings, such as a schema without the
+ * document `metadata` and `data`, are for the schema author and are not shown.
+ * @param {object} [state] The engine state.
+ * @returns {object[]} The schema issues that are errors.
+ */
+const schemaErrors = (state) => (state?.schemaIssues ?? [])
+  .filter((issue) => issue.severity !== 'warning');
+
+/**
  * Builds the document value of an asset field. Removing the file clears the whole asset,
  * alt text included.
  * @param {{ value?: string, altText?: string }} field The asset field.
@@ -941,7 +950,7 @@ class Editor extends LitElement {
     }
 
     this._lastIssues = issues;
-    this._issuesOpen = !!(issues && issues.length);
+    this._issuesOpen = schemaErrors(this.state).length > 0;
   }
 
   /**
@@ -950,7 +959,7 @@ class Editor extends LitElement {
    *   it is closed or there are no issues.
    */
   _renderIssuesDialog() {
-    const issues = this.state?.schemaIssues ?? [];
+    const issues = schemaErrors(this.state);
     if (!this._issuesOpen || issues.length === 0) {
       return nothing;
     }

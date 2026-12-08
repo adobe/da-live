@@ -654,3 +654,12 @@ describe('comments helpers/controller — awareness sync', () => {
     expect(refreshCount).to.equal(0);
   });
 });
+
+describe('comments controller availability', () => {
+  it('is available only with a comments store', () => {
+    const withStore = createCommentsController({ commentsStore: makeStore(), wsProvider: null });
+    const withoutStore = createCommentsController({ commentsStore: null, wsProvider: null });
+    expect(withStore.available).to.equal(true);
+    expect(withoutStore.available).to.equal(false);
+  });
+});

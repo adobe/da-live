@@ -1,3 +1,32 @@
+## [1.42.2](https://github.com/adobe/da-live/compare/v1.42.1...v1.42.2) (2026-12-08)
+
+
+### Bug Fixes
+
+* show permission comments in accessible popovers ([#1826](https://github.com/adobe/da-live/issues/1826)) ([8119988](https://github.com/adobe/da-live/commit/81199889e596a86921f77a0e6b54d3632309f07a))
+
+## [1.42.1](https://github.com/adobe/da-live/compare/v1.42.0...v1.42.1) (2026-12-08)
+
+
+### Bug Fixes
+
+* **canvas:** hide comments when the document has no ID ([#1846](https://github.com/adobe/da-live/issues/1846)) ([6964a75](https://github.com/adobe/da-live/commit/6964a758574954d0c92bd1b0715bc1bc3a8693e1))
+
+# [1.42.0](https://github.com/adobe/da-live/compare/v1.41.0...v1.42.0) (2026-12-08)
+
+
+### Bug Fixes
+
+* **browse:** move the editor.path check to da-nx and apply it in the canvas ([#1841](https://github.com/adobe/da-live/issues/1841)) ([b50d8a0](https://github.com/adobe/da-live/commit/b50d8a06fba17ae2290f66d421461cd971b8608d))
+* hint for invalid unpub confirmation ([#1783](https://github.com/adobe/da-live/issues/1783)) ([5a7a52d](https://github.com/adobe/da-live/commit/5a7a52df3b7272b7b67713b4cc444031db6b0874))
+
+
+### Features
+
+* **form:** edit documents of data and document schemas ([#1834](https://github.com/adobe/da-live/issues/1834)) ([73d6d44](https://github.com/adobe/da-live/commit/73d6d4453b5862a6992853617005023c8e0fcd82))
+* recent list with site scope ([#1788](https://github.com/adobe/da-live/issues/1788)) ([e607c15](https://github.com/adobe/da-live/commit/e607c151ccca993980dc01184da5325a6b05c6d5))
+* **sc:** add asset picker for structured content ([#1520](https://github.com/adobe/da-live/issues/1520)) ([4263d8b](https://github.com/adobe/da-live/commit/4263d8b6bd876bae8d189d028a340fb81964d882)), closes [adobe/da-sc-sdk#18](https://github.com/adobe/da-sc-sdk/issues/18) [adobe/da-sc-sdk#18](https://github.com/adobe/da-sc-sdk/issues/18) [adobe/da-sc-sdk#18](https://github.com/adobe/da-sc-sdk/issues/18) [adobe/da-sc-sdk#18](https://github.com/adobe/da-sc-sdk/issues/18) [adobe/da-sc-sdk#18](https://github.com/adobe/da-sc-sdk/issues/18) [adobe/da-sc-sdk#18](https://github.com/adobe/da-sc-sdk/issues/18)
+
 # [1.41.0](https://github.com/adobe/da-live/compare/v1.40.2...v1.41.0) (2026-12-02)
 
 

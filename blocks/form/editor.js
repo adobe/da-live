@@ -37,6 +37,18 @@ const DATA_POINTER = '/data';
 /** The form statuses that edit or pick a schema, so asset fields can appear. */
 const ASSET_CONTEXT_STATUSES = new Set(['ready', 'select-schema']);
 
+/** Tells screen reader users that a link opens in a new tab. */
+const NEW_TAB_HINT = html`<span class="ew-form-visually-hidden"> (opens in a new tab)</span>`;
+
+/** The hint of the empty state when the site has no schemas. */
+const NO_SCHEMAS_HINT = 'This project has no schemas yet. Open the schema editor to add one, '
+  + 'then return here.';
+
+/** The hint of the empty state when all schemas of the site are in an older format. */
+const OUTDATED_SCHEMAS_HINT = 'The schemas of this project are in an older format, which this '
+  + 'site does not support. Open the schema editor to add a schema with the shared Metadata and '
+  + 'a Data group, then return here.';
+
 /** The da.live origin the form links back to. */
 const DA_ORIGIN = 'https://da.live';
 
@@ -391,6 +403,23 @@ class Form extends LitElement {
   }
 
   /**
+   * Renders the link that opens the schema editor of the site in a new tab.
+   * @param {{ label?: string, className?: string }} [options] The link text and the CSS class.
+   * @returns {import('da-lit').TemplateResult} The link.
+   */
+  _renderSchemaEditorLink({
+    label = 'Open Schema Editor',
+    className = 'ew-form-schema-text-link',
+  } = {}) {
+    return html`<a
+      class=${className}
+      href=${this._schemaEditorHref()}
+      target="_blank"
+      rel="noopener noreferrer"
+    >${label}${NEW_TAB_HINT}</a>`;
+  }
+
+  /**
    * Navigates to the da.live home of the site, keeping the current query.
    * TODO(EW): cross-app nav back to the da.live home. Revisit if EW should provide its own
    * "home" target.
@@ -430,7 +459,7 @@ class Form extends LitElement {
   _renderMessage(title, body, { showHomeAction = false } = {}) {
     return this._renderCentered(html`
       <div class="ew-form-schema-shell">
-        <section class="ew-form-message">
+        <section class="ew-form-message" role="alert">
           ${title ? html`<h2>${title}</h2>` : nothing}
           <p>${body}</p>
           ${showHomeAction ? html`
@@ -452,7 +481,6 @@ class Form extends LitElement {
    */
   _renderBlocked() {
     const { blocker = {}, displayPath } = this._context ?? {};
-    const schemaEditorHref = this._schemaEditorHref();
 
     let title = 'Unable to open';
     let body = html`This resource could not be opened.`;
@@ -462,12 +490,16 @@ class Form extends LitElement {
       title = 'Schema not found';
       body = html`
         No schema named <strong>${schemaName}</strong>.
-        <a
-          class="ew-form-schema-text-link"
-          href=${schemaEditorHref}
-          target="_blank"
-          rel="noopener noreferrer"
-        >Open Schema Editor</a>
+        ${this._renderSchemaEditorLink()}
+      `;
+    } else if (blocker.type === 'outdated-schema') {
+      title = 'Schema not supported';
+      body = html`
+        This page uses the schema <strong>${blocker.schemaName}</strong>, which is in an older
+        format. On this site, the form opens a schema only when it has the shared Metadata and a
+        Data group. To open this page, replace the schema with a schema in this format, then
+        return here.
+        ${this._renderSchemaEditorLink()}
       `;
     } else if (blocker.type === 'not-document' || blocker.type === 'not-form-content') {
       title = 'Unsupported resource';
@@ -494,7 +526,6 @@ class Form extends LitElement {
    */
   _renderSchemaSelector() {
     const schemas = this._context?.schemas ?? {};
-    const schemaEditorHref = this._schemaEditorHref();
 
     return html`
       <div class="ew-form-schema-shell">
@@ -516,12 +547,7 @@ class Form extends LitElement {
             </ew-form-picker>
             <p class="ew-form-schema-hint">
               To create a new schema, open
-              <a
-                class="ew-form-schema-text-link"
-                href=${schemaEditorHref}
-                target="_blank"
-                rel="noopener noreferrer"
-              >Schema Editor</a>.
+              ${this._renderSchemaEditorLink({ label: 'Schema Editor' })}.
             </p>
           </div>
           <ew-form-button
@@ -536,24 +562,19 @@ class Form extends LitElement {
   }
 
   /**
-   * Asks the author to create a schema first, because the site has none.
+   * Asks the author to create a schema first, because the site has no schemas that the form
+   * can open.
+   * @param {string} hint Tells the author why the form cannot start a document.
    * @returns {import('da-lit').TemplateResult} The message.
    */
-  _renderNoSchemas() {
+  _renderNoSchemas(hint) {
     return html`
       <div class="ew-form-schema-shell">
-        <div class="ew-form-schema-card">
+        <div class="ew-form-schema-card" role="status">
           <p class="ew-form-title">Please create a schema</p>
-          <p class="ew-form-schema-hint">
-            This project has no schemas yet. Open the schema editor to add one, then return here.
-          </p>
+          <p class="ew-form-schema-hint">${hint}</p>
           <div class="ew-form-schema-field ew-form-schema-field-link">
-            <a
-              class="ew-form-schema-cta"
-              href=${this._schemaEditorHref()}
-              target="_blank"
-              rel="noopener noreferrer"
-            >Open Schema Editor</a>
+            ${this._renderSchemaEditorLink({ className: 'ew-form-schema-cta' })}
           </div>
         </div>
       </div>
@@ -619,7 +640,10 @@ class Form extends LitElement {
       return this._renderCentered(this._renderSchemaSelector());
     }
     if (status === 'no-schemas') {
-      return this._renderCentered(this._renderNoSchemas());
+      return this._renderCentered(this._renderNoSchemas(NO_SCHEMAS_HINT));
+    }
+    if (status === 'outdated-schemas') {
+      return this._renderCentered(this._renderNoSchemas(OUTDATED_SCHEMAS_HINT));
     }
     if (status === 'ready') {
       return this._renderReady();
