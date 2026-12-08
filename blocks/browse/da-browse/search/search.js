@@ -1,5 +1,4 @@
 import { getNx, getNx2Api, getPathLimiter, getPacedRetry } from '../../../../scripts/utils.js';
-import { DA_ORIGIN } from '../../../shared/constants.js';
 import { getSearchPattern, getMatchContext } from './utils.js';
 import {
   getSearchScope,
@@ -17,23 +16,16 @@ const TICK = 1000;
 
 const isAbort = (error) => error?.name === 'AbortError';
 
-// Via the DA admin, a Helix 6 call costs one counted request and its 429 is readable.
+// A Helix 6 call goes straight to the API: preflight and call count as two requests.
 async function getPacedSource({ limit, signal, onPause }) {
-  const [retry, { daFetch }] = await Promise.all([
+  const [retry, { source }] = await Promise.all([
     getPacedRetry({ limit, onPause }),
     getNx2Api(),
   ]);
-  const call = (path, opts) => retry(
-    () => daFetch({ url: `${DA_ORIGIN}/source${path}`, opts }),
-    { signal },
-  );
+  const call = (task) => retry(task, { signal, cost: 2 });
   return {
-    get: (path) => call(path),
-    save: (path, { body }) => {
-      const data = new FormData();
-      data.append('data', body);
-      return call(path, { method: 'POST', body: data });
-    },
+    get: (path) => call(() => source.get(path)),
+    save: (path, opts) => call(() => source.save(path, opts)),
   };
 }
 
