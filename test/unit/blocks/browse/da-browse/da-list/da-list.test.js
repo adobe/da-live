@@ -817,6 +817,26 @@ describe('DaList helpers', () => {
       expect(el._emptyMessage).to.equal('Empty');
     });
 
+    it('Does not count a pause it did not cause', async () => {
+      const limit = await getSiteLimiter({ org: 'busyorg', site: 'busywait' });
+      limit.pause(100);
+      const el = makeList();
+      el.fullpath = '/busyorg/busywait';
+      el._busy = { path: '/busyorg/busywait', tries: 2 };
+      await el.getList();
+      expect(el._emptyMessage).to.match(/^Site busy, trying again in \d+ s$/);
+      el.disconnectedCallback();
+    });
+
+    it('Starts counting again in another folder', async () => {
+      const el = makeList();
+      el.fullpath = '/busyorg/busyfresh';
+      el._busy = { path: '/busyorg/other', tries: 2 };
+      await el.getList();
+      expect(el._emptyMessage).to.match(/^Site busy, trying again in \d+ s$/);
+      el.disconnectedCallback();
+    });
+
     it('Stops trying again after three busy answers', async () => {
       const el = makeList();
       el.fullpath = '/busyorg/busyrepeat';
@@ -849,6 +869,20 @@ describe('DaList helpers', () => {
       localStorage.removeItem('hlx6-upgrade');
     });
 
+    it('Keeps the count of a folder it is not permitted to list', async () => {
+      globalThis.__crawlMock = () => ({
+        results: Promise.resolve([{ path: '/busyorg/busydel/folder/a.html' }]),
+        getListErrors: () => [{ path: '/busyorg/busydel/folder/private', status: 403 }],
+      });
+      const el = makeList();
+      el.fullpath = '/busyorg/busydel';
+      el._selectedItems = [{ name: 'folder', path: '/busyorg/busydel/folder' }];
+      el.checkCanUnpublish = async () => {};
+      await el.handleDelete();
+      expect(el._deleteCount).to.equal(1);
+      expect(el._deleteCountIncomplete).to.equal(false);
+    });
+
     it('Notes an incomplete count when folders could not be listed', async () => {
       let crawlConf;
       globalThis.__crawlMock = (conf) => {
@@ -864,9 +898,7 @@ describe('DaList helpers', () => {
       el.checkCanUnpublish = async () => {};
       await el.handleDelete();
       expect(crawlConf.path).to.deep.equal(['/busyorg/busydel/folder']);
-      const limit = await getSiteLimiter({ org: 'busyorg', site: 'busydel' });
       let waited;
-      limit.pause(0);
       const listed = { ok: true, items: [] };
       await crawlConf.limit(async () => listed, { signal: new AbortController().signal, cost: 2 });
       const before = Date.now();
@@ -1808,7 +1840,7 @@ describe('DaList delete confirmation', () => {
     expect(dialog.title).to.equal("Couldn't count the items to delete");
     expect(getDisabled(el)).to.equal(true);
     expect(getYesInput(el)).to.equal(null);
-    expect(dialog.textContent).to.include("Some folders couldn't be listed");
+    expect(dialog.textContent).to.include("Site busy, so some folders couldn't be listed.");
   });
 
   it('below threshold, no unpublish: no YES input, button enabled, lead question shown alongside the checkbox', async () => {

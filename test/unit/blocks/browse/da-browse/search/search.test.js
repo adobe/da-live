@@ -694,7 +694,20 @@ describe('SearchEngine', () => {
       }
       expect(fetchStub.firstCall.args[0]).to.equal(`${DA_ORIGIN}/source/org/site/.da/translate.json`);
       expect(fetchStub.callCount).to.equal(3);
-      expect(error?.message).to.equal('The site is busy. Try again in a minute.');
+      expect(error?.message).to.equal('Site busy, try again in a minute.');
+    });
+
+    it('still searches the whole legacy site when its translation config gets a 429', async () => {
+      searchEngine.getLimit.resolves(undefined);
+      searchEngine.getSearchScope.restore();
+      let crawlConf;
+      globalThis.__crawlMock = (conf) => {
+        crawlConf = conf;
+        return { results: Promise.resolve([]), getListErrors: () => [] };
+      };
+      fetchStub.callsFake(async () => tooMany());
+      await searchEngine.getMatches('/org/site', 'old');
+      expect(crawlConf.path).to.deep.equal(['/org/site']);
     });
 
     it('does not list a result twice when it resumes a half-listed folder', async () => {
