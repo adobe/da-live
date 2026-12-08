@@ -97,7 +97,7 @@ export function createLimiter({
 
 // Callers may pass a result without headers, such as a source.list result.
 function getPauseMs(resp) {
-  const seconds = Number(resp.headers?.get('retry-after'));
+  const seconds = Number(resp.headers?.get?.('retry-after'));
   return seconds > 0 ? Math.min(seconds * 1000, PAUSE_MS) : PAUSE_MS;
 }
 
