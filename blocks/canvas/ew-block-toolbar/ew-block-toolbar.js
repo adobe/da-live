@@ -5,6 +5,7 @@ import { getBlocksExtension, loadBlockLibrary } from '../ew-panel-extensions/hel
 import { replaceBlockRange, setTableBlockVariant, appendBlockRow } from '../editor-utils/blocks.js';
 import { isMultiBlock, getMultiBlockTemplateRow } from '../editor-utils/multi-block.js';
 import { requestComment } from '../editor-utils/command-helpers.js';
+import { commentsDisabled } from '../editor-utils/comments-bridge.js';
 import { canvasBus } from '../utils/canvas-bus.js';
 import { toolbarController } from '../editor-utils/toolbar-controller.js';
 import {
@@ -359,15 +360,13 @@ class EwBlockToolbar extends LitElement {
           aria-label="Delete block"
           title="Delete block"
           @click=${() => this._onDeleteBlock()}
-        >${this._icon('delete')}</button>
-        <span class="toolbar-sep" aria-hidden="true"></span>`;
+        >${this._icon('delete')}</button>`;
   }
 
   _renderReadOnlyLabel() {
     const label = blockLabel({ name: this._blockName || 'Block', variant: this._currentVariant });
     return html`
-        <span class="toolbar-label block-name">${label}</span>
-        <span class="toolbar-sep" aria-hidden="true"></span>`;
+        <span class="toolbar-label block-name">${label}</span>`;
   }
 
   render() {
@@ -381,13 +380,15 @@ class EwBlockToolbar extends LitElement {
         @keydown=${(e) => this._onToolbarKeydown(e)}
         @close=${(e) => returnFocusFromPopup(e, this._wrap)}>
         ${readOnly ? this._renderReadOnlyLabel() : this._renderEditActions()}
+        ${commentsDisabled() ? nothing : html`
+        <span class="toolbar-sep" aria-hidden="true"></span>
         <button
           type="button"
           class="toolbar-btn block-comment ${readOnly ? '' : 'icon-only'}"
           aria-label="Comment"
           title="Comment"
           @click=${() => this._onComment()}
-        >${this._icon('comment')}${readOnly ? html`<span>Comment</span>` : nothing}</button>
+        >${this._icon('comment')}${readOnly ? html`<span>Comment</span>` : nothing}</button>`}
       </div>
       ${this._pendingDelete ? this._renderDeleteDialog() : nothing}
     `;

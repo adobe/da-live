@@ -15,6 +15,7 @@ import {
   getCommentsBridge,
   formatCommentsViewLabel,
   subscribeCommentCounts,
+  commentsDisabled,
 } from '../editor-utils/comments-bridge.js';
 
 const { hashChange } = await import(`${getNx()}/utils/utils.js`);
@@ -917,6 +918,7 @@ export function createCommentsView() {
       return formatCommentsViewLabel(getCommentsBridge().controller?.counts?.active);
     },
     subscribeLabel: subscribeCommentCounts,
+    isHidden: commentsDisabled,
     load: async () => {
       await import('../comments/comments-panel.js');
       return document.createElement('ew-comments');
