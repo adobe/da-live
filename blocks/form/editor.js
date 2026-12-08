@@ -213,7 +213,8 @@ class Form extends LitElement {
   _start({ schema, json }) {
     this._editor = createEngine({ schema, document: json, onChange: this._onChange });
     // Seeded rows run before persistence attaches, so they are part of the baseline and
-    // do not save. Empty rows do not count toward minItems and are pruned on save.
+    // do not save. Empty rows do not count toward minItems. The HTML writer leaves them
+    // out; a `.json` document saves them as is.
     this._seedRequiredArrays();
     this._state = this._editor.getState();
     // The writer config is read on every save, because it loads after the form starts.

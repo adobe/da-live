@@ -293,28 +293,13 @@ describe('attachPersistence', () => {
 });
 
 describe('serializeJson', () => {
-  it('leaves out empty data values, as the HTML writer does', () => {
+  it('writes the document as is, including empty values', () => {
     const document = {
-      metadata: { schemaName: 'demo', note: '' },
+      metadata: { schemaName: 'demo' },
       data: {
-        name: 'Mug',
-        blank: ' ',
-        none: null,
-        count: 0,
-        draft: false,
-        tags: ['', 'red', { label: '' }],
-        links: [{ label: '', url: '' }],
-        hero: { src: '', alt: 'A mug' },
+        name: 'Mug', blank: '', count: 0, draft: false, tags: ['', 'red'], links: [{ label: '' }],
       },
     };
-    expect(JSON.parse(serializeJson({ document }).body)).to.deep.equal({
-      metadata: { schemaName: 'demo', note: '' },
-      data: { name: 'Mug', count: 0, draft: false, tags: ['red'], hero: { alt: 'A mug' } },
-    });
-  });
-
-  it('keeps an empty data object for a document without values', () => {
-    const document = { metadata: { schemaName: 'demo' }, data: { rows: [{ label: '' }] } };
-    expect(JSON.parse(serializeJson({ document }).body)).to.deep.equal({ metadata: { schemaName: 'demo' }, data: {} });
+    expect(JSON.parse(serializeJson({ document }).body)).to.deep.equal(document);
   });
 });
