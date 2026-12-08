@@ -9,6 +9,8 @@ const { hashChange } = await import(`${getNx()}/utils/utils.js`);
 const { PANEL_EVENT, setPanelMocks } = await import(`${getNx()}/utils/panel.js`);
 const { setChatAvailability } = await getNxEWFlags();
 const { config: configApi } = await getNx2Api();
+const { canvasBus } = await import('../../../../blocks/canvas/utils/canvas-bus.js');
+const { setCommentsController } = await import('../../../../blocks/canvas/editor-utils/comments-bridge.js');
 
 describe('canvas editor view visibility', () => {
   let doc;
@@ -100,7 +102,7 @@ describe('canvas editor view visibility', () => {
         await decorate(block);
         hashChange._set({ org: 'org', site: 'site', path: 'docs/other.html' });
         hashChange._set({ org: 'org', site: 'site', path: 'docs/page' });
-        expect(writes).to.include.members(['/org/site/docs/other.html', '/org/site/docs/page.html']);
+        expect(writes.map((entry) => entry.path)).to.include.members(['/org/site/docs/other.html', '/org/site/docs/page.html']);
         await Promise.all([notPermitted, configsLoaded]);
       } finally {
         observer.disconnect();
@@ -129,5 +131,21 @@ describe('canvas editor view visibility', () => {
     notifyCanvasEditorActive('split');
     expect(doc.hidden).to.be.false;
     expect(wysiwyg.hidden).to.be.false;
+  });
+});
+
+describe('canvas comment shortcut', () => {
+  afterEach(() => setCommentsController(null));
+
+  it('does not start a comment or open the panel when comments are disabled', async () => {
+    const requestCompose = sinon.spy();
+    const onOpen = sinon.spy();
+    document.addEventListener(PANEL_EVENT.OPEN, onOpen);
+    setCommentsController({ available: false, requestCompose });
+    canvasBus.commentComposeRequest.emit();
+    await new Promise((resolve) => { setTimeout(resolve, 50); });
+    document.removeEventListener(PANEL_EVENT.OPEN, onOpen);
+    expect(requestCompose.called).to.equal(false);
+    expect(onOpen.called).to.equal(false);
   });
 });

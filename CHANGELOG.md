@@ -1,3 +1,242 @@
+## [1.42.2](https://github.com/adobe/da-live/compare/v1.42.1...v1.42.2) (2026-12-08)
+
+
+### Bug Fixes
+
+* show permission comments in accessible popovers ([#1826](https://github.com/adobe/da-live/issues/1826)) ([8119988](https://github.com/adobe/da-live/commit/81199889e596a86921f77a0e6b54d3632309f07a))
+
+## [1.42.1](https://github.com/adobe/da-live/compare/v1.42.0...v1.42.1) (2026-12-08)
+
+
+### Bug Fixes
+
+* **canvas:** hide comments when the document has no ID ([#1846](https://github.com/adobe/da-live/issues/1846)) ([6964a75](https://github.com/adobe/da-live/commit/6964a758574954d0c92bd1b0715bc1bc3a8693e1))
+
+# [1.42.0](https://github.com/adobe/da-live/compare/v1.41.0...v1.42.0) (2026-12-08)
+
+
+### Bug Fixes
+
+* **browse:** move the editor.path check to da-nx and apply it in the canvas ([#1841](https://github.com/adobe/da-live/issues/1841)) ([b50d8a0](https://github.com/adobe/da-live/commit/b50d8a06fba17ae2290f66d421461cd971b8608d))
+* hint for invalid unpub confirmation ([#1783](https://github.com/adobe/da-live/issues/1783)) ([5a7a52d](https://github.com/adobe/da-live/commit/5a7a52df3b7272b7b67713b4cc444031db6b0874))
+
+
+### Features
+
+* **form:** edit documents of data and document schemas ([#1834](https://github.com/adobe/da-live/issues/1834)) ([73d6d44](https://github.com/adobe/da-live/commit/73d6d4453b5862a6992853617005023c8e0fcd82))
+* recent list with site scope ([#1788](https://github.com/adobe/da-live/issues/1788)) ([e607c15](https://github.com/adobe/da-live/commit/e607c151ccca993980dc01184da5325a6b05c6d5))
+* **sc:** add asset picker for structured content ([#1520](https://github.com/adobe/da-live/issues/1520)) ([4263d8b](https://github.com/adobe/da-live/commit/4263d8b6bd876bae8d189d028a340fb81964d882)), closes [adobe/da-sc-sdk#18](https://github.com/adobe/da-sc-sdk/issues/18) [adobe/da-sc-sdk#18](https://github.com/adobe/da-sc-sdk/issues/18) [adobe/da-sc-sdk#18](https://github.com/adobe/da-sc-sdk/issues/18) [adobe/da-sc-sdk#18](https://github.com/adobe/da-sc-sdk/issues/18) [adobe/da-sc-sdk#18](https://github.com/adobe/da-sc-sdk/issues/18) [adobe/da-sc-sdk#18](https://github.com/adobe/da-sc-sdk/issues/18)
+
+# [1.41.0](https://github.com/adobe/da-live/compare/v1.40.2...v1.41.0) (2026-12-02)
+
+
+### Features
+
+* **start:** replace legacy wizard with authored onboarding ([#1772](https://github.com/adobe/da-live/issues/1772)) ([489561d](https://github.com/adobe/da-live/commit/489561d6ca046dd08a11573d57bc9d5871486fea))
+
+## [1.40.2](https://github.com/adobe/da-live/compare/v1.40.1...v1.40.2) (2026-12-01)
+
+
+### Bug Fixes
+
+* confirm replacement for New Media uploads ([#1824](https://github.com/adobe/da-live/issues/1824)) ([ffffb2b](https://github.com/adobe/da-live/commit/ffffb2be72effecf6d4d3006b11cf8cb8fdb6094))
+
+## [1.40.1](https://github.com/adobe/da-live/compare/v1.40.0...v1.40.1) (2026-12-01)
+
+
+### Bug Fixes
+
+* remove nav override ([#1823](https://github.com/adobe/da-live/issues/1823)) ([6b140e5](https://github.com/adobe/da-live/commit/6b140e5553abd9d1dba34a3e9c73c17ea3ee77be))
+
+# [1.40.0](https://github.com/adobe/da-live/compare/v1.39.0...v1.40.0) (2026-11-30)
+
+
+### Features
+
+* **permissions:** add page rules to the permissions UI ([#1657](https://github.com/adobe/da-live/issues/1657)) ([97f1e54](https://github.com/adobe/da-live/commit/97f1e54c3e86400f910d3c273a5ec5535a5c8941))
+
+# [1.39.0](https://github.com/adobe/da-live/compare/v1.38.2...v1.39.0) (2026-11-30)
+
+
+### Features
+
+* harden csp protection with trusted types ([#1502](https://github.com/adobe/da-live/issues/1502)) ([0197a2c](https://github.com/adobe/da-live/commit/0197a2cbbe9e13927f74fecdac7397e6cbf833bb))
+
+## [1.38.2](https://github.com/adobe/da-live/compare/v1.38.1...v1.38.2) (2026-11-30)
+
+
+### Bug Fixes
+
+* get branding from content ([#1806](https://github.com/adobe/da-live/issues/1806)) ([0519c3d](https://github.com/adobe/da-live/commit/0519c3d4279b9f6934f7c0dae47cb95a5cf7d8bf))
+
+## [1.38.1](https://github.com/adobe/da-live/compare/v1.38.0...v1.38.1) (2026-11-30)
+
+
+### Bug Fixes
+
+* remove start variant for cards ([#1816](https://github.com/adobe/da-live/issues/1816)) ([8c58096](https://github.com/adobe/da-live/commit/8c58096defa859794989b5a7411d97499594fee0))
+
+# [1.38.0](https://github.com/adobe/da-live/compare/v1.37.4...v1.38.0) (2026-11-30)
+
+
+### Features
+
+* preflight in browse view ([#1763](https://github.com/adobe/da-live/issues/1763)) ([064a529](https://github.com/adobe/da-live/commit/064a5290b8feed6e64649da3230e4dc9b206e424))
+
+## [1.37.4](https://github.com/adobe/da-live/compare/v1.37.3...v1.37.4) (2026-11-27)
+
+
+### Bug Fixes
+
+* **canvas:** notify send status after unpublish ([#1800](https://github.com/adobe/da-live/issues/1800)) ([a5155dd](https://github.com/adobe/da-live/commit/a5155dd9750c1f437fac716db7b7ead185bac202))
+
+## [1.37.3](https://github.com/adobe/da-live/compare/v1.37.2...v1.37.3) (2026-11-27)
+
+
+### Bug Fixes
+
+* **canvas:** use the canvas admin origin for comments ([#1813](https://github.com/adobe/da-live/issues/1813)) ([63a8da6](https://github.com/adobe/da-live/commit/63a8da6536407ffaee39810447bc938c6a57204b))
+
+## [1.37.2](https://github.com/adobe/da-live/compare/v1.37.1...v1.37.2) (2026-11-27)
+
+
+### Bug Fixes
+
+* **ui:** replace da branding with ew in user-facing copy ([#1750](https://github.com/adobe/da-live/issues/1750)) ([e52adf9](https://github.com/adobe/da-live/commit/e52adf9a83534ba5af481252f4db1dc02bc79eb2))
+
+## [1.37.1](https://github.com/adobe/da-live/compare/v1.37.0...v1.37.1) (2026-11-26)
+
+
+### Bug Fixes
+
+* **ew:** block all edits for read-only users in EW ([#1811](https://github.com/adobe/da-live/issues/1811)) ([164e44e](https://github.com/adobe/da-live/commit/164e44ef6f18601164118ce509210a48240b8c59))
+
+# [1.37.0](https://github.com/adobe/da-live/compare/v1.36.9...v1.37.0) (2026-11-26)
+
+
+### Features
+
+* **start:** add existing-site form and cards panel ([#1712](https://github.com/adobe/da-live/issues/1712)) ([8c23555](https://github.com/adobe/da-live/commit/8c235556e149b28d71199f604bc15f929d318620)), closes [#1707](https://github.com/adobe/da-live/issues/1707)
+
+## [1.36.9](https://github.com/adobe/da-live/compare/v1.36.8...v1.36.9) (2026-11-26)
+
+
+### Bug Fixes
+
+* show Helix 6 media images in the focal point dialog ([#1810](https://github.com/adobe/da-live/issues/1810)) ([61009e3](https://github.com/adobe/da-live/commit/61009e34686480910e7284052cb618022f38eb86))
+
+## [1.36.8](https://github.com/adobe/da-live/compare/v1.36.7...v1.36.8) (2026-11-26)
+
+
+### Bug Fixes
+
+* stop collab reconnect loop on 4403 forbidden close ([#1812](https://github.com/adobe/da-live/issues/1812)) ([cc538ec](https://github.com/adobe/da-live/commit/cc538ec35c92c60645cb481974ddcf519cf85772))
+
+## [1.36.7](https://github.com/adobe/da-live/compare/v1.36.6...v1.36.7) (2026-11-25)
+
+
+### Bug Fixes
+
+* improve library discovery and registration ([#1793](https://github.com/adobe/da-live/issues/1793)) ([40e242c](https://github.com/adobe/da-live/commit/40e242c07d7543496e4c65ce503d514b52328342))
+
+## [1.36.6](https://github.com/adobe/da-live/compare/v1.36.5...v1.36.6) (2026-11-25)
+
+
+### Bug Fixes
+
+* **permissions:** show full member IDs in pills ([#1801](https://github.com/adobe/da-live/issues/1801)) ([2a4fec7](https://github.com/adobe/da-live/commit/2a4fec7d2f735a7ec0f41885c4c8ef5b61a24305))
+
+## [1.36.5](https://github.com/adobe/da-live/compare/v1.36.4...v1.36.5) (2026-11-25)
+
+
+### Bug Fixes
+
+* improve sheet editor dark-mode styling ([#1767](https://github.com/adobe/da-live/issues/1767)) ([80cdbf9](https://github.com/adobe/da-live/commit/80cdbf9987026aee72b9c40cd793dc111f8c14d8))
+
+## [1.36.4](https://github.com/adobe/da-live/compare/v1.36.3...v1.36.4) (2026-11-25)
+
+
+### Bug Fixes
+
+* **ew:** detect image changes in version comparisons ([#1758](https://github.com/adobe/da-live/issues/1758)) ([d663f43](https://github.com/adobe/da-live/commit/d663f43b5a309c1a4ffe8f23f92125587782e348))
+
+## [1.36.3](https://github.com/adobe/da-live/compare/v1.36.2...v1.36.3) (2026-11-25)
+
+
+### Bug Fixes
+
+* improve classic editor dark mode support ([#1759](https://github.com/adobe/da-live/issues/1759)) ([acb9421](https://github.com/adobe/da-live/commit/acb942173eb79e5853ca1603f0a28f7fb4e86cd6))
+
+## [1.36.2](https://github.com/adobe/da-live/compare/v1.36.1...v1.36.2) (2026-11-24)
+
+
+### Bug Fixes
+
+* align select all ([#1784](https://github.com/adobe/da-live/issues/1784)) ([c71a2ce](https://github.com/adobe/da-live/commit/c71a2ced9a34b3e76ea7b831bc22e7c32086ed86))
+
+## [1.36.1](https://github.com/adobe/da-live/compare/v1.36.0...v1.36.1) (2026-11-24)
+
+
+### Bug Fixes
+
+* remove support for browse version config ([#1785](https://github.com/adobe/da-live/issues/1785)) ([58a3397](https://github.com/adobe/da-live/commit/58a3397e2e1f54bd57905c92fe6e3a4818cb968b))
+
+# [1.36.0](https://github.com/adobe/da-live/compare/v1.35.0...v1.36.0) (2026-11-24)
+
+
+### Features
+
+* link the config editor from the settings menu ([#1778](https://github.com/adobe/da-live/issues/1778)) ([6ee13df](https://github.com/adobe/da-live/commit/6ee13df2ad26d3bb77265cbaa4c06635b2fb6f3b))
+
+# [1.35.0](https://github.com/adobe/da-live/compare/v1.34.0...v1.35.0) (2026-11-24)
+
+
+### Features
+
+* add tiles on landing ([#1777](https://github.com/adobe/da-live/issues/1777)) ([d2698e0](https://github.com/adobe/da-live/commit/d2698e010da7763eaa80dec921fba9ce2659682d))
+
+# [1.34.0](https://github.com/adobe/da-live/compare/v1.33.3...v1.34.0) (2026-11-23)
+
+
+### Features
+
+* add config editor for org and site settings ([#1667](https://github.com/adobe/da-live/issues/1667)) ([435355d](https://github.com/adobe/da-live/commit/435355d435452b888d23cbab9057103e78d529c3))
+
+## [1.33.3](https://github.com/adobe/da-live/compare/v1.33.2...v1.33.3) (2026-11-23)
+
+
+### Bug Fixes
+
+* enlarge fullsize extension dialogs ([#1774](https://github.com/adobe/da-live/issues/1774)) ([c07f3b0](https://github.com/adobe/da-live/commit/c07f3b031c8d11ef66df114159128efd4ff598b9))
+
+## [1.33.2](https://github.com/adobe/da-live/compare/v1.33.1...v1.33.2) (2026-11-23)
+
+
+### Bug Fixes
+
+* **nav:** show the product name only on landing ([#1702](https://github.com/adobe/da-live/issues/1702)) ([2e1f1a6](https://github.com/adobe/da-live/commit/2e1f1a6ca908bc386eac57538a39f3a61385adb1))
+
+## [1.33.1](https://github.com/adobe/da-live/compare/v1.33.0...v1.33.1) (2026-11-20)
+
+
+### Bug Fixes
+
+* **sc:** anchor hidden switch input to its label ([#1766](https://github.com/adobe/da-live/issues/1766)) ([73b2e13](https://github.com/adobe/da-live/commit/73b2e13893b0b4a6bcff4aba5ba4ccc36732f5c5))
+
+# [1.33.0](https://github.com/adobe/da-live/compare/v1.32.0...v1.33.0) (2026-11-19)
+
+
+### Features
+
+* **start:** style cards in the consuming page ([#1751](https://github.com/adobe/da-live/issues/1751)) ([4341cf0](https://github.com/adobe/da-live/commit/4341cf0dfd97fb6e07037b66d62335ce9a2347c2))
+
+# [1.32.0](https://github.com/adobe/da-live/compare/v1.31.2...v1.32.0) (2026-11-19)
+
+
+### Features
+
+* **start:** dark gradient, greeting, no step count ([#1743](https://github.com/adobe/da-live/issues/1743)) ([9304163](https://github.com/adobe/da-live/commit/9304163e9422528d2b0375e2dcca6f7148911dd4))
+
 ## [1.31.2](https://github.com/adobe/da-live/compare/v1.31.1...v1.31.2) (2026-11-18)
 
 

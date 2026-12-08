@@ -91,7 +91,7 @@ export async function loadFormContext({
   });
 
   if (!isDocument(details)) {
-    const schemas = await schemasPromise;
+    const { schemas } = await schemasPromise;
     return {
       status: 'blocked',
       blocker: { type: 'not-document' },
@@ -99,7 +99,11 @@ export async function loadFormContext({
     };
   }
 
-  const [schemas, docResult] = await Promise.all([schemasPromise, loadHtml(details, fetchHtml)]);
+  const [siteSchemas, docResult] = await Promise.all([
+    schemasPromise,
+    loadHtml(details, fetchHtml),
+  ]);
+  const { schemas, outdated } = siteSchemas;
 
   if (docResult.error) {
     return {
@@ -109,13 +113,21 @@ export async function loadFormContext({
     };
   }
 
-  const html = docResult?.html ?? '';
-  if (isEmptyDocumentHtml(html)) {
-    const hasSchemas = Object.keys(schemas).length > 0;
+  if (siteSchemas.error) {
     return {
-      status: hasSchemas ? 'select-schema' : 'no-schemas',
+      status: 'blocked',
+      blocker: { type: 'load-failed' },
       ...withBase(details, schemas),
     };
+  }
+
+  const html = docResult?.html ?? '';
+  if (isEmptyDocumentHtml(html)) {
+    let status = 'select-schema';
+    if (!Object.keys(schemas).length) {
+      status = outdated.size ? 'outdated-schemas' : 'no-schemas';
+    }
+    return { status, ...withBase(details, schemas) };
   }
 
   if (!isStructuredContentHtml(html)) {
@@ -136,7 +148,15 @@ export async function loadFormContext({
   }
 
   const schemaName = json?.metadata?.schemaName;
-  const schema = schemaName ? schemas?.[schemaName] : null;
+  if (outdated.has(schemaName)) {
+    return {
+      status: 'blocked',
+      blocker: { type: 'outdated-schema', schemaName },
+      json,
+      ...withBase(details, schemas),
+    };
+  }
+  const schema = schemaName ? schemas[schemaName] : null;
   if (!schema) {
     return {
       status: 'blocked',
