@@ -8,7 +8,14 @@ const MAX_IN_FLIGHT = 4;
 const PAUSE_MS = 60000;
 const RETRIES = 2;
 
-const sleep = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
+const sleep = (ms, signal) => new Promise((resolve, reject) => {
+  signal?.throwIfAborted();
+  const timer = setTimeout(resolve, ms);
+  signal?.addEventListener('abort', () => {
+    clearTimeout(timer);
+    reject(signal.reason);
+  }, { once: true });
+});
 
 export function createLimiter({
   rate = RATE, maxInFlight = MAX_IN_FLIGHT, wait = sleep, now = Date.now,
@@ -18,36 +25,46 @@ export function createLimiter({
   let pausedUntil = 0;
   const waiting = [];
 
-  const acquire = async () => {
+  const acquire = (signal) => new Promise((resolve, reject) => {
     if (active < maxInFlight) {
       active += 1;
-    } else {
-      await new Promise((resolve) => { waiting.push(resolve); });
+      resolve();
+      return;
     }
-  };
+    const entry = { resolve };
+    const onAbort = () => {
+      waiting.splice(waiting.indexOf(entry), 1);
+      reject(signal.reason);
+    };
+    entry.resolve = () => {
+      signal?.removeEventListener('abort', onAbort);
+      resolve();
+    };
+    signal?.addEventListener('abort', onAbort, { once: true });
+    waiting.push(entry);
+  });
 
   const release = () => {
     const next = waiting.shift();
     if (next) {
-      next();
+      next.resolve();
     } else {
       active -= 1;
     }
   };
 
+  const delay = () => Math.max(nextStart, pausedUntil) - now();
+
   // cost: counted requests; a browser call to a new api.aem.live URL costs 2 (preflight + call)
   const limit = async (task, { cost = 1, signal } = {}) => {
     signal?.throwIfAborted();
-    await acquire();
+    await acquire(signal);
     try {
-      let delay = Math.max(nextStart, pausedUntil) - now();
-      while (delay > 0) {
+      while (delay() > 0) {
         // eslint-disable-next-line no-await-in-loop
-        await wait(delay);
+        await wait(delay(), signal);
         signal?.throwIfAborted();
-        delay = Math.max(nextStart, pausedUntil) - now();
       }
-      signal?.throwIfAborted();
       nextStart = now() + (cost * 1000) / rate;
       return await task();
     } finally {
@@ -61,33 +78,35 @@ export function createLimiter({
   return limit;
 }
 
+// Callers may pass a result without headers, such as a source.list result.
 function getPauseMs(resp) {
   const seconds = Number(resp.headers?.get('retry-after'));
   return seconds > 0 ? Math.min(seconds * 1000, PAUSE_MS) : PAUSE_MS;
 }
 
 // A 429 on a preflight reaches fetch as a TypeError, so a TypeError counts as a rate limit too.
-export async function withRetry(task, opts = {}) {
-  const {
-    limit, cost, signal, retries = RETRIES, onPause,
-  } = opts;
-  let resp;
-  let error;
-  try {
-    resp = await limit(task, { cost, signal });
-  } catch (e) {
-    if (!(e instanceof TypeError)) throw e;
-    error = e;
+export async function withRetry(task, {
+  limit, cost, signal, retries = RETRIES, onPause,
+}) {
+  for (let attempt = 0; ; attempt += 1) {
+    let resp;
+    let error;
+    try {
+      // eslint-disable-next-line no-await-in-loop
+      resp = await limit(task, { cost, signal });
+    } catch (e) {
+      if (!(e instanceof TypeError)) throw e;
+      error = e;
+    }
+    if (!error && resp.status !== 429) return resp;
+    const ms = error ? PAUSE_MS : getPauseMs(resp);
+    limit.pause(ms);
+    onPause?.(ms);
+    if (attempt >= retries) {
+      if (error) throw error;
+      return resp;
+    }
   }
-  if (!error && resp?.status !== 429) return resp;
-  if (retries <= 0) {
-    if (error) throw error;
-    return resp;
-  }
-  const ms = error ? PAUSE_MS : getPauseMs(resp);
-  limit.pause(ms);
-  onPause?.(ms);
-  return withRetry(task, { ...opts, retries: retries - 1 });
 }
 
 const limiters = {};

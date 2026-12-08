@@ -10,6 +10,7 @@ import './da-new/da-new.js';
 import './da-list/da-list.js';
 import './da-browse-header/da-browse-header.js';
 import { toggleToolsPanel, closeToolsPanel, registerToolsPanel, watchToolsPanel } from './search/panel.js';
+import { describeUnread } from './shared/search.js';
 
 const { loadStyle } = await import(`${getNx()}/utils/utils.js`);
 const { CHAT_EVENT } = await import(`${getNx()}/utils/chat.js`);
@@ -22,10 +23,6 @@ const [style, buttons] = await Promise.all([
   loadStyle(import.meta.url),
   loadStyle(`${getNx2()}/styles/buttons.css`),
 ]);
-
-function countOf(count, noun) {
-  return `${count} ${noun}${count === 1 ? '' : 's'}`;
-}
 
 function openChatPanel() {
   document.dispatchEvent(new CustomEvent(PANEL_EVENT.OPEN, { detail: { section: 'chat' } }));
@@ -571,17 +568,14 @@ export default class DaBrowse extends LitElement {
   async resumeSearch() {
     const engine = this._searchEngine;
     const request = this._searchRequest;
-    this._search = { ...this._search, loading: true, unread: undefined };
+    const isCurrent = () => this._searchEngine === engine && this._searchRequest === request;
+    this._search = { ...this._search, loading: true };
     try {
       await engine.resume();
     } catch (error) {
-      if (this._searchEngine === engine) {
-        this._search = { ...this._search, error: `Search failed: ${error.message}` };
-      }
+      if (isCurrent()) this._search = { ...this._search, error: `Search failed: ${error.message}` };
     } finally {
-      if (this._searchEngine === engine && this._searchRequest === request) {
-        this._search = { ...this._search, loading: false };
-      }
+      if (isCurrent()) this._search = { ...this._search, loading: false };
     }
   }
 
@@ -594,13 +588,9 @@ export default class DaBrowse extends LitElement {
       </p>`;
     }
     if (!unread || loading) return nothing;
-    const missed = [
-      unread.files && countOf(unread.files, 'file'),
-      unread.folders && countOf(unread.folders, 'folder'),
-    ].filter(Boolean).join(' and ');
     const reason = unread.busy ? ' because the site was busy' : '';
     return html`<div class="da-search-notice" role="status">
-      <p>Results are incomplete: couldn't read ${missed}${reason}.</p>
+      <p>Results are incomplete: couldn't read ${describeUnread(unread)}${reason}.</p>
       <button type="button" class="nx-btn-outline" @click=${this.resumeSearch}>Try again</button>
     </div>`;
   }
