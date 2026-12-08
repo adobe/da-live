@@ -32,6 +32,7 @@ import { canvasBus } from './utils/canvas-bus.js';
 import { initBranchBridge } from './editor-utils/branch-bridge.js';
 import { resolveCanvasBranch } from './editor-utils/branch-state.js';
 import { installComparison } from './ew-comparison/comparison.js';
+import { AGENT_ACTIVITY_VIEW_ID, installAgentActivity } from './ew-agent-activity/agent-activity.js';
 import { docToHtml } from '../shared/version/compare.js';
 import { addRecentFile } from '../shared/recent-files.js';
 import {
@@ -316,16 +317,34 @@ export default async function decorate(block) {
       persistView: persistToolPanelView,
       readPinnedViews: readPinnedToolPanelViews,
       persistPinnedViews: persistPinnedToolPanelViews,
-      onActiveViewChange: (viewId) => canvasBus.toolPanelViewState.emit(viewId),
+      onActiveViewChange: (viewId) => {
+        console.log('[agent-activity] visible tool-panel view changed', { viewId });
+        canvasBus.toolPanelViewState.emit(viewId);
+      },
     },
     getContext: hashState,
     onShow: async (toolPanel, id, options) => {
+      if (id === AGENT_ACTIVITY_VIEW_ID) {
+        console.log('[agent-activity] panel show callback reached', {
+          requestedView: id,
+          activeView: toolPanel.activeId,
+          pendingView: toolPanel.pendingView,
+          viewRegistered: toolPanel.views?.some((view) => view.id === id),
+          connected: toolPanel.isConnected,
+        });
+      }
       if (options?.newVersion) {
         await toolPanel.updateComplete;
         toolPanel.shadowRoot?.querySelector('ew-canvas-versions')?.handleNew();
       }
     },
   }));
+
+  const openAgentActivity = () => {
+    console.log('[agent-activity] dispatching panel-open event', { event: PANEL_EVENT.OPEN, section: TOOL_PANEL_SECTION, id: AGENT_ACTIVITY_VIEW_ID });
+    openPanelSection(TOOL_PANEL_SECTION, AGENT_ACTIVITY_VIEW_ID);
+  };
+  installAgentActivity({ onTurnStarted: openAgentActivity });
 
   const header = await installCanvasHeader(block, { org, site });
 
