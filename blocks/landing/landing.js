@@ -6,7 +6,6 @@ import { getSiteFavorites, toggleFavorite } from '../browse/shared/favorites.js'
 import { getBrowseSettings, updateBrowseSettings } from '../browse/shared/settings.js';
 import { getRecentFiles } from '../shared/recent-files.js';
 import { getBrowseHref, getListItems, loadFilesByPath } from './utils.js';
-import { isFormJsonSite } from '../shared/da-file-item/edit-path.js';
 import '../browse/da-browse/da-list/da-list.js';
 
 const { loadStyle } = await import(`${getNx()}/utils/utils.js`);
@@ -46,7 +45,6 @@ export class DaLanding extends LitElement {
     _limit: { state: true },
     _editor: { state: true },
     _editorConfs: { state: true },
-    _hlx6: { state: true },
   };
 
   _onPageShow = ({ persisted }) => {
@@ -157,7 +155,6 @@ export class DaLanding extends LitElement {
     this._error = undefined;
     this._editor = undefined;
     this._editorConfs = undefined;
-    this._hlx6 = false;
     if (!this._scope) return;
     const [org, site] = this._scope.split('/');
     const editor = getNxEWFlags()
@@ -172,12 +169,9 @@ export class DaLanding extends LitElement {
         Promise.all(fetchDaConfigs({ org, site })),
         editor,
       ]);
-      const { editorConfs } = getEditorConfigs(configs);
-      const hlx6 = await isFormJsonSite({ org, site, editorConfs });
       if (!this.isConnected || request.signal.aborted) return;
       this._editor = destination;
-      this._editorConfs = editorConfs;
-      this._hlx6 = hlx6;
+      this._editorConfs = getEditorConfigs(configs).editorConfs;
       this._files = files;
       if (this._tab === 'starred') await this.loadFavorites();
     } catch (error) {
@@ -255,7 +249,6 @@ export class DaLanding extends LitElement {
       favorites: this._favorites,
       editor: this._editor || '/edit#',
       editorConfs: this._editorConfs,
-      hlx6: this._hlx6,
     })} .view=${this._view}
           .showFolder=${true} .sort=${false}
           size=${this._view === 'card' ? 's' : 'm'}

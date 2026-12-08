@@ -3,7 +3,7 @@ import { getNx, getNx2, getNx2Api } from '../../../scripts/utils.js';
 import { listFolder, itemHashPath, getAemUrl } from '../../shared/daFiles.js';
 import { iconPathForExt } from '../../shared/icons.js';
 import { EMPTY_DOC, fetchDaConfigs, getEditorConfigs } from '../../shared/utils.js';
-import getEditPath, { EDITOR, getConfiguredEditor, isFormJsonSite, toEditorName } from '../../shared/da-file-item/edit-path.js';
+import getEditPath, { EDITOR, getConfiguredEditor, toEditorName } from '../../shared/da-file-item/edit-path.js';
 import getSheet from '../../shared/sheet.js';
 import { chatTurnCompleted } from '../../shared/chat-panel.js';
 import '../../shared/da-name-dialog/da-name-dialog.js';
@@ -347,10 +347,9 @@ class EwFileExplorer extends LitElement {
     try {
       const configs = await Promise.all(fetchDaConfigs({ org, site }));
       const { editorConfs } = getEditorConfigs(configs);
-      const hlx6 = await isFormJsonSite({ org, site, editorConfs });
-      return { editorConfs, hlx6 };
+      return { editorConfs };
     } catch {
-      // Without configs, pages open in the canvas and .json in the sheet editor.
+      // Without configs, files open in their default editors.
       return {};
     }
   }
@@ -361,14 +360,13 @@ class EwFileExplorer extends LitElement {
       return;
     }
     if (item.ext === 'link') return;
-    const { editorConfs, hlx6 } = this._editorContext ?? {};
+    const { editorConfs } = this._editorContext ?? {};
     const configured = getConfiguredEditor(item.path, editorConfs, '');
     if (item.ext === 'html' && toEditorName(configured) !== EDITOR.FORM) {
       window.location.hash = `#/${itemHashPath(item)}`;
       return;
     }
-    const editor = item.ext === 'html' || hlx6 ? configured : '';
-    const url = getEditPath({ path: item.path, ext: item.ext, editor, hlx6 });
+    const url = getEditPath({ path: item.path, ext: item.ext, editor: configured });
     window.open(url, '_blank', 'noopener,noreferrer');
   }
 

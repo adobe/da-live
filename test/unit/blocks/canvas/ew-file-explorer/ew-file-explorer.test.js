@@ -778,15 +778,14 @@ describe('EwFileExplorer', () => {
       expect(window.location.hash).to.equal('#/org/site/blog/page');
     });
 
-    it('opens .json in a form editor folder in the sheet editor', () => {
-      el._onItemClick({ name: 'doc', path: '/org/site/forms/doc.json', ext: 'json' });
-      expect(opened).to.deep.equal(['/sheet#/org/site/forms/doc']);
-    });
-
-    it('opens .json in a form editor folder in the form editor on Helix 6', () => {
-      el._editorContext = { editorConfs: confs, hlx6: true };
+    it('opens .json in a form editor folder in the form editor', () => {
       el._onItemClick({ name: 'doc', path: '/org/site/forms/doc.json', ext: 'json' });
       expect(opened).to.deep.equal(['https://da.live/form#/org/site/forms/doc']);
+    });
+
+    it('opens other .json files in the sheet editor', () => {
+      el._onItemClick({ name: 'data', path: '/org/site/blog/data.json', ext: 'json' });
+      expect(opened).to.deep.equal(['/sheet#/org/site/blog/data']);
     });
 
     it('shows file rows only after the editor rules load', async () => {

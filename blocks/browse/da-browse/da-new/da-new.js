@@ -27,7 +27,6 @@ export default class DaNew extends LitElement {
   static properties = {
     fullpath: { type: String },
     editor: { type: String },
-    hlx6: { type: Boolean },
     variant: { type: String, reflect: true },
     permissions: { attribute: false },
     _createType: { state: true },
@@ -36,11 +35,36 @@ export default class DaNew extends LitElement {
     _loading: { state: true },
     _pendingUpload: { state: true },
     _uploadError: { state: true },
+    _canCreateStructured: { state: true },
   };
 
   connectedCallback() {
     super.connectedCallback();
     this.shadowRoot.adoptedStyleSheets = [BUTTONS, STYLE];
+  }
+
+  updated(changed) {
+    if (changed.has('editor') || changed.has('fullpath')) this._checkStructured();
+  }
+
+  /**
+   * Structured content (`.json`) is offered where the form editor edits it. Until all sites
+   * are on Helix 6, only Helix 6 sites store it as `.json`.
+   */
+  async _checkStructured() {
+    const [org, site] = (this.fullpath ?? '').split('/').filter(Boolean);
+    const check = Symbol('structured');
+    this._structuredCheck = check;
+    let canCreate = false;
+    if (org && site && toEditorName(this.editor) === EDITOR.FORM) {
+      try {
+        const { isHlx6 } = await getNx2Api();
+        canCreate = Boolean(await isHlx6(org, site));
+      } catch {
+        // Without the site type, structured content is not offered.
+      }
+    }
+    if (this._structuredCheck === check) this._canCreateStructured = canCreate;
   }
 
   sendNewItem(item) {
@@ -76,7 +100,7 @@ export default class DaNew extends LitElement {
       } else if (this._createType === 'structured') {
         // The form editor creates the document on its first edit, after a schema is picked.
         const path = `${this.fullpath}/${finalName}.json`;
-        window.location = getEditPath({ path, ext: 'json', editor: this.editor, hlx6: true });
+        window.location = getEditPath({ path, ext: 'json', editor: this.editor });
       } else {
         const ext = this._createType === 'document' ? 'html' : 'json';
         const path = `${this.fullpath}/${finalName}.${ext}`;
@@ -178,11 +202,6 @@ export default class DaNew extends LitElement {
       structured: 'New structured content',
     };
     return titles[this._createType] ?? 'New';
-  }
-
-  /** Structured content (`.json`) is offered where the form editor edits it: Helix 6. */
-  get _canCreateStructured() {
-    return !!this.hlx6 && toEditorName(this.editor) === EDITOR.FORM;
   }
 
   render() {

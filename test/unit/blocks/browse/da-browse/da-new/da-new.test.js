@@ -455,20 +455,35 @@ describe('DaNew', () => {
     const menuIds = (el) => el.shadowRoot.querySelector('nx-menu').items.map(({ id }) => id);
 
     it('offers structured content only in a form editor folder on Helix 6', async () => {
+      const savedFetch = window.fetch;
+      const pings = [];
+      window.fetch = async (url) => {
+        if (String(url).includes('/ping/')) pings.push(String(url));
+        const headers = String(url).endsWith('/hlx6') ? { 'x-api-upgrade-available': 'true' } : {};
+        return new Response('', { headers });
+      };
+      const settle = async (el) => {
+        await el.updateComplete;
+        await new Promise((resolve) => { setTimeout(resolve, 50); });
+        await el.updateComplete;
+      };
       const el = new DaNew();
-      el.editor = '/form#';
+      el.fullpath = '/sc-org/hlx6/forms';
+      el.editor = '/edit#';
       document.body.append(el);
       try {
-        await el.updateComplete;
+        await settle(el);
         expect(menuIds(el)).to.not.include('structured');
-        el.hlx6 = true;
-        await el.updateComplete;
+        expect(pings).to.have.lengthOf(0);
+        el.editor = '/form#';
+        await settle(el);
         expect(menuIds(el)).to.include('structured');
-        el.editor = '/edit#';
-        await el.updateComplete;
+        el.fullpath = '/sc-org/hlx5/forms';
+        await settle(el);
         expect(menuIds(el)).to.not.include('structured');
       } finally {
         el.remove();
+        window.fetch = savedFetch;
       }
     });
 
