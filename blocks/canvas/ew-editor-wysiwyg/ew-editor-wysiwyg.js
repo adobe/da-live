@@ -1,15 +1,19 @@
-import { LitElement, html } from 'da-lit';
-import { getNx } from '../../../scripts/utils.js';
+import { LitElement, html, nothing } from 'da-lit';
+import { getNx, getNx2 } from '../../../scripts/utils.js';
+import getSheet from '../../shared/sheet.js';
 import { getPreviewOrigin, fetchWysiwygCookie } from '../editor-utils/editor-utils.js';
 import { initIms as loadIms } from '../../shared/utils.js';
 import { toolbarController } from '../editor-utils/toolbar-controller.js';
 import { MESSAGE_TYPES } from '../utils/quick-edit-messages.js';
 import { canvasBus } from '../utils/canvas-bus.js';
-import { VIEWPORTS } from '../utils/viewports.js';
+import { VIEWPORTS } from './constants.js';
 
 const { loadStyle } = await import(`${getNx()}/utils/utils.js`);
 
-const style = await loadStyle(import.meta.url);
+const [style, buttons] = await Promise.all([
+  loadStyle(import.meta.url),
+  getSheet(`${getNx2()}/styles/buttons.css`),
+]);
 
 const QUICK_EDIT_INIT_INTERVAL_MS = 400;
 const QUICK_EDIT_INIT_MAX_ATTEMPTS = 25;
@@ -54,17 +58,16 @@ export class EwEditorWysiwyg extends LitElement {
     canWrite: { type: Boolean },
     _cookieReady: { state: true },
     _previewError: { state: true },
+    previewActive: { type: Boolean, reflect: true, attribute: 'preview' },
+    _device: { state: true },
+    _rotated: { state: true },
   };
 
   connectedCallback() {
     super.connectedCallback();
-    this.shadowRoot.adoptedStyleSheets = [style];
+    this.shadowRoot.adoptedStyleSheets = [style, buttons];
     this._unsubscribeEditorActive = canvasBus.editorViewState.subscribe(({ view }) => {
       this._canvasActiveView = view;
-      this._syncCanvasVisibility();
-    });
-    this._unsubscribeViewport = canvasBus.viewportState.subscribe(({ viewport }) => {
-      this._viewportWidth = VIEWPORTS.find(([id]) => id === viewport)?.[2] ?? '100%';
       this._syncCanvasVisibility();
     });
     this._syncCanvasVisibility();
@@ -72,7 +75,6 @@ export class EwEditorWysiwyg extends LitElement {
 
   disconnectedCallback() {
     this._unsubscribeEditorActive?.();
-    this._unsubscribeViewport?.();
     this._clearQuickEditRetry();
     super.disconnectedCallback();
   }
@@ -83,9 +85,10 @@ export class EwEditorWysiwyg extends LitElement {
     const segments = path.split('/');
     const pathWithoutOrgRepo = segments.slice(2).join('/');
     const encodedPath = pathWithoutOrgRepo.split('/').map(encodeURIComponent).join('/');
+    const base = `${getPreviewOrigin(org, repo, this._wysiwygBranch ?? 'main')}/${encodedPath}?rum=off&consent=disabled`;
+    if (this.previewActive) return base;
     const quickEdit = new URLSearchParams(window.location.search).get('quick-edit') || 'on';
-    const base = `${getPreviewOrigin(org, repo, this._wysiwygBranch ?? 'main')}/${encodedPath}?rum=off&consent=disabled&quick-edit=${encodeURIComponent(quickEdit)}`;
-    return `${base}&controller=parent`;
+    return `${base}&quick-edit=${encodeURIComponent(quickEdit)}&controller=parent`;
   }
 
   _disposeQuickEditLocalPort() {
@@ -111,13 +114,21 @@ export class EwEditorWysiwyg extends LitElement {
     const view = this._canvasActiveView ?? 'layout';
     const showWysiwyg = view === 'layout' || view === 'split';
     this.hidden = !showWysiwyg;
-    this.style.setProperty('--ew-viewport-width', view === 'layout' ? this._viewportWidth ?? '100%' : '100%');
   }
 
   _resetCookieStateForCtxChange() {
     this._clearQuickEditRetry();
     this._cookieReady = false;
     this._previewError = false;
+  }
+
+  willUpdate(changed) {
+    if (changed.has('previewActive')) {
+      this._clearQuickEditRetry();
+      this.removeAttribute(WYSIWYG_PORT_READY_ATTR);
+      toolbarController.setIframe(null);
+      canvasBus.toolbarSurfaceRequest.emit({ surface: 'wysiwyg', active: false });
+    }
   }
 
   updated(changed) {
@@ -197,6 +208,7 @@ export class EwEditorWysiwyg extends LitElement {
   }
 
   _onIframeLoad(e) {
+    if (this.previewActive) return;
     const iframe = e?.target;
     const { org, repo, path } = this.ctx ?? {};
     if (!iframe?.contentWindow || !org || !repo || !path) return;
@@ -225,17 +237,60 @@ export class EwEditorWysiwyg extends LitElement {
   }
 
   _onIframeFocus() {
+    if (this.previewActive) return;
     const iframe = this.shadowRoot?.querySelector('iframe');
     canvasBus.toolbarSurfaceRequest.emit({ surface: 'wysiwyg', active: true, iframeEl: iframe });
   }
 
   _onIframeBlur() {
+    if (this.previewActive) return;
     // Defer so focus can settle. If it landed on a toolbar (button/menu/dialog), keep
     // the wysiwyg surface active; otherwise the user has left the pane.
     setTimeout(() => {
       if (toolbarController.isFocusInToolbar()) return;
       canvasBus.toolbarSurfaceRequest.emit({ surface: 'wysiwyg', active: false });
     }, 0);
+  }
+
+  get _viewport() {
+    const device = VIEWPORTS.find(({ value }) => value === (this._device ?? 'desktop'));
+    const { width, height } = device;
+    return this._rotated && device.value !== 'desktop'
+      ? { ...device, width: height, height: width } : device;
+  }
+
+  _onDeviceChange({ detail }) {
+    if (!VIEWPORTS.some(({ value }) => value === detail.value)) return;
+    this._device = detail.value;
+    this._rotated = false;
+  }
+
+  _renderDevicePreview(body) {
+    const { value, width, height } = this._viewport;
+    return html`
+      <div class="device-preview">
+        <div class="device-preview-toolbar" role="group" aria-label="Device preview controls">
+          <nx-segmented-btn label="Device" .items=${VIEWPORTS}
+            .value=${value} @change=${this._onDeviceChange}></nx-segmented-btn>
+          <span class="device-preview-dimensions" role="status">${width}px x ${height}px</span>
+          <button type="button" class="nx-action-btn-icon" aria-label="Rotate device"
+            title="Rotate device" ?disabled=${value === 'desktop'}
+            @click=${() => { this._rotated = !this._rotated; }}>
+            <svg aria-hidden="true" viewBox="0 0 20 20">
+              <use href="/img/icons/s2-icon-rotatecw-20-n.svg#icon"></use>
+            </svg>
+          </button>
+        </div>
+        <div class="device-preview-scroll">
+          <div class="device-preview-stage">
+            <div class="ew-editor-wysiwyg-surface device-preview-viewport"
+              style="width: ${width}px; height: ${height}px;">
+              ${body}
+            </div>
+          </div>
+        </div>
+      </div>
+    `;
   }
 
   render() {
@@ -254,8 +309,8 @@ export class EwEditorWysiwyg extends LitElement {
       const src = this._iframeSrc;
       body = html`
         <iframe
-          title="WYSIWYG preview"
-          aria-keyshortcuts="Alt+F10"
+          title=${this.previewActive ? 'Device preview' : 'WYSIWYG preview'}
+          aria-keyshortcuts=${this.previewActive ? nothing : 'Alt+F10'}
           src="${src}"
           allow="local-network-access"
           class="ew-editor-wysiwyg-iframe"
@@ -265,6 +320,7 @@ export class EwEditorWysiwyg extends LitElement {
         ></iframe>
       `;
     }
+    if (this.previewActive) return this._renderDevicePreview(body);
     return html`
       <div class="ew-editor-wysiwyg-surface">
         ${body}

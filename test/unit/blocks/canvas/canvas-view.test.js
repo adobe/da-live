@@ -5,7 +5,7 @@ import { canvasBus } from '../../../../blocks/canvas/utils/canvas-bus.js';
 
 setNx('/test/fixtures/nx', { hostname: 'example.com' });
 
-const { notifyCanvasEditorActive, default: decorate } = await import('../../../../blocks/canvas/canvas.js');
+const { notifyCanvasEditorActive, installCanvasHeader, default: decorate } = await import('../../../../blocks/canvas/canvas.js');
 const { hashChange } = await import(`${getNx()}/utils/utils.js`);
 const { PANEL_EVENT, setPanelMocks } = await import(`${getNx()}/utils/panel.js`);
 const { setChatAvailability } = await getNxEWFlags();
@@ -22,12 +22,12 @@ describe('canvas editor view visibility', () => {
     await Promise.all([doc.updateComplete, wysiwyg.updateComplete]);
   });
 
-  describe('canvas viewport selection', () => {
+  describe('canvas device preview', () => {
     const stylesheet = new CSSStyleSheet();
     const canvasStylesheet = new CSSStyleSheet();
-    let header;
     let preview;
     let iframe;
+    let iframeSource;
 
     before(async () => {
       const [componentCss, canvasCss] = await Promise.all([
@@ -45,16 +45,15 @@ describe('canvas editor view visibility', () => {
     });
 
     beforeEach(async () => {
-      canvasBus.viewportState.emit({ viewport: 'desktop' });
       notifyCanvasEditorActive('layout');
-      header = document.createElement('ew-canvas-header');
       preview = wysiwyg;
+      iframeSource = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(preview), '_iframeSrc').get;
       sinon.stub(preview, '_iframeSrc').get(() => 'about:blank');
       sinon.stub(preview, '_onIframeLoad');
       preview.ctx = { org: 'org', repo: 'site', path: 'org/site/page' };
+      preview.previewActive = true;
       preview.style.cssText = 'width: 1000px; height: 400px;';
-      document.body.append(header);
-      await Promise.all([header.updateComplete, preview.updateComplete]);
+      await preview.updateComplete;
       preview.shadowRoot.adoptedStyleSheets = [stylesheet];
       const loaded = new Promise((resolve) => {
         preview.shadowRoot.addEventListener('load', resolve, { capture: true, once: true });
@@ -66,57 +65,83 @@ describe('canvas editor view visibility', () => {
     });
 
     afterEach(() => {
-      header.remove();
       sinon.restore();
-      canvasBus.viewportState.emit({ viewport: 'desktop' });
       notifyCanvasEditorActive('layout');
     });
 
-    function selectViewport(viewport) {
-      header.shadowRoot.querySelector('nx-segmented-btn').dispatchEvent(new CustomEvent('change', { detail: { value: viewport } }));
+    async function selectViewport(viewport) {
+      preview.shadowRoot.querySelector('nx-segmented-btn').dispatchEvent(new CustomEvent('change', { detail: { value: viewport } }));
+      await preview.updateComplete;
     }
 
     it('resizes the actual iframe viewport without replacing or reloading it', async () => {
       const originalDocument = iframe.contentDocument;
-      originalDocument.body.textContent = 'Unsaved content';
-      expect(iframe.contentWindow.innerWidth).to.equal(1000);
-      [['mobile', 390], ['tablet', 768], ['desktop', 1000]].forEach(([viewport, width]) => {
-        selectViewport(viewport);
+      originalDocument.body.textContent = 'Preview content';
+      expect(iframe.contentWindow.innerWidth).to.equal(1280);
+      for (const [viewport, width, height] of [['mobile', 375, 812], ['tablet', 768, 1024], ['desktop', 1280, 800]]) {
+        // eslint-disable-next-line no-await-in-loop
+        await selectViewport(viewport);
         expect(iframe.getBoundingClientRect().width).to.equal(width);
         expect(iframe.contentWindow.innerWidth).to.equal(width);
-      });
+        expect(iframe.contentWindow.innerHeight).to.equal(height);
+      }
       await new Promise((resolve) => { setTimeout(resolve, 0); });
       expect(preview.shadowRoot.querySelector('iframe')).to.equal(iframe);
       expect(iframe.contentDocument).to.equal(originalDocument);
-      expect(iframe.contentDocument.body.textContent).to.equal('Unsaved content');
+      expect(iframe.contentDocument.body.textContent).to.equal('Preview content');
       expect(iframe.getAttribute('src')).to.equal('about:blank');
       expect(preview._onIframeLoad.callCount).to.equal(1);
     });
 
-    it('leaves Split full-width and restores the selected width on returning to Layout', () => {
-      selectViewport('mobile');
-      notifyCanvasEditorActive('split');
-      expect(preview.hidden).to.be.false;
-      expect(iframe.contentWindow.innerWidth).to.equal(1000);
+    it('keeps the selected device and orientation through Content and preview exit', async () => {
+      await selectViewport('mobile');
+      preview.shadowRoot.querySelector('[aria-label="Rotate device"]').click();
+      await preview.updateComplete;
+      preview.previewActive = false;
       notifyCanvasEditorActive('content');
+      await preview.updateComplete;
       expect(preview.hidden).to.be.true;
       notifyCanvasEditorActive('layout');
+      preview.previewActive = true;
+      await preview.updateComplete;
       expect(preview.hidden).to.be.false;
-      expect(iframe.contentWindow.innerWidth).to.equal(390);
+      expect(preview.shadowRoot.querySelector('nx-segmented-btn').value).to.equal('mobile');
+      expect(preview.shadowRoot.querySelector('.device-preview-dimensions').textContent).to.equal('812px x 375px');
     });
 
-    it('allows horizontal scrolling without shrinking device previews on narrow canvases', () => {
-      [
-        ['mobile', 320, 390],
+    it('rotates mobile and tablet without replacing the iframe, but not Desktop', async () => {
+      for (const [viewport, width, height] of [['mobile', 812, 375], ['tablet', 1024, 768]]) {
+        // eslint-disable-next-line no-await-in-loop
+        await selectViewport(viewport);
+        const rotate = preview.shadowRoot.querySelector('[aria-label="Rotate device"]');
+        expect(rotate.disabled).to.be.false;
+        rotate.click();
+        // eslint-disable-next-line no-await-in-loop
+        await preview.updateComplete;
+        expect(iframe.contentWindow.innerWidth).to.equal(width);
+        expect(iframe.contentWindow.innerHeight).to.equal(height);
+        expect(preview.shadowRoot.querySelector('iframe')).to.equal(iframe);
+      }
+      await selectViewport('desktop');
+      expect(preview.shadowRoot.querySelector('[aria-label="Rotate device"]').disabled).to.be.true;
+    });
+
+    it('allows horizontal scrolling without shrinking device previews on narrow canvases', async () => {
+      for (const [viewport, availableWidth, viewportWidth] of [
+        ['mobile', 320, 375],
         ['tablet', 600, 768],
-      ].forEach(([viewport, availableWidth, viewportWidth]) => {
+      ]) {
         preview.style.width = `${availableWidth}px`;
-        selectViewport(viewport);
+        // eslint-disable-next-line no-await-in-loop
+        await selectViewport(viewport);
+        const scroll = preview.shadowRoot.querySelector('.device-preview-scroll');
         expect(preview.clientWidth).to.equal(availableWidth);
         expect(iframe.contentWindow.innerWidth).to.equal(viewportWidth);
-        expect(preview.scrollWidth).to.equal(viewportWidth);
-        expect(getComputedStyle(preview).overflowX).to.equal('auto');
-      });
+        expect(scroll.scrollWidth).to.be.greaterThan(availableWidth);
+        expect(getComputedStyle(scroll).overflowX).to.equal('auto');
+        scroll.scrollLeft = scroll.scrollWidth;
+        expect(scroll.scrollLeft).to.be.greaterThan(0);
+      }
     });
 
     it('does not widen the canvas column when a side panel leaves less space', async () => {
@@ -139,28 +164,130 @@ describe('canvas editor view visibility', () => {
       preview.shadowRoot.adoptedStyleSheets = [stylesheet];
       try {
         await loaded;
-        [['desktop', 475], ['tablet', 768], ['mobile', 390]].forEach(([viewport, width]) => {
-          selectViewport(viewport);
+        for (const [viewport, width] of [['desktop', 1280], ['tablet', 768], ['mobile', 375]]) {
+          // eslint-disable-next-line no-await-in-loop
+          await selectViewport(viewport);
           expect(section.clientWidth).to.equal(475);
           expect(preview.clientWidth).to.equal(475);
           expect(card.scrollWidth).to.equal(475);
           expect(iframe.contentWindow.innerWidth).to.equal(width);
-        });
+        }
       } finally {
         layout.remove();
       }
     });
 
-    it('unsubscribes on removal and receives the latest selection on reconnection', () => {
-      selectViewport('tablet');
-      const subscribers = canvasBus.viewportState.subscriberCount;
-      preview.remove();
-      expect(canvasBus.viewportState.subscriberCount).to.equal(subscribers - 1);
-      selectViewport('mobile');
-      expect(preview.style.getPropertyValue('--ew-viewport-width')).to.equal('768px');
-      document.body.append(preview);
-      expect(preview.style.getPropertyValue('--ew-viewport-width')).to.equal('390px');
-      expect(canvasBus.viewportState.subscriberCount).to.equal(subscribers);
+    it('omits authoring parameters and skips the editing bridge in preview, restoring it on exit', async () => {
+      const source = new URL(iframeSource.call(preview));
+      expect(source.searchParams.has('quick-edit')).to.be.false;
+      expect(source.searchParams.has('controller')).to.be.false;
+      const init = sinon.stub(preview, '_postQuickEditInitToIframe');
+      const load = preview._onIframeLoad.wrappedMethod;
+      load.call(preview, { target: iframe });
+      expect(init.called).to.be.false;
+      expect(iframe.hasAttribute('aria-keyshortcuts')).to.be.false;
+      preview.previewActive = false;
+      await preview.updateComplete;
+      const editorSource = new URL(iframeSource.call(preview));
+      expect(editorSource.searchParams.get('quick-edit')).to.equal('on');
+      expect(editorSource.searchParams.get('controller')).to.equal('parent');
+      load.call(preview, { target: preview.shadowRoot.querySelector('iframe') });
+      expect(init.calledOnce).to.be.true;
+      expect(preview.shadowRoot.querySelector('.device-preview')).to.be.null;
+    });
+
+    it('saves before entry, retains selection through Content, and cancels pending entry on leaving Layout', async () => {
+      const wrapper = document.createElement('div');
+      const block = document.createElement('div');
+      wrapper.append(block);
+      document.body.append(wrapper);
+      const subscriptions = Object.values(canvasBus)
+        .filter((channel) => typeof channel?.subscribe === 'function')
+        .map((channel) => sinon.spy(channel, 'subscribe'));
+      let finishSave;
+      let startSave;
+      const saving = new Promise((resolve) => { startSave = resolve; });
+      const save = sinon.stub(doc, 'forceSave').resolves({ ok: true });
+      save.onFirstCall().callsFake(() => {
+        startSave();
+        return new Promise((resolve) => { finishSave = resolve; });
+      });
+      const waitForEntry = () => new Promise((resolve) => {
+        const observer = new MutationObserver(() => {
+          if (!preview.hasAttribute('preview')) return;
+          observer.disconnect();
+          resolve();
+        });
+        observer.observe(preview, { attributes: true, attributeFilter: ['preview'] });
+      });
+      try {
+        const header = await installCanvasHeader(block, { org: 'org', site: 'site' });
+        header.editorView = 'layout';
+        header.canWrite = true;
+        preview.previewActive = false;
+        block.append(doc, preview);
+        await Promise.all([header.updateComplete, preview.updateComplete]);
+        const port = { onmessage: () => {}, close: sinon.spy() };
+        doc.quickEditPort = port;
+        await doc.updateComplete;
+        doc._controllerCtx = { port };
+
+        canvasBus.previewRequest.emit();
+        await saving;
+        await header.updateComplete;
+        expect(header.previewBusy).to.be.true;
+        expect(preview.previewActive).to.be.false;
+        expect(save.calledOnce).to.be.true;
+        const entered = waitForEntry();
+        finishSave({ ok: true });
+        await entered;
+        expect(header.previewActive).to.be.true;
+        expect(header.previewBusy).to.be.false;
+        expect(doc.quickEditPort).to.be.undefined;
+        expect(port.close.calledOnce).to.be.true;
+        await selectViewport('mobile');
+        preview.shadowRoot.querySelector('[aria-label="Rotate device"]').click();
+        await preview.updateComplete;
+
+        canvasBus.editorViewRequest.emit({ view: 'content' });
+        await Promise.all([header.updateComplete, preview.updateComplete]);
+        expect(header.shadowRoot.querySelector('[data-action="preview"]')).to.be.null;
+        expect(preview.hidden).to.be.true;
+        expect(preview.previewActive).to.be.false;
+        expect(block.querySelector('ew-editor-doc')).to.equal(doc);
+
+        canvasBus.editorViewRequest.emit({ view: 'layout' });
+        let startNextSave;
+        const savingAgain = new Promise((resolve) => { startNextSave = resolve; });
+        save.onSecondCall().callsFake(() => {
+          startNextSave();
+          return new Promise((resolve) => { finishSave = resolve; });
+        });
+        canvasBus.previewRequest.emit();
+        await savingAgain;
+        canvasBus.editorViewRequest.emit({ view: 'content' });
+        canvasBus.editorViewRequest.emit({ view: 'layout' });
+        finishSave({ ok: true });
+        await new Promise((resolve) => { setTimeout(resolve, 0); });
+        expect(preview.previewActive).to.be.false;
+        expect(header.previewBusy).to.be.false;
+
+        canvasBus.editorViewRequest.emit({ view: 'layout' });
+        const reentered = waitForEntry();
+        canvasBus.previewRequest.emit();
+        await reentered;
+        expect(preview.shadowRoot.querySelector('nx-segmented-btn').value).to.equal('mobile');
+        expect(preview.shadowRoot.querySelector('.device-preview-dimensions').textContent).to.equal('812px x 375px');
+        canvasBus.editorViewRequest.emit({ view: 'split' });
+        await Promise.all([header.updateComplete, preview.updateComplete]);
+        expect(preview.hidden).to.be.false;
+        expect(preview.previewActive).to.be.false;
+        expect(preview.shadowRoot.querySelector('.device-preview')).to.be.null;
+      } finally {
+        subscriptions.forEach((spy) => spy.returnValues.forEach((unsubscribe) => unsubscribe?.()));
+        hashChange._set({});
+        wrapper.remove();
+      }
     });
   });
 
