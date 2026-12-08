@@ -85,6 +85,8 @@ export function createCommentsController({ commentsStore: store, wsProvider }) {
 
     get loaded() { return store ? store.loaded : true; },
 
+    get available() { return Boolean(store); },
+
     get counts() { return counts; },
 
     getComment,
