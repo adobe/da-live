@@ -794,24 +794,34 @@ describe('DaList helpers', () => {
 
   describe('handleDelete count', () => {
     let previousCrawl;
-    beforeEach(() => { previousCrawl = globalThis.__crawlMock; });
-    afterEach(() => { globalThis.__crawlMock = previousCrawl; });
+    let savedFetch;
+    beforeEach(() => {
+      previousCrawl = globalThis.__crawlMock;
+      savedFetch = window.fetch;
+      window.fetch = async () => new Response('', { headers: { 'x-api-upgrade-available': 'true' } });
+    });
+    afterEach(() => {
+      globalThis.__crawlMock = previousCrawl;
+      window.fetch = savedFetch;
+      localStorage.removeItem('hlx6-upgrade');
+    });
 
     it('Notes an incomplete count when folders could not be listed', async () => {
       let crawlConf;
       globalThis.__crawlMock = (conf) => {
         crawlConf = conf;
         return {
-          results: Promise.resolve([{ path: '/org/site/folder/a.html' }]),
-          getListErrors: () => [{ path: '/org/site/folder/sub', status: 429 }],
+          results: Promise.resolve([{ path: '/busyorg/busydel/folder/a.html' }]),
+          getListErrors: () => [{ path: '/busyorg/busydel/folder/sub', status: 429 }],
         };
       };
       const el = makeList();
-      el.fullpath = '/org/site';
-      el._selectedItems = [{ name: 'folder', path: '/org/site/folder' }];
+      el.fullpath = '/busyorg/busydel';
+      el._selectedItems = [{ name: 'folder', path: '/busyorg/busydel/folder' }];
       el.checkCanUnpublish = async () => {};
       await el.handleDelete();
-      expect(crawlConf.path).to.deep.equal(['/org/site/folder']);
+      expect(crawlConf.path).to.deep.equal(['/busyorg/busydel/folder']);
+      expect(typeof crawlConf.limit).to.equal('function');
       expect(el._deleteCount).to.equal(1);
       expect(el._deleteCountIncomplete).to.equal(true);
     });

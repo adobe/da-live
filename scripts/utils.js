@@ -117,3 +117,17 @@ export const getNx2Api = () => {
 };
 
 export const getNxEWFlags = () => import(`${getNx2()}/utils/ewFlags.js`);
+
+export const getNxRateLimit = () => import(`${getNx2()}/utils/rate-limit.js`);
+
+// The shared Helix 6 request pacer of the site; undefined for legacy DA sites.
+export async function getSiteLimiter(path) {
+  const [org, site] = sanitizePathParts(path);
+  if (!site) return undefined;
+  try {
+    const { getSiteLimiter: getLimiter } = await getNxRateLimit();
+    return await getLimiter({ org, site });
+  } catch {
+    return undefined;
+  }
+}

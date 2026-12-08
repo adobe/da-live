@@ -1,6 +1,6 @@
 import { LitElement, html, nothing } from 'da-lit';
 import { getEditorConfigs, fetchDaConfigs } from '../../shared/utils.js';
-import { getNx, sanitizePathParts, getNxEWFlags } from '../../../scripts/utils.js';
+import { getNx, getNx2, sanitizePathParts, getNxEWFlags } from '../../../scripts/utils.js';
 import { getChatPanelContent, chatAvailability, chatTurnCompleted } from '../../shared/chat-panel.js';
 import { getBrowseSettings, updateBrowseSettings } from '../shared/settings.js';
 import { getConfiguredEditor } from '../../shared/da-file-item/edit-path.js';
@@ -18,7 +18,14 @@ const { PANEL_EVENT, wasPanelOpen, registerPanelSection } = await import(`${getN
 const SORT_PROPS = ['name', 'lastModified'];
 const SORT_DIRECTIONS = ['ascending', 'descending'];
 
-const style = await loadStyle(import.meta.url);
+const [style, buttons] = await Promise.all([
+  loadStyle(import.meta.url),
+  loadStyle(`${getNx2()}/styles/buttons.css`),
+]);
+
+function countOf(count, noun) {
+  return `${count} ${noun}${count === 1 ? '' : 's'}`;
+}
 
 function openChatPanel() {
   document.dispatchEvent(new CustomEvent(PANEL_EVENT.OPEN, { detail: { section: 'chat' } }));
@@ -106,7 +113,7 @@ export default class DaBrowse extends LitElement {
 
   connectedCallback() {
     super.connectedCallback();
-    this.shadowRoot.adoptedStyleSheets = [style];
+    this.shadowRoot.adoptedStyleSheets = [style, buttons];
     this._handleShortcuts = this.handleShortcuts.bind(this);
     document.addEventListener('keydown', this._handleShortcuts);
     this.mountSearch();
@@ -450,7 +457,8 @@ export default class DaBrowse extends LitElement {
       engine.caseSensitive = this._search.matchCase;
       engine.addEventListener('updated', ({ detail }) => {
         if (this._searchEngine === engine && this._searchRequest === request) {
-          this._search = { ...this._search, items: detail.items };
+          const { items, pausedFor, unread } = detail;
+          this._search = { ...this._search, items, pausedFor, unread };
         }
       });
       this._searchEngine = engine;
@@ -560,6 +568,43 @@ export default class DaBrowse extends LitElement {
     document.dispatchEvent(new CustomEvent(PANEL_EVENT.OPEN, { detail }));
   }
 
+  async resumeSearch() {
+    const engine = this._searchEngine;
+    const request = this._searchRequest;
+    this._search = { ...this._search, loading: true, unread: undefined };
+    try {
+      await engine.resume();
+    } catch (error) {
+      if (this._searchEngine === engine) {
+        this._search = { ...this._search, error: `Search failed: ${error.message}` };
+      }
+    } finally {
+      if (this._searchEngine === engine && this._searchRequest === request) {
+        this._search = { ...this._search, loading: false };
+      }
+    }
+  }
+
+  renderSearchNotice() {
+    const { pausedFor, unread, loading, replacement } = this._search;
+    if (pausedFor > 0 && (loading || replacement?.loading)) {
+      const task = replacement?.loading ? 'replacing' : 'search';
+      return html`<p class="da-search-notice" role="status">
+        Site busy, ${task} continues in ${Math.ceil(pausedFor / 1000)} s.
+      </p>`;
+    }
+    if (!unread || loading) return nothing;
+    const missed = [
+      unread.files && countOf(unread.files, 'file'),
+      unread.folders && countOf(unread.folders, 'folder'),
+    ].filter(Boolean).join(' and ');
+    const reason = unread.busy ? ' because the site was busy' : '';
+    return html`<div class="da-search-notice" role="status">
+      <p>Results are incomplete: couldn't read ${missed}${reason}.</p>
+      <button type="button" class="nx-btn-outline" @click=${this.resumeSearch}>Try again</button>
+    </div>`;
+  }
+
   renderSearchResults() {
     return html`
       <div role="grid" aria-label="Search results">
@@ -655,6 +700,7 @@ export default class DaBrowse extends LitElement {
       </da-browse-header>
       <div class="da-browse-content">
         ${search.error ? html`<p role="alert">${search.error}</p>` : nothing}
+        ${this._searchEngine ? this.renderSearchNotice() : nothing}
         ${this._searchEngine ? this.renderSearchResults() : nothing}
         <div role="grid" aria-label="Browse files" ?hidden=${!!this._searchEngine}>
           ${this.renderList()}

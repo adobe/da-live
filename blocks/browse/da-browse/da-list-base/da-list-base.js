@@ -1,7 +1,13 @@
 import { LitElement, html, nothing } from 'da-lit';
 import { isFavorite, toggleFavorite } from '../../shared/favorites.js';
 import { isMediaExt } from '../../../shared/icons.js';
-import { getNx, getNx2Api, sanitizePathParts } from '../../../../scripts/utils.js';
+import {
+  getNx,
+  getNx2Api,
+  getNxRateLimit,
+  getSiteLimiter,
+  sanitizePathParts,
+} from '../../../../scripts/utils.js';
 import {
   aemAction,
   getExistingSchedule,
@@ -15,6 +21,7 @@ import { createVersion } from '../../../shared/version/version-actions.js';
 export const MAX_DELETE_COUNT = 1000;
 export const DELETE_CONFIRM_THRESHOLD = 10;
 export const MAX_PREFLIGHT_COUNT = 200;
+const BUSY_MS = 60000;
 
 /**
  * Browse list behaviour: listing and pagination,
@@ -51,6 +58,8 @@ export default class DaListBase extends LitElement {
     _canUnpublish: { state: true },
     _deleteCount: { state: true },
     _deleteCountLoading: { state: true },
+    _deleteCountIncomplete: { state: true },
+    _deleteCountBusy: { state: true },
     _continuationToken: { state: true },
     _isLoadingMore: { state: true },
     _bulkLoading: { state: true },
@@ -106,6 +115,7 @@ export default class DaListBase extends LitElement {
   disconnectedCallback() {
     if (this._observer) this._observer.disconnect();
     if (this._autoCheckTimer) clearTimeout(this._autoCheckTimer);
+    clearTimeout(this._busyTimer);
     this._timers?.forEach(clearTimeout);
     this._timers?.clear();
     super.disconnectedCallback();
@@ -180,14 +190,19 @@ export default class DaListBase extends LitElement {
   }
 
   async getList() {
+    clearTimeout(this._busyTimer);
     try {
       this._directoryError = undefined;
       this._continuationToken = null;
       const { source, isHlx6 } = await getNx2Api();
       const [org, site] = sanitizePathParts(this.fullpath);
       this._isHlx6 = site ? await isHlx6(org, site) : false;
-      const { ok, items, continuationToken, permissions } = await source.list(this.fullpath);
+      const limit = this._isHlx6 ? await getSiteLimiter(this.fullpath) : undefined;
+      if (limit?.pausedFor()) return this.showBusy(limit);
+      const list = await source.list(this.fullpath);
+      const { ok, items, continuationToken, permissions, status } = list;
       if (!ok) {
+        if (limit && status === 429) return this.showBusy(limit, BUSY_MS);
         this._directoryError = 'Not permitted to list filenames';
         this._emptyMessage = NOT_PERMITTED;
         this.resetListItemPaths([]);
@@ -196,6 +211,7 @@ export default class DaListBase extends LitElement {
       if (permissions) this.handlePermissions(permissions);
       this._continuationToken = continuationToken;
       this._allPagesLoaded = !continuationToken;
+      this._emptyMessage = 'Empty';
       this.resetListItemPaths(items);
       this.applyFavoritesToItems(items);
       const favorites = items.filter((i) => i.isFavorited);
@@ -204,11 +220,39 @@ export default class DaListBase extends LitElement {
       this.scheduleAutoCheck();
       return ordered;
     } catch (error) {
+      // A 429 on the preflight of a Helix 6 call reaches fetch as a TypeError.
+      const limit = error instanceof TypeError && await getSiteLimiter(this.fullpath);
+      if (limit) return this.showBusy(limit, BUSY_MS);
       this._directoryError = `Directory listing failed: ${error.message}`;
       this._emptyMessage = NOT_PERMITTED;
       this.resetListItemPaths([]);
       return [];
     }
+  }
+
+  showBusy(limit, pause = 0) {
+    limit.pause(pause);
+    this._directoryError = 'Site busy';
+    this.resetListItemPaths([]);
+    this.tickBusy(limit);
+    return [];
+  }
+
+  tickBusy(limit) {
+    const pausedFor = limit.pausedFor();
+    if (pausedFor > 0) {
+      this._emptyMessage = `Site busy, trying again in ${Math.ceil(pausedFor / 1000)} s`;
+      this._busyTimer = setTimeout(() => this.tickBusy(limit), Math.min(1000, pausedFor));
+      return;
+    }
+    this._busyTimer = undefined;
+    this.reloadList();
+  }
+
+  async reloadList() {
+    const path = this.fullpath;
+    const items = await this.getList();
+    if (path === this.fullpath) this._listItems = items;
   }
 
   async updateDeletePermission() {
@@ -376,6 +420,8 @@ export default class DaListBase extends LitElement {
     }
     this._deleteCount = null;
     this._deleteCountLoading = false;
+    this._deleteCountIncomplete = false;
+    this._deleteCountBusy = false;
   }
 
   get selectableItems() {
@@ -552,6 +598,8 @@ export default class DaListBase extends LitElement {
     this._confirm = { type: 'delete' };
     this._deleteCount = null;
     this._deleteCountLoading = false;
+    this._deleteCountIncomplete = false;
+    this._deleteCountBusy = false;
     this._canUnpublish = true;
 
     const folders = this._selectedItems.filter((item) => !item.ext);
@@ -562,17 +610,25 @@ export default class DaListBase extends LitElement {
     } else {
       this._deleteCountLoading = true;
       try {
-        const { crawl } = await import(`${getNx()}/public/utils/tree.js`);
+        const [{ crawl }, limit] = await Promise.all([
+          import(`${getNx()}/public/utils/tree.js`),
+          getSiteLimiter(this.fullpath),
+        ]);
+        const withRetry = limit && (await getNxRateLimit()).withRetry;
+        const onPause = () => { this._deleteCountBusy = true; };
+        const pacedList = (task, { signal }) => withRetry(task, { limit, signal, onPause });
         const crawlInstance = crawl({
           path: folders.map((folder) => folder.path),
           files,
           concurrent: 5,
+          ...(limit && { limit: pacedList }),
         });
         this._deleteCrawl = crawlInstance;
         const allFiles = await crawlInstance.results;
         // If the user cancelled/closed the dialog while we were crawling, bail out
         if (this._confirm?.type !== 'delete' || this._deleteCrawl !== crawlInstance) return;
         this._deleteCount = allFiles.length;
+        this._deleteCountIncomplete = !!crawlInstance.getListErrors?.().length;
       } finally {
         if (this._confirm?.type === 'delete') {
           this._deleteCountLoading = false;
@@ -957,8 +1013,10 @@ export default class DaListBase extends LitElement {
     const linkOnly = this._selectedItems.length === 1 && this._selectedItems[0].ext === 'link';
 
     const requireTypedDelete = this._deleteCount != null
-      && this._deleteCount >= DELETE_CONFIRM_THRESHOLD
+      && (this._deleteCount >= DELETE_CONFIRM_THRESHOLD || this._deleteCountIncomplete)
       && this._deleteCount <= MAX_DELETE_COUNT;
+    const atLeast = this._deleteCountIncomplete ? 'at least ' : '';
+    const counted = `${atLeast}${this._deleteCount} ${this._itemString}`;
 
     const buildYesInput = (heading) => html`
       <div class="da-actionbar-modal-confirmation">
@@ -969,9 +1027,7 @@ export default class DaListBase extends LitElement {
     `;
 
     if (noUnpub) {
-      const subject = requireTypedDelete
-        ? `${this._deleteCount} ${this._itemString}`
-        : 'this content';
+      const subject = requireTypedDelete ? counted : 'this content';
       const suffix = inTrash || linkOnly || notPublished ? '' : ' Published items will remain live.';
       const lead = html`<p>Are you sure you want to delete ${subject}?${suffix}</p>`;
       if (!requireTypedDelete) return lead;
@@ -983,9 +1039,7 @@ export default class DaListBase extends LitElement {
 
     const checkbox = this.renderUnpublishToggle();
 
-    const subject = requireTypedDelete
-      ? `${this._deleteCount} ${this._itemString}`
-      : 'this content';
+    const subject = requireTypedDelete ? counted : 'this content';
 
     let heading = `Are you sure you want to delete ${subject}?`;
 
@@ -1057,14 +1111,15 @@ export default class DaListBase extends LitElement {
     const count = this._deleteCount;
     const exceedsMax = !loading && count > MAX_DELETE_COUNT;
 
+    const incomplete = !loading && this._deleteCountIncomplete;
     const title = loading
       ? 'Calculating items to delete…'
-      : `Deleting ${count} ${this._itemString}`;
+      : `Deleting ${incomplete ? 'at least ' : ''}${count} ${this._itemString}`;
 
     const hasRemaining = this._itemsRemaining !== 0;
     const requireTypedDelete = !loading
       && count != null
-      && count >= DELETE_CONFIRM_THRESHOLD
+      && (count >= DELETE_CONFIRM_THRESHOLD || incomplete)
       && count <= MAX_DELETE_COUNT;
     const requireYes = this._unpublish || requireTypedDelete;
     const yesUnconfirmed = requireYes && this._confirmText !== 'YES';
@@ -1073,7 +1128,9 @@ export default class DaListBase extends LitElement {
     if (hasRemaining) {
       message = `${this._itemsRemaining} remaining`;
     } else if (loading) {
-      message = 'Crawling selected folders…';
+      message = this._deleteCountBusy
+        ? 'Site busy, counting takes longer…'
+        : 'Crawling selected folders…';
     } else if (checkingUnpublish) {
       message = 'Checking publish status…';
     }
@@ -1088,6 +1145,8 @@ export default class DaListBase extends LitElement {
     let body;
     if (exceedsMax) {
       body = html`<p>This selection contains more than ${MAX_DELETE_COUNT} items. Bulk deletions of this size aren't supported here — please contact your administrator to proceed.</p>`;
+    } else if (incomplete) {
+      body = html`<p>Couldn't list some folders, so there may be more items.</p>${this._confirmContent}`;
     } else {
       body = this._confirmContent;
     }
