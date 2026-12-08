@@ -117,10 +117,7 @@ class DaToolPanel extends LitElement {
       return;
     }
 
-    const refresh = () => {
-      this.requestUpdate();
-      if (this.activeId && !this._viewById(this.activeId)) this._onViewsChange();
-    };
+    const refresh = () => this.requestUpdate();
     this._labelUnsubscribers = (this.views ?? [])
       .map((view) => view.subscribeLabel?.(refresh))
       .filter((unsubscribe) => typeof unsubscribe === 'function');
@@ -136,7 +133,12 @@ class DaToolPanel extends LitElement {
   }
 
   _viewById(id) {
-    return this._shownViews.find((view) => view.id === id);
+    return this.views?.find((view) => view.id === id);
+  }
+
+  get _activeViewHidden() {
+    const view = this._viewById(this.activeId);
+    return !!view && !isShown(view);
   }
 
   get _fullsizeDialogView() {
@@ -146,7 +148,7 @@ class DaToolPanel extends LitElement {
   get _pinnedViews() {
     return this._pinnedIds
       .map((id) => this._viewById(id))
-      .filter(canPin);
+      .filter((view) => canPin(view) && isShown(view));
   }
 
   _setPinnedIds(ids) {
@@ -325,6 +327,8 @@ class DaToolPanel extends LitElement {
     if (changed.has('views')) {
       this._bindViewLabels();
       await this._onViewsChange();
+    } else if (this._activeViewHidden) {
+      await this._onViewsChange();
     }
     if (changed.has('activeId')) {
       this._onActiveIdChange();
@@ -394,7 +398,7 @@ class DaToolPanel extends LitElement {
       return;
     }
 
-    if (viewId && (!replaced || modal) && this._viewById(viewId)) {
+    if (viewId && (!replaced || modal) && this.views?.some((view) => view.id === viewId)) {
       await this.showPanel(viewId, { modal });
     }
   }
@@ -479,7 +483,7 @@ class DaToolPanel extends LitElement {
 
   async showPanel(name, { modal = false } = {}) {
     const view = this._viewById(name);
-    if (!view) {
+    if (!view || !isShown(view)) {
       return;
     }
 

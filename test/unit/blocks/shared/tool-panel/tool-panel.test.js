@@ -1417,7 +1417,7 @@ describe('DaToolPanel — hidden views', () => {
     };
     loads = {};
     panel = document.createElement('da-tool-panel');
-    panel.host = { resolveInitialView: async () => 'comments' };
+    panel.host = { resolveInitialView: async ({ availableIds }) => (availableIds.has('comments') ? 'comments' : undefined) };
     document.body.append(panel);
     await panel.updateComplete;
     panel.views = [view('outline'), comments];
@@ -1428,7 +1428,8 @@ describe('DaToolPanel — hidden views', () => {
     release();
     await settle();
 
+    const content = panel.shadowRoot.querySelector('.tool-panel-content');
     expect(panel.activeId).to.equal('outline');
-    expect(panel.shadowRoot.querySelector('.tool-panel-content').children.length).to.equal(1);
+    expect([...content.children].filter((child) => !child.hidden).length).to.equal(1);
   });
 });
