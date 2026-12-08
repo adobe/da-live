@@ -464,6 +464,7 @@ export function getDiffClass(elName, getSchema, dispatchTransaction, { isUpstrea
       return isLocNode(nodeA)
         && isLocNode(nodeB)
         && nodeA.type.name !== nodeB.type.name
+        && nodeA.attrs.diffGroup === nodeB.attrs.diffGroup
         && hasMatchingContent(nodeA, nodeB);
     }
 
