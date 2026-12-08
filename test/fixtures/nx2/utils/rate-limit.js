@@ -10,11 +10,16 @@ const RETRIES = 2;
 
 const sleep = (ms, signal) => new Promise((resolve, reject) => {
   signal?.throwIfAborted();
-  const timer = setTimeout(resolve, ms);
-  signal?.addEventListener('abort', () => {
+  let timer;
+  const onAbort = () => {
     clearTimeout(timer);
     reject(signal.reason);
-  }, { once: true });
+  };
+  timer = setTimeout(() => {
+    signal?.removeEventListener('abort', onAbort);
+    resolve();
+  }, ms);
+  signal?.addEventListener('abort', onAbort, { once: true });
 });
 
 export function createLimiter({
@@ -31,7 +36,7 @@ export function createLimiter({
       resolve();
       return;
     }
-    const entry = { resolve };
+    const entry = {};
     const onAbort = () => {
       waiting.splice(waiting.indexOf(entry), 1);
       reject(signal.reason);
@@ -98,7 +103,7 @@ export async function withRetry(task, {
       if (!(e instanceof TypeError)) throw e;
       error = e;
     }
-    if (!error && resp.status !== 429) return resp;
+    if (!error && resp?.status !== 429) return resp;
     const ms = error ? PAUSE_MS : getPauseMs(resp);
     limit.pause(ms);
     onPause?.(ms);

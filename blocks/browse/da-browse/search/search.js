@@ -41,6 +41,7 @@ export default class SearchEngine extends EventTarget {
     super();
     this.setDefault();
     this._caseSensitive = true;
+    this.tickPause = this.tickPause.bind(this);
   }
 
   cancelSearch() {
@@ -111,15 +112,14 @@ export default class SearchEngine extends EventTarget {
 
   async getSource(run) {
     if (!this._limit) return (await getNx2Api()).source;
-    const onPause = () => this.tickPause();
-    return getPacedSource({ limit: this._limit, signal: run.signal, onPause });
+    return getPacedSource({ limit: this._limit, signal: run.signal, onPause: this.tickPause });
   }
 
-  async getSearchScope(startPath, source) {
+  async getSearchScope(startPath, pacedSource) {
     return getSearchScope({
       startPath,
       getBrowseItems: () => this.browseItems,
-      source,
+      pacedSource,
     });
   }
 
@@ -131,7 +131,7 @@ export default class SearchEngine extends EventTarget {
     const source = await this.getSource(run);
     let scope;
     try {
-      scope = await this.getSearchScope(startPath, source);
+      scope = await this.getSearchScope(startPath, this._limit && source);
     } catch (error) {
       if (isAbort(error)) return;
       throw this._limit && error instanceof TypeError ? new Error(SITE_BUSY) : error;
@@ -152,7 +152,6 @@ export default class SearchEngine extends EventTarget {
   async scan({ run, source, paths, files }) {
     const { _limit: limit, _pattern: pattern } = this;
     const unread = { files: [], folders: [], busy: false };
-    const onPause = () => this.tickPause();
 
     const getFile = async (file) => {
       try {
@@ -200,7 +199,10 @@ export default class SearchEngine extends EventTarget {
       path: paths,
       callback: searchFile,
       throttle: 10,
-      ...(limit && { concurrent: 4, limit: await getListLimit({ limit, onPause }) }),
+      ...(limit && {
+        concurrent: 4,
+        limit: await getListLimit({ limit, onPause: this.tickPause }),
+      }),
     });
     this._cancelCrawl = crawling.cancelCrawl;
     await Promise.all([crawling.results, ...fileReads]);
