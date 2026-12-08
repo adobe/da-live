@@ -114,6 +114,7 @@ test('Form loads the nx2 runtime once', async ({ formPageRequests }) => {
 });
 
 test('Form keeps a saved value after reload', async ({ page, schemaName, documentName }, testInfo) => {
+  test.skip(TEST_SITE !== 'da-status', 'Helix 6 sites open only .json document schemas');
   const form = page.locator('ew-form-editor');
   const titleField = form.getByRole('textbox', { name: 'Title', exact: true });
   const enteredTitle = `[${testInfo.project.name}] Saved by test ${Date.now()}`;

@@ -415,3 +415,51 @@ describe('ew-form-fields schema issues', () => {
     expect(text).to.deep.equal([`/data/logo — ${message}`]);
   });
 });
+
+describe('ew-form-fields schema issues dialog', () => {
+  const warning = { severity: 'warning', reason: 'missing-document-schema', pointer: '', message: 'w' };
+  const error = { severity: 'error', reason: 'unsupported-composition', pointer: '/data/x', details: { keyword: 'oneOf' }, message: 'e' };
+
+  async function dialogItems(schemaIssues) {
+    const el = await mountEditor(objectRoot([]));
+    el.state = { model: el.state.model, schemaIssues };
+    // The dialog opens in `updated`, so it renders an update later.
+    await el.updateComplete;
+    await el.updateComplete;
+    const items = el.shadowRoot.querySelector('nx-dialog')
+      ? [...el.shadowRoot.querySelectorAll('.schema-issues-list li')].map((li) => li.textContent)
+      : null;
+    el.remove();
+    return items;
+  }
+
+  it('stays closed for schema warnings, such as a data schema without metadata and data', async () => {
+    expect(await dialogItems([warning])).to.equal(null);
+  });
+
+  it('lists only the errors', async () => {
+    const items = await dialogItems([warning, error]);
+    expect(items).to.have.lengthOf(1);
+    expect(items[0]).to.contain('/data/x');
+  });
+
+  it('treats an issue without a severity as an error', async () => {
+    const noSeverity = { ...error };
+    delete noSeverity.severity;
+    const items = await dialogItems([noSeverity]);
+    expect(items).to.have.lengthOf(1);
+  });
+
+  it('closes when a new set of issues has only warnings', async () => {
+    const el = await mountEditor(objectRoot([]));
+    const settle = async (schemaIssues) => {
+      el.state = { model: el.state.model, schemaIssues };
+      await el.updateComplete;
+      await el.updateComplete;
+      return !!el.shadowRoot.querySelector('nx-dialog');
+    };
+    expect(await settle([error])).to.equal(true);
+    expect(await settle([warning])).to.equal(false);
+    el.remove();
+  });
+});
