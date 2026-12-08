@@ -419,7 +419,7 @@ describe('DaNew', () => {
 
     it('titles the structured content dialog', () => {
       const el = new DaNew();
-      el._createType = 'structured';
+      el._createType = 'structured-content';
       expect(el._createDialogTitle).to.equal('New structured content');
     });
 
@@ -473,14 +473,14 @@ describe('DaNew', () => {
       document.body.append(el);
       try {
         await settle(el);
-        expect(menuIds(el)).to.not.include('structured');
+        expect(menuIds(el)).to.not.include('structured-content');
         expect(pings).to.have.lengthOf(0);
         el.editor = '/form#';
         await settle(el);
-        expect(menuIds(el)).to.include('structured');
+        expect(menuIds(el)).to.include('structured-content');
         el.fullpath = '/sc-org/hlx5/forms';
         await settle(el);
-        expect(menuIds(el)).to.not.include('structured');
+        expect(menuIds(el)).to.not.include('structured-content');
       } finally {
         el.remove();
         window.fetch = savedFetch;
