@@ -1,3 +1,10 @@
+## [1.42.2](https://github.com/adobe/da-live/compare/v1.42.1...v1.42.2) (2026-12-08)
+
+
+### Bug Fixes
+
+* show permission comments in accessible popovers ([#1826](https://github.com/adobe/da-live/issues/1826)) ([8119988](https://github.com/adobe/da-live/commit/81199889e596a86921f77a0e6b54d3632309f07a))
+
 ## [1.42.1](https://github.com/adobe/da-live/compare/v1.42.0...v1.42.1) (2026-12-08)
 
 
