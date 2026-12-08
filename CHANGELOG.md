@@ -1,3 +1,10 @@
+## [1.42.3](https://github.com/adobe/da-live/compare/v1.42.2...v1.42.3) (2026-12-08)
+
+
+### Bug Fixes
+
+* **browse:** close button, per-link copy and close on copy in results dialog ([#1820](https://github.com/adobe/da-live/issues/1820)) ([606f2c9](https://github.com/adobe/da-live/commit/606f2c9ba2341ae2feeb43bfaba0724599608638)), closes [#1779](https://github.com/adobe/da-live/issues/1779)
+
 ## [1.42.2](https://github.com/adobe/da-live/compare/v1.42.1...v1.42.2) (2026-12-08)
 
 
