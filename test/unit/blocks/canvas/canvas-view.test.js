@@ -199,7 +199,7 @@ describe('canvas editor view visibility', () => {
       expect(preview.shadowRoot.querySelector('.device-preview')).to.be.null;
     });
 
-    it('renders the current document without saving and cancels pending entry on leaving Layout', async () => {
+    it('restores preview after Content with fresh HTML and respects explicit exit and cancellation', async () => {
       const wrapper = document.createElement('div');
       const block = document.createElement('div');
       wrapper.append(block);
@@ -222,6 +222,8 @@ describe('canvas editor view visibility', () => {
         const header = await installCanvasHeader(block, { org: 'org', site: 'site' });
         header.editorView = 'layout';
         header.canWrite = true;
+        header.authorized = true;
+        header.undoAvailable = true;
         preview.previewActive = false;
         block.append(doc, preview);
         await Promise.all([header.updateComplete, preview.updateComplete]);
@@ -244,34 +246,56 @@ describe('canvas editor view visibility', () => {
         preview.shadowRoot.querySelector('[aria-label="Rotate device"]').click();
         await preview.updateComplete;
 
-        canvasBus.editorViewRequest.emit({ view: 'content' });
+        header.setEditorView('content');
         await Promise.all([header.updateComplete, preview.updateComplete]);
         expect(header.shadowRoot.querySelector('[data-action="preview"]')).to.be.null;
         expect(preview.hidden).to.be.true;
         expect(preview.previewActive).to.be.false;
+        expect(header.shadowRoot.querySelector('[data-action="undo"]').disabled).to.be.false;
         expect(block.querySelector('ew-editor-doc')).to.equal(doc);
 
-        canvasBus.editorViewRequest.emit({ view: 'layout' });
+        const updatedBody = body.replace('Current document', 'Edited in Content');
+        snapshot.returns(updatedBody);
+        const restored = waitForEntry();
+        header.setEditorView('layout');
+        await restored;
+        expect(header.previewActive).to.be.true;
+        expect(preview.hidden).to.be.false;
+        expect(preview.previewBody).to.equal(updatedBody);
+        expect(snapshot.callCount).to.equal(2);
+        expect(preview.shadowRoot.querySelector('nx-segmented-btn').value).to.equal('mobile');
+        expect(preview.shadowRoot.querySelector('.device-preview-dimensions').textContent).to.equal('812px x 375px');
+
+        canvasBus.previewRequest.emit();
+        await Promise.all([header.updateComplete, preview.updateComplete]);
+        header.setEditorView('content');
+        header.setEditorView('layout');
+        await new Promise((resolve) => { setTimeout(resolve, 0); });
+        expect(preview.previewActive).to.be.false;
+        expect(snapshot.callCount).to.equal(2);
+
         canvasBus.previewRequest.emit();
         expect(header.previewBusy).to.be.true;
-        canvasBus.editorViewRequest.emit({ view: 'content' });
-        canvasBus.editorViewRequest.emit({ view: 'layout' });
+        header.setEditorView('content');
+        header.setEditorView('layout');
         await new Promise((resolve) => { setTimeout(resolve, 0); });
         expect(preview.previewActive).to.be.false;
         expect(header.previewBusy).to.be.false;
-        expect(snapshot.calledOnce).to.be.true;
+        expect(snapshot.callCount).to.equal(2);
 
-        canvasBus.editorViewRequest.emit({ view: 'layout' });
         const reentered = waitForEntry();
         canvasBus.previewRequest.emit();
         await reentered;
         expect(preview.shadowRoot.querySelector('nx-segmented-btn').value).to.equal('mobile');
         expect(preview.shadowRoot.querySelector('.device-preview-dimensions').textContent).to.equal('812px x 375px');
-        canvasBus.editorViewRequest.emit({ view: 'split' });
+        header.setEditorView('split');
         await Promise.all([header.updateComplete, preview.updateComplete]);
         expect(preview.hidden).to.be.false;
         expect(preview.previewActive).to.be.false;
         expect(preview.shadowRoot.querySelector('.device-preview')).to.be.null;
+        header.setEditorView('layout');
+        await new Promise((resolve) => { setTimeout(resolve, 0); });
+        expect(preview.previewActive).to.be.false;
       } finally {
         subscriptions.forEach((spy) => spy.returnValues.forEach((unsubscribe) => unsubscribe?.()));
         hashChange._set({});

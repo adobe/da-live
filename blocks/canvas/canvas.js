@@ -215,6 +215,7 @@ export async function installCanvasHeader(block, { org, site }) {
   const header = document.createElement('ew-canvas-header');
   header.editorView = await readInitialCanvasEditorView({ org, site });
   let pendingPreview;
+  let restorePreview = false;
   const setPreview = (active) => {
     header.previewActive = active;
     const mountRoot = canvasEditorMountRoot(block);
@@ -222,9 +223,10 @@ export async function installCanvasHeader(block, { org, site }) {
     if (frame) frame.previewActive = active;
     if (active) mountRoot.querySelector('ew-editor-doc').quickEditPort = undefined;
   };
-  canvasBus.previewRequest.subscribe(async () => {
+  const togglePreview = async () => {
     if (header.previewBusy) return;
     if (header.previewActive) {
+      restorePreview = false;
       setPreview(false);
       return;
     }
@@ -244,6 +246,7 @@ export async function installCanvasHeader(block, { org, site }) {
       const body = doc.getPreviewHTML();
       if (!body) throw new Error('The document is not ready for preview.');
       frame.previewBody = body;
+      restorePreview = true;
       setPreview(true);
     } catch (error) {
       if (!isCurrent()) return;
@@ -255,9 +258,11 @@ export async function installCanvasHeader(block, { org, site }) {
         header.previewBusy = false;
       }
     }
-  });
+  };
+  canvasBus.previewRequest.subscribe(togglePreview);
   canvasBus.editorViewRequest.subscribe(({ view: rawView }) => {
     const view = normalizeCanvasEditorView(rawView);
+    if (view === 'split') restorePreview = false;
     if (view !== 'layout') {
       pendingPreview = undefined;
       header.previewBusy = false;
@@ -267,6 +272,7 @@ export async function installCanvasHeader(block, { org, site }) {
     persistCanvasEditorView(view);
     notifyCanvasEditorActive(view);
     syncEditorSplitLayout({ mountRoot: canvasEditorMountRoot(block), view });
+    if (view === 'layout' && restorePreview && !header.previewActive) togglePreview();
   });
   canvasBus.undoRequest.subscribe(() => {
     canvasEditorMountRoot(block).querySelector('ew-editor-doc')?.undo();
