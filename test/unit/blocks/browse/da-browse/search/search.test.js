@@ -4,8 +4,10 @@ import { stub, spy } from 'sinon';
 import { getMatchContext } from '../../../../../../blocks/browse/da-browse/search/utils.js';
 
 // Setup for dynamic imports
-const { setNx, getNx2Api } = await import('../../../../../../scripts/utils.js');
+const { setNx, getNx2, getNx2Api } = await import('../../../../../../scripts/utils.js');
 setNx('/test/fixtures/nx', { hostname: 'example.com' });
+const { createLimiter } = await import(`${getNx2()}/utils/rate-limit.js`);
+const { DA_ORIGIN } = await import('../../../../../../blocks/shared/constants.js');
 
 const { default: SearchEngine } = await import('../../../../../../blocks/browse/da-browse/search/search.js');
 
@@ -630,6 +632,144 @@ describe('SearchEngine', () => {
       finish(new Response('old', { status: 200 }));
       expect(await pending).to.deep.equal({ cancelled: true });
       expect(writes).to.have.length(0);
+    });
+  });
+
+  describe('Helix 6 rate limit', () => {
+    const file = { path: '/org/site/page.html', name: 'page', ext: 'html' };
+    const tooMany = () => new Response('', { status: 429, headers: { 'retry-after': '60' } });
+    const crawlFile = (conf) => ({ results: conf.callback(file), getListErrors: () => [] });
+    let clock;
+    let limit;
+    let previousCrawl;
+
+    const fakeLimiter = (onWait) => createLimiter({
+      rate: 5,
+      now: () => clock.t,
+      wait: async (ms) => {
+        onWait?.();
+        clock.t += ms;
+      },
+    });
+
+    beforeEach(() => {
+      clock = { t: 0 };
+      limit = fakeLimiter();
+      previousCrawl = globalThis.__crawlMock;
+      stub(searchEngine, 'getLimit').resolves(limit);
+      stub(searchEngine, 'getSearchScope').resolves({ paths: ['/org/site'], files: [] });
+    });
+
+    afterEach(() => {
+      globalThis.__crawlMock = previousCrawl;
+    });
+
+    it('reads files through the DA admin and paces folder lists with the site limiter', async () => {
+      let crawlConf;
+      globalThis.__crawlMock = (conf) => {
+        crawlConf = conf;
+        return { results: conf.callback(file), getListErrors: () => [] };
+      };
+      fetchStub.resolves(new Response('old text', { status: 200 }));
+      await searchEngine.getMatches('/org/site', 'old');
+      expect(fetchStub.firstCall.args[0]).to.equal(`${DA_ORIGIN}/source/org/site/page.html`);
+      expect(typeof crawlConf.limit).to.equal('function');
+      expect(searchEngine._items.map((item) => item.path)).to.deep.equal([file.path]);
+    });
+
+    it('pauses on a 429, says so and goes on', async () => {
+      const details = [];
+      searchEngine.addEventListener('updated', ({ detail }) => details.push(detail));
+      globalThis.__crawlMock = crawlFile;
+      fetchStub.onFirstCall().resolves(tooMany());
+      fetchStub.onSecondCall().resolves(new Response('old text', { status: 200 }));
+      await searchEngine.getMatches('/org/site', 'old');
+      expect(details.some((detail) => detail.pausedFor > 0)).to.be.true;
+      expect(clock.t).to.be.at.least(60000);
+      expect(searchEngine._items).to.have.length(1);
+      expect(searchEngine.unread).to.equal(undefined);
+    });
+
+    it('reports the files and folders it could not read', async () => {
+      const details = [];
+      searchEngine.addEventListener('updated', ({ detail }) => details.push(detail));
+      globalThis.__crawlMock = (conf) => ({
+        results: conf.callback(file),
+        getListErrors: () => [{ path: '/org/site/busy', status: 429 }],
+      });
+      fetchStub.callsFake(async () => tooMany());
+      await searchEngine.getMatches('/org/site', 'old');
+      expect(fetchStub.callCount).to.equal(3);
+      expect(searchEngine.unread).to.deep.equal({ files: 1, folders: 1, busy: true });
+      expect(details.at(-1).unread).to.deep.equal({ files: 1, folders: 1, busy: true });
+    });
+
+    it('resumes with the files and folders it could not read', async () => {
+      const deep = { path: '/org/site/busy/deep.html', name: 'deep', ext: 'html' };
+      const crawled = [];
+      globalThis.__crawlMock = (conf) => {
+        crawled.push(conf.path);
+        const first = crawled.length === 1;
+        return {
+          results: first ? conf.callback(file) : conf.callback(deep),
+          getListErrors: () => (first ? [{ path: '/org/site/busy', status: 429 }] : []),
+        };
+      };
+      let reads = 0;
+      fetchStub.callsFake(async () => {
+        reads += 1;
+        return reads <= 3 ? tooMany() : new Response('old text', { status: 200 });
+      });
+      searchEngine._term = 'old';
+      await searchEngine.getMatches('/org/site', 'old');
+      expect(searchEngine.unread).to.deep.equal({ files: 1, folders: 1, busy: true });
+      await searchEngine.resume();
+      expect(crawled).to.deep.equal([['/org/site'], ['/org/site/busy']]);
+      expect(searchEngine._items.map((item) => item.path)).to.have.members([file.path, deep.path]);
+      expect(searchEngine.unread).to.equal(undefined);
+    });
+
+    it('stops waiting when the search is cancelled during a pause', async () => {
+      const pausing = fakeLimiter(() => searchEngine.cancelSearch());
+      pausing.pause(60000);
+      searchEngine.getLimit.resolves(pausing);
+      globalThis.__crawlMock = crawlFile;
+      fetchStub.resolves(new Response('old text', { status: 200 }));
+      await searchEngine.getMatches('/org/site', 'old');
+      expect(fetchStub.called).to.be.false;
+      expect(searchEngine._items).to.deep.equal([]);
+      expect(searchEngine.unread).to.equal(undefined);
+    });
+
+    it('keeps legacy sites unpaced and reports files it could not read', async () => {
+      searchEngine.getLimit.resolves(undefined);
+      let crawlConf;
+      globalThis.__crawlMock = (conf) => {
+        crawlConf = conf;
+        return { results: conf.callback(file), getListErrors: () => [] };
+      };
+      fetchStub.resolves(new Response('', { status: 500 }));
+      await searchEngine.getMatches('/org/site', 'old');
+      expect(crawlConf.limit).to.equal(undefined);
+      expect(fetchStub.callCount).to.equal(5);
+      expect(clock.t).to.equal(0);
+      expect(searchEngine.unread).to.deep.equal({ files: 1, folders: 0, busy: false });
+    });
+
+    it('paces replace reads and writes and waits out a 429', async () => {
+      searchEngine._limit = limit;
+      searchEngine._term = 'old';
+      searchEngine._items = [{ ...file, matchContext: CONTENT }];
+      const requests = [];
+      fetchStub.callsFake(async (href, opts) => {
+        requests.push(href);
+        if (opts?.body) return new Response('', { status: 200 });
+        return requests.length === 1 ? tooMany() : new Response('old text', { status: 200 });
+      });
+      const result = await searchEngine.replaceMatches({ replacement: 'new' });
+      expect(result).to.deep.equal({ replaced: 1, skipped: 0, errors: [] });
+      expect(requests[0]).to.equal(`${DA_ORIGIN}/source/org/site/page.html`);
+      expect(clock.t).to.be.at.least(60000);
     });
   });
 

@@ -1,9 +1,10 @@
 /* eslint-disable no-underscore-dangle */
 import { expect } from '@esm-bundle/chai';
 import { stub } from 'sinon';
-import { setNx, getNx2Api } from '../../../../../../scripts/utils.js';
+import { setNx, getNx2, getNx2Api } from '../../../../../../scripts/utils.js';
 
 setNx('/test/fixtures/nx', { hostname: 'example.com' });
+const { getSiteLimiter } = await import(`${getNx2()}/utils/rate-limit.js`);
 
 const { default: DaList } = await import('../../../../../../blocks/browse/da-browse/da-list/da-list.js');
 const { MAX_PREFLIGHT_COUNT } = await import('../../../../../../blocks/browse/da-browse/da-list-base/da-list-base.js');
@@ -729,6 +730,90 @@ describe('DaList helpers', () => {
       const items = await el.getList();
       expect(items).to.deep.equal([]);
       expect(el._emptyMessage).to.equal('Not permitted');
+    });
+  });
+
+  describe('getList on a busy Helix 6 site', () => {
+    let savedFetch;
+    let listResponse;
+    beforeEach(() => {
+      savedFetch = window.fetch;
+      listResponse = () => new Response('', { status: 429, headers: { 'retry-after': '60' } });
+      window.fetch = async (url) => {
+        if (url.includes('/ping/')) {
+          return new Response('', { headers: { 'x-api-upgrade-available': 'true' } });
+        }
+        return listResponse();
+      };
+    });
+    afterEach(() => {
+      window.fetch = savedFetch;
+      localStorage.removeItem('hlx6-upgrade');
+    });
+
+    it('Shows site busy with the seconds left on a 429 and pauses the site', async () => {
+      const el = makeList();
+      el.fullpath = '/busyorg/busy429';
+      const items = await el.getList();
+      expect(items).to.deep.equal([]);
+      expect(el._emptyMessage).to.match(/^Site busy, trying again in \d+ s$/);
+      const limit = await getSiteLimiter({ org: 'busyorg', site: 'busy429' });
+      expect(limit.pausedFor()).to.be.above(50000);
+      el.disconnectedCallback();
+    });
+
+    it('Shows site busy on a TypeError', async () => {
+      listResponse = () => { throw new TypeError('Failed to fetch'); };
+      const el = makeList();
+      el.fullpath = '/busyorg/busytype';
+      await el.getList();
+      expect(el._emptyMessage).to.match(/^Site busy, trying again in \d+ s$/);
+      el.disconnectedCallback();
+    });
+
+    it('Lists again when the pause ends', async () => {
+      const limit = await getSiteLimiter({ org: 'busyorg', site: 'busyend' });
+      limit.pause(100);
+      listResponse = () => new Response(JSON.stringify([{ name: 'a.html', 'content-type': 'text/html' }]), { status: 200 });
+      const el = makeList();
+      el.fullpath = '/busyorg/busyend';
+      await el.getList();
+      expect(el._emptyMessage).to.match(/^Site busy, trying again in \d+ s$/);
+      await new Promise((resolve) => { setTimeout(resolve, 1300); });
+      expect(el._listItems.map((item) => item.path)).to.deep.equal(['/busyorg/busyend/a.html']);
+    });
+
+    it('Still says Not permitted on a 403', async () => {
+      listResponse = () => new Response('', { status: 403 });
+      const el = makeList();
+      el.fullpath = '/busyorg/busy403';
+      await el.getList();
+      expect(el._emptyMessage).to.equal('Not permitted');
+    });
+  });
+
+  describe('handleDelete count', () => {
+    let previousCrawl;
+    beforeEach(() => { previousCrawl = globalThis.__crawlMock; });
+    afterEach(() => { globalThis.__crawlMock = previousCrawl; });
+
+    it('Notes an incomplete count when folders could not be listed', async () => {
+      let crawlConf;
+      globalThis.__crawlMock = (conf) => {
+        crawlConf = conf;
+        return {
+          results: Promise.resolve([{ path: '/org/site/folder/a.html' }]),
+          getListErrors: () => [{ path: '/org/site/folder/sub', status: 429 }],
+        };
+      };
+      const el = makeList();
+      el.fullpath = '/org/site';
+      el._selectedItems = [{ name: 'folder', path: '/org/site/folder' }];
+      el.checkCanUnpublish = async () => {};
+      await el.handleDelete();
+      expect(crawlConf.path).to.deep.equal(['/org/site/folder']);
+      expect(el._deleteCount).to.equal(1);
+      expect(el._deleteCountIncomplete).to.equal(true);
     });
   });
 
@@ -1648,6 +1733,17 @@ function getDisabled(el) {
 describe('DaList delete confirmation', () => {
   afterEach(() => {
     document.querySelectorAll('da-list').forEach((n) => n.remove());
+  });
+
+  it('incomplete count: asks for YES and says the count may be low', async () => {
+    const el = await mountWithSelection([folderItem('busy')], { deleteCount: 2 });
+    el._deleteCountIncomplete = true;
+    el.requestUpdate();
+    await el.updateComplete;
+    const dialog = getDialog(el);
+    expect(dialog.title).to.equal('Deleting at least 2 items');
+    expect(getYesInput(el)).to.not.equal(null);
+    expect(dialog.textContent).to.include("Couldn't list some folders, so there may be more items.");
   });
 
   it('below threshold, no unpublish: no YES input, button enabled, lead question shown alongside the checkbox', async () => {
