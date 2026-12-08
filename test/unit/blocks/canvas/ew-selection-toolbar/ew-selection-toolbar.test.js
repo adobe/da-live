@@ -1,10 +1,148 @@
 import { expect } from '@esm-bundle/chai';
+import sinon from 'sinon';
 import { TextSelection, NodeSelection } from 'da-y-wrapper';
 import { setNx } from '../../../../../scripts/utils.js';
 import { createTestEditor, destroyEditor } from '../../edit/prose/test-helpers.js';
 import { toolbarController } from '../../../../../blocks/canvas/editor-utils/toolbar-controller.js';
 
 setNx('/test/fixtures/nx', { hostname: 'example.com' });
+
+describe('ew-selection-toolbar block editor', () => {
+  let editor;
+  let toolbar;
+  let fetchStub;
+  let loads;
+  let positions;
+  let setDaConfigs;
+  let resetBlockOptionsCache;
+  let opened;
+  const onOpen = (event) => opened.push(event.detail);
+  const editButton = () => toolbar.shadowRoot.querySelector('.block-edit');
+
+  before(async () => {
+    await import('../../../../../blocks/canvas/ew-selection-toolbar/ew-selection-toolbar.js');
+    ({ setDaConfigs } = await import('../../../../fixtures/nx/utils/daConfig.js'));
+    ({ resetBlockOptionsCache } = await import('../../../../../blocks/canvas/ew-panel-extensions/helpers.js'));
+  });
+
+  beforeEach(async () => {
+    resetBlockOptionsCache();
+    setDaConfigs([{ library: { data: [{ title: 'Blocks', path: '/blocks.json' }] } }]);
+    fetchStub = sinon.stub(window, 'fetch').callsFake(async () => new Response(JSON.stringify({ editor: { data: [{ block: 'Hero Banner', property: ' editor = edit-block ' }] } })));
+    editor = await createTestEditor();
+    const { state } = editor.view;
+    const { schema } = state;
+    const paragraph = (text) => schema.nodes.paragraph.create(null, schema.text(text));
+    const cell = (content) => schema.nodes.table_cell.create(null, content);
+    const row = (content) => schema.nodes.table_row.create(null, cell(content));
+    const block = (name, body) => schema.nodes.table.create(null, [
+      row(paragraph(name)),
+      row([
+        paragraph(body),
+        schema.nodes.paragraph.create(null, schema.nodes.image.create({ src: '/block.png' })),
+      ]),
+    ]);
+    editor.view.dispatch(state.tr.replaceWith(0, state.doc.content.size, [
+      paragraph('Outside'),
+      block('hero-banner', 'Inside one'),
+      block('hero-banner', 'Inside two'),
+      block('cards', 'Cards body'),
+    ]));
+    positions = {};
+    editor.view.state.doc.descendants((node, pos) => {
+      if (node.isText) positions[node.text] = pos;
+      if (node.type.name === 'image' && positions.image === undefined) positions.image = pos;
+    });
+    toolbar = document.createElement('ew-selection-toolbar');
+    loads = sinon.spy(toolbar, '_loadBlockEditor');
+    toolbar.view = editor.view;
+    toolbar.org = 'toolbarorg';
+    toolbar.site = 'toolbarsite';
+    document.body.append(toolbar);
+    opened = [];
+    document.addEventListener('nx-panel-open', onOpen);
+  });
+
+  afterEach(async () => {
+    await Promise.all(loads.returnValues);
+    document.removeEventListener('nx-panel-open', onOpen);
+    toolbar.remove();
+    destroyEditor(editor);
+    fetchStub.restore();
+    setDaConfigs([]);
+    resetBlockOptionsCache();
+  });
+
+  async function showSelection(selection) {
+    editor.view.dispatch(editor.view.state.tr.setSelection(selection));
+    toolbar.show();
+    await toolbar.updateComplete;
+    await Promise.all(loads.returnValues);
+    await toolbar.updateComplete;
+  }
+
+  async function selectText(from, to = from) {
+    await showSelection(TextSelection.create(editor.view.state.doc, from, to));
+  }
+
+  ['doc', 'wysiwyg'].forEach((surface) => {
+    it(`opens the block editor from selected text in ${surface}, keeping formatting controls and selection`, async () => {
+      toolbar.activeSurface = surface;
+      await selectText(positions['Inside one'], positions['Inside one'] + 6);
+      expect(editButton()).to.exist;
+      expect(toolbar.shadowRoot.querySelector('button[data-id="strong"]')).to.exist;
+      const { selection } = editor.view.state;
+      editButton().click();
+      expect(opened).to.deep.equal([{ section: 'tools', id: 'edit-block' }]);
+      expect(editor.view.state.selection).to.equal(selection);
+    });
+  });
+
+  it('shows the action at a caret or on an image inside the configured block', async () => {
+    await selectText(positions['Inside one']);
+    expect(editButton()).to.exist;
+    await showSelection(NodeSelection.create(editor.view.state.doc, positions.image));
+    expect(editButton()).to.exist;
+  });
+
+  it('hides the action outside the block, in an unconfigured block, and across separate blocks', async () => {
+    await selectText(positions['Inside one']);
+    expect(editButton()).to.exist;
+    await selectText(positions.Outside);
+    expect(editButton()).to.be.null;
+    await selectText(positions['Cards body']);
+    expect(editButton()).to.be.null;
+    await selectText(positions['Inside one'], positions['Inside two'] + 6);
+    expect(editButton()).to.be.null;
+  });
+
+  it('hides the action in read-only documents', async () => {
+    editor.view.setProps({ editable: () => false });
+    await selectText(positions['Inside one']);
+    expect(editButton()).to.be.null;
+    toolbar._onEditBlock();
+    expect(opened).to.deep.equal([]);
+  });
+
+  it('ignores a pending configuration response after the selection leaves the block', async () => {
+    await selectText(positions.Outside);
+    let resolve;
+    const response = new Promise((done) => { resolve = done; });
+    fetchStub.callsFake(() => response);
+    toolbar.view.dispatch(editor.view.state.tr
+      .setSelection(TextSelection.create(editor.view.state.doc, positions['Inside one'])));
+    toolbar.show();
+    await toolbar.updateComplete;
+    toolbar.view.dispatch(editor.view.state.tr
+      .setSelection(TextSelection.create(editor.view.state.doc, positions.Outside)));
+    toolbar.show();
+    await toolbar.updateComplete;
+    resolve(new Response(JSON.stringify({ editor: { data: [{ block: 'hero-banner', property: 'editor=edit-block' }] } })));
+    await Promise.all(loads.returnValues);
+    await toolbar.updateComplete;
+    expect(editButton()).to.be.null;
+  });
+});
 
 describe('ew-selection-toolbar buttons', () => {
   let editor;
