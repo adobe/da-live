@@ -1,3 +1,10 @@
+## [1.42.4](https://github.com/adobe/da-live/compare/v1.42.3...v1.42.4) (2026-12-08)
+
+
+### Bug Fixes
+
+* keep the table select handle on its table during rollout diffs ([#1835](https://github.com/adobe/da-live/issues/1835)) ([675be34](https://github.com/adobe/da-live/commit/675be34f25d57142772f6d75401732c2d44dbed1))
+
 ## [1.42.3](https://github.com/adobe/da-live/compare/v1.42.2...v1.42.3) (2026-12-08)
 
 
