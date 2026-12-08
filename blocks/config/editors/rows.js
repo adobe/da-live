@@ -153,7 +153,7 @@ function renderRow(columns, item, handlers) {
           ${overrides ? renderPill(INHERITANCE.overridesPill, 'override') : nothing}
         </span>
       </th>
-      ${rest.map((column) => html`<td><span class="config-table-text">${wrappable(cellText(column, row))}</span></td>`)}
+      ${rest.map((column) => html`<td class=${column.className ?? ''}><span class="config-table-text">${wrappable(cellText(column, row))}</span></td>`)}
       ${handlers.disabled ? nothing : html`
         <td class="config-table-actions"><div class="config-table-buttons">${renderActions(item, cellText(first, row), handlers)}</div></td>`}
     </tr>`;
@@ -173,7 +173,7 @@ function renderToolbar(panel, items, handlers) {
   return html`
     <div class="config-row-buttons">
       ${items.length ? html`<nx-search class="config-search" variant="field" size="m"
-        placeholder=${ROWS.search(panel.noun)} .value=${query}
+        placeholder=${panel.searchPlaceholder ?? ROWS.search(panel.noun)} .value=${query}
         @input=${(e) => handlers.onSearch(e.target.value)}></nx-search>` : nothing}
       ${disabled ? nothing : html`
         ${handlers.actions ?? nothing}
