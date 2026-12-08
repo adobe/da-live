@@ -1498,6 +1498,15 @@ describe('createCommentsView', () => {
     expect(createCommentsView().getLabel()).to.equal('Comments (20)');
   });
 
+  it('isHidden() is true only when comments are disabled for the document', () => {
+    const view = createCommentsView();
+    expect(view.isHidden()).to.equal(false);
+    setCommentsController({ available: true });
+    expect(view.isHidden()).to.equal(false);
+    setCommentsController({ available: false });
+    expect(view.isHidden()).to.equal(true);
+  });
+
   it('getLabel() omits the count when there are no active comments', () => {
     setCommentsController({ counts: { active: 0, resolved: 3 } });
     expect(createCommentsView().getLabel()).to.equal('Comments');

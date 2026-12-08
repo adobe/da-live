@@ -1022,6 +1022,53 @@ describe('DaToolPanel — host delegate', () => {
     return view;
   }
 
+  const tabIds = () => [...panel.shadowRoot.querySelectorAll('.tool-panel-tab')]
+    .map((tab) => tab.dataset.viewId);
+
+  it('leaves a hidden view out of the tabs and picker and does not open it', async () => {
+    const hidden = { ...inlineView('comments'), isHidden: () => true };
+    panel.views = [inlineView('outline'), hidden];
+    await settle();
+
+    await panel.showPanel('comments');
+    await settle();
+
+    expect(pickerLabels()).to.deep.equal(['outline']);
+    expect(tabIds()).to.deep.equal(['outline']);
+    expect(panel.activeId).to.equal('outline');
+  });
+
+  it('moves off a view that becomes hidden and brings back its tab when it shows again', async () => {
+    let hidden = false;
+    let notify;
+    const comments = {
+      ...inlineView('comments'),
+      isHidden: () => hidden,
+      subscribeLabel: (onChange) => {
+        notify = onChange;
+        return () => {};
+      },
+    };
+    panel.views = [inlineView('outline'), comments];
+    await settle();
+    await panel.showPanel('comments');
+    await settle();
+    expect(panel.activeId).to.equal('comments');
+
+    hidden = true;
+    notify();
+    await settle();
+    expect(panel.activeId).to.equal('outline');
+    expect(tabIds()).to.deep.equal(['outline']);
+    expect(pickerLabels()).to.deep.equal(['outline']);
+
+    hidden = false;
+    notify();
+    await settle();
+    expect(tabIds()).to.deep.equal(['outline', 'comments']);
+    expect(pickerLabels()).to.deep.equal(['outline', 'comments']);
+  });
+
   it('re-renders the picker when a view label changes', async () => {
     const view = viewWithDynamicLabel('Comments');
     panel.views = [view];

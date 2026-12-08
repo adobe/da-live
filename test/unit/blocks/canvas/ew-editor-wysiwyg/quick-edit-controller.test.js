@@ -4,7 +4,8 @@ import { setNx } from '../../../../../scripts/utils.js';
 
 setNx('/test/fixtures/nx', { hostname: 'example.com' });
 
-const { createControllerOnMessage } = await import('../../../../../blocks/canvas/ew-editor-wysiwyg/quick-edit-controller.js');
+const { createControllerOnMessage, handleCommentShortcut } = await import('../../../../../blocks/canvas/ew-editor-wysiwyg/quick-edit-controller.js');
+const { setCommentsController } = await import('../../../../../blocks/canvas/editor-utils/comments-bridge.js');
 
 function makeCtx(canWrite) {
   const nodeFromJSON = sinon.spy();
@@ -191,5 +192,21 @@ describe('quick-edit-controller FOCUS_TOOLBAR', () => {
   it('ignores messages without a type', () => {
     send(createControllerOnMessage(makeCtx(true)), {});
     expect(focusToolbar.called).to.be.false;
+  });
+});
+
+describe('handleCommentShortcut', () => {
+  afterEach(() => setCommentsController(null));
+
+  it('does not start a comment or open the panel when comments are disabled', async () => {
+    const requestCompose = sinon.spy();
+    const onOpen = sinon.spy();
+    document.addEventListener('nx-panel-open', onOpen);
+    setCommentsController({ available: false, requestCompose });
+    await handleCommentShortcut();
+    await new Promise((resolve) => { setTimeout(resolve, 50); });
+    document.removeEventListener('nx-panel-open', onOpen);
+    expect(requestCompose.called).to.equal(false);
+    expect(onOpen.called).to.equal(false);
   });
 });
