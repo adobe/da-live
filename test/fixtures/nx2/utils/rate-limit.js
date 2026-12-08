@@ -94,7 +94,7 @@ export async function withRetry(task, {
   limit, cost, signal, retries = RETRIES, onPause,
 }) {
   const pausedFor = limit.pausedFor();
-  if (pausedFor > 0) onPause?.(pausedFor);
+  if (pausedFor > 0 && !signal?.aborted) onPause?.(pausedFor);
   for (let attempt = 0; ; attempt += 1) {
     let resp;
     let error;

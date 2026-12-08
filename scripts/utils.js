@@ -135,5 +135,5 @@ export async function getPathLimiter(path) {
 // Runs calls through the limiter and waits out 429s.
 export async function getPacedRetry({ limit, onPause }) {
   const { withRetry } = await getNxRateLimit();
-  return (task, { signal, cost } = {}) => withRetry(task, { limit, signal, cost, onPause });
+  return (task, { signal, cost }) => withRetry(task, { limit, signal, cost, onPause });
 }
