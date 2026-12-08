@@ -20,6 +20,7 @@ let updateDocument;
 let getEditor;
 let mirror;
 let getInstrumentedHTML;
+let getPreviewHTML;
 let mediaBusImage;
 
 before(async () => {
@@ -31,7 +32,31 @@ before(async () => {
   getEditor = mod.getEditor;
   mirror = mod.dispatchMirror;
   getInstrumentedHTML = mod.getInstrumentedHTML;
+  getPreviewHTML = mod.getPreviewHTML;
   ({ default: mediaBusImage } = await import('../../../../../blocks/canvas/ew-editor-doc/prose-plugins/mediaBusImage.js'));
+});
+
+describe('getPreviewHTML', () => {
+  it('keeps hero images separate from foreground content without editor instrumentation', () => {
+    const dom = document.createElement('div');
+    dom.className = 'ProseMirror';
+    dom.contentEditable = 'true';
+    dom.innerHTML = `<div class="tableWrapper"><table>
+      <tr><td>Hero</td></tr>
+      <tr><td><p><img src="/hero.png" alt="Hero"></p>
+        <blockquote><h1>Current heading</h1></blockquote>
+        <p><a href="/visit">Visit</a></p></td></tr>
+    </table></div>`;
+    const original = dom.outerHTML;
+    const result = new DOMParser().parseFromString(getPreviewHTML({ dom }), 'text/html');
+    const cell = result.querySelector('.hero > div > div');
+
+    expect(cell.querySelector(':scope > p:first-child > picture > img').alt).to.equal('Hero');
+    expect(cell.querySelector(':scope > p + blockquote > h1').textContent).to.equal('Current heading');
+    expect(cell.querySelector(':scope > blockquote + p > a').textContent).to.equal('Visit');
+    expect(result.querySelector('[contenteditable], [data-prose-index], [data-block-index], .ProseMirror, .tableWrapper')).to.be.null;
+    expect(dom.outerHTML).to.equal(original);
+  });
 });
 
 describe('getInstrumentedHTML media bus images', () => {

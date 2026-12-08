@@ -241,9 +241,9 @@ export async function installCanvasHeader(block, { org, site }) {
     try {
       await import(`${getNx()}/blocks/shared/segmented-btn/segmented.js`);
       if (!isCurrent()) return;
-      const saved = header.canWrite ? await doc.forceSave() : { ok: true };
-      if (!isCurrent()) return;
-      if (!saved.ok) throw new Error(saved.error || 'Unable to save before preview.');
+      const body = doc.getPreviewHTML();
+      if (!body) throw new Error('The document is not ready for preview.');
+      frame.previewBody = body;
       setPreview(true);
     } catch (error) {
       if (!isCurrent()) return;

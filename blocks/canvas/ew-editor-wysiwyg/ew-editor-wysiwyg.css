@@ -84,8 +84,14 @@
 }
 
 .device-preview-viewport {
+  position: relative;
   flex: none;
   overflow: hidden;
   border: 1px solid var(--s2-gray-300);
   border-radius: var(--s2-corner-radius-400);
+}
+
+.device-preview-loading {
+  position: absolute;
+  inset: 0;
 }

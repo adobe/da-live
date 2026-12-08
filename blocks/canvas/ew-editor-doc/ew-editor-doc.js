@@ -2,7 +2,7 @@ import { LitElement, html, nothing } from 'da-lit';
 import { yUndo, yRedo, NodeSelection, TextSelection } from 'da-y-wrapper';
 import { getNx, getNx2 } from '../../../scripts/utils.js';
 import getSheet from '../../shared/sheet.js';
-import { updateDocument, updateCursors, getInstrumentedHTML, getEditor } from '../editor-utils/editor-utils.js';
+import { updateDocument, updateCursors, getInstrumentedHTML, getPreviewHTML, getEditor } from '../editor-utils/editor-utils.js';
 import { bindFirstSectionName } from '../../shared/section-name.js';
 import { getActiveBlockIndex, getBlockPositions, getTableBlockName } from '../editor-utils/blocks.js';
 import {
@@ -262,6 +262,11 @@ export class EwEditorDoc extends LitElement {
     const { wsProvider } = this._proseContext ?? {};
     if (!wsProvider) return Promise.resolve({ ok: true });
     return forceSave(wsProvider);
+  }
+
+  getPreviewHTML() {
+    const { view, previewOptions } = this._proseContext ?? {};
+    return view ? getPreviewHTML(view, previewOptions) : undefined;
   }
 
   getComparisonSession({ org, site, path } = {}) {

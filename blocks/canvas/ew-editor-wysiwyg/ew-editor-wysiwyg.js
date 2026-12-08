@@ -58,6 +58,7 @@ export class EwEditorWysiwyg extends LitElement {
     canWrite: { type: Boolean },
     _cookieReady: { state: true },
     _previewError: { state: true },
+    _devicePreviewReady: { state: true },
     previewActive: { type: Boolean, reflect: true, attribute: 'preview' },
     _device: { state: true },
     _rotated: { state: true },
@@ -86,7 +87,7 @@ export class EwEditorWysiwyg extends LitElement {
     const pathWithoutOrgRepo = segments.slice(2).join('/');
     const encodedPath = pathWithoutOrgRepo.split('/').map(encodeURIComponent).join('/');
     const base = `${getPreviewOrigin(org, repo, this._wysiwygBranch ?? 'main')}/${encodedPath}?rum=off&consent=disabled`;
-    if (this.previewActive) return base;
+    if (this.previewActive) return `${base}&dapreview=on`;
     const quickEdit = new URLSearchParams(window.location.search).get('quick-edit') || 'on';
     return `${base}&quick-edit=${encodeURIComponent(quickEdit)}&controller=parent`;
   }
@@ -125,6 +126,8 @@ export class EwEditorWysiwyg extends LitElement {
   willUpdate(changed) {
     if (changed.has('previewActive')) {
       this._clearQuickEditRetry();
+      this._devicePreviewReady = false;
+      this._previewError = false;
       this.removeAttribute(WYSIWYG_PORT_READY_ATTR);
       toolbarController.setIframe(null);
       canvasBus.toolbarSurfaceRequest.emit({ surface: 'wysiwyg', active: false });
@@ -168,12 +171,13 @@ export class EwEditorWysiwyg extends LitElement {
     canvasBus.wysiwygPortReady.emit({ port, iframe });
   }
 
-  _scheduleQuickEditInitRetries(send) {
+  _scheduleQuickEditInitRetries(send, onTimeout) {
     let attempts = 0;
     this._quickEditInitRetryId = setInterval(() => {
       attempts += 1;
       if (attempts >= QUICK_EDIT_INIT_MAX_ATTEMPTS) {
         this._clearQuickEditRetry();
+        onTimeout?.();
         return;
       }
       send();
@@ -207,11 +211,39 @@ export class EwEditorWysiwyg extends LitElement {
     }
   }
 
+  _loadDevicePreview(iframe) {
+    let ready = false;
+    const send = () => {
+      if (ready) return;
+      this._disposeQuickEditLocalPort();
+      const { port1, port2 } = new MessageChannel();
+      this._quickEditLocalPort = port1;
+      port1.onmessage = ({ data }) => {
+        if (data.ready && !ready) {
+          ready = true;
+          port1.postMessage({ set: 'body', body: this.previewBody });
+        }
+        if (data.updated && ready) {
+          this._devicePreviewReady = true;
+          this._clearQuickEditRetry();
+        }
+      };
+      iframe.contentWindow.postMessage({ ready: true }, new URL(iframe.src).origin, [port2]);
+    };
+    send();
+    this._scheduleQuickEditInitRetries(send, () => { this._previewError = true; });
+  }
+
   _onIframeLoad(e) {
-    if (this.previewActive) return;
     const iframe = e?.target;
     const { org, repo, path } = this.ctx ?? {};
     if (!iframe?.contentWindow || !org || !repo || !path) return;
+    if (this.previewActive) {
+      this._clearQuickEditRetry();
+      this._devicePreviewReady = false;
+      this._loadDevicePreview(iframe);
+      return;
+    }
 
     toolbarController.setIframe(iframe);
     this.removeAttribute(WYSIWYG_PORT_READY_ATTR);
@@ -285,6 +317,8 @@ export class EwEditorWysiwyg extends LitElement {
           <div class="device-preview-stage">
             <div class="ew-editor-wysiwyg-surface device-preview-viewport"
               style="width: ${width}px; height: ${height}px;">
+              ${this._cookieReady && !this._devicePreviewReady && !this._previewError
+    ? html`<div class="ew-editor-wysiwyg-placeholder device-preview-loading">Loading preview…</div>` : nothing}
               ${body}
             </div>
           </div>
@@ -312,6 +346,7 @@ export class EwEditorWysiwyg extends LitElement {
           title=${this.previewActive ? 'Device preview' : 'WYSIWYG preview'}
           aria-keyshortcuts=${this.previewActive ? nothing : 'Alt+F10'}
           src="${src}"
+          style=${this.previewActive && !this._devicePreviewReady ? 'visibility: hidden' : nothing}
           allow="local-network-access"
           class="ew-editor-wysiwyg-iframe"
           @load=${this._onIframeLoad}
