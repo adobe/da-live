@@ -2,6 +2,7 @@ import { MESSAGE_TYPES } from '../../utils/quick-edit-messages.js';
 import { fromImageData } from '../../drop/payload.js';
 import { uploadContext } from '../../drop/content.js';
 import { performDrop } from '../../drop/pipeline.js';
+import { isLocalUploadDisabled, LOCAL_UPLOAD_DISABLED_MESSAGE } from '../../utils/local-upload.js';
 
 /**
  * quick-edit IMAGE_REPLACE request: a native file dropped on an existing preview image
@@ -19,6 +20,11 @@ export async function handleImageReplace(payload, ctx) {
   const files = fromImageData({ imageData, fileName, mimeType });
   if (!files) {
     reply({ error: 'The dropped file is not a supported image.' });
+    return;
+  }
+  // The iframe refuses these drops already when told at INIT; this covers an older iframe.
+  if (await isLocalUploadDisabled({ org: ctx.owner, site: ctx.repo })) {
+    reply({ error: LOCAL_UPLOAD_DISABLED_MESSAGE });
     return;
   }
   const result = await performDrop({
