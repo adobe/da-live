@@ -5,8 +5,10 @@ import { getNx2 } from '../../scripts/utils.js';
 import { loadAssetSetup } from './assets/setup.js';
 import { loadFormContext } from './utils/context.js';
 import { checkHelix6 } from './utils/da-api.js';
-import { attachPersistence } from './utils/persistence.js';
+import { syncDeliveryUrlMetas } from './utils/delivery-metas.js';
+import { attachPersistence, htmlSerializer, serializeJson } from './utils/persistence.js';
 import { loadPreviewOrigin } from './utils/preview.js';
+import { JSON_EXTENSION, detailsFromContext, needsHelixCheck } from './utils/source.js';
 import { addRecentFile } from '../shared/recent-files.js';
 import { isJsonPreviewEnabled } from './utils/config.js';
 import { NAV_ORIGIN, formEvents } from './events.js';
@@ -25,15 +27,6 @@ const style = await loadStyle(import.meta.url);
 
 /** The tag name the form is registered as. */
 const ELEMENT_NAME = 'ew-form-editor';
-
-/** Matches the slashes a locator path starts with. */
-const LEADING_SLASHES = /^\/+/;
-
-/** The extension of the DA source document behind a form. */
-const HTML_EXTENSION = '.html';
-
-/** The extension of the DA source document behind a form on a Helix 6 site. */
-const JSON_EXTENSION = '.json';
 
 /** The pointer of the document's data, which is selected when a form starts. */
 const DATA_POINTER = '/data';
@@ -61,96 +54,6 @@ const DA_ORIGIN = 'https://da.live';
 
 /** The da.live schema editor, which authors open to create or fix schemas. */
 const SCHEMA_EDITOR_URL = `${DA_ORIGIN}/apps/schema`;
-
-/**
- * Returns the source extension a path names.
- * @param {string} path The document path.
- * @returns {string|undefined} `.html` or `.json`, or undefined when the path names neither.
- */
-function getSourceExtension(path) {
-  const lowerPath = path.toLowerCase();
-  return [HTML_EXTENSION, JSON_EXTENSION].find((extension) => lowerPath.endsWith(extension));
-}
-
-/**
- * Answers whether the source of the context depends on the Helix version of its site,
- * because its path names no extension.
- * @param {{ org?: string, repo?: string, path?: string }} [context] The editor context.
- * @returns {boolean} Whether the site must be checked for Helix 6.
- */
-function needsHelixCheck(context) {
-  return Boolean(context?.org && context?.repo && context?.path)
-    && !getSourceExtension(String(context.path));
-}
-
-/**
- * Answers whether a source path is a `.json` document, saved as JSON rather than HTML.
- * @param {string} [path] The source path.
- * @returns {boolean} Whether the source is JSON.
- */
-function isJsonSource(path) {
-  return getSourceExtension(path ?? '') === JSON_EXTENSION;
-}
-
-/**
- * Derives the legacy `details` shape the form utils expect from the EW supplied `ctx`. The
- * DA source is the `.html` document at `ctx.path`, or the `.json` document on a Helix 6
- * site. A path that names its `.html` or `.json` extension keeps it. `parent` and `name`
- * match the upload context Canvas uses.
- * @param {{ org?: string, repo?: string, path?: string }} [context] The editor context,
- *   where `path` is the full `org/site/path` locator.
- * @param {{ hlx6?: boolean }} [options] Whether the site is a Helix 6 site.
- * @returns {object|null} The document details, or null when the context is incomplete.
- */
-function detailsFromContext(context, { hlx6 = false } = {}) {
-  if (!context?.org || !context?.repo || !context?.path) {
-    return null;
-  }
-
-  const absolutePath = `/${String(context.path).replace(LEADING_SLASHES, '')}`;
-  const extension = getSourceExtension(absolutePath)
-    ?? (hlx6 ? JSON_EXTENSION : HTML_EXTENSION);
-  const fullpath = absolutePath.toLowerCase().endsWith(extension)
-    ? absolutePath
-    : `${absolutePath}${extension}`;
-  const separatorIndex = fullpath.lastIndexOf('/');
-  return {
-    owner: context.org,
-    repo: context.repo,
-    parent: fullpath.slice(0, separatorIndex),
-    name: fullpath.slice(separatorIndex + 1, -extension.length),
-    fullpath,
-    sourceUrl: fullpath,
-  };
-}
-
-/**
- * The meta tags of the /form page that point the workspace preview and live links at the
- * da-sc worker, which converts an `.html` document to JSON. A `.json` document is
- * delivered as is, so its links are the plain `.aem.page` and `.aem.live` ones.
- */
-const DA_SC_URL_METAS = ['preview-url', 'live-url'];
-
-/** The meta tags removed while a `.json` document is open, kept to restore them. */
-const removedUrlMetas = new Map();
-
-/**
- * Removes the da-sc preview and live meta tags while a `.json` document is open, and
- * restores them for an `.html` one.
- * @param {boolean} json Whether the open document is a `.json` document.
- */
-function syncDeliveryUrlMetas(json) {
-  DA_SC_URL_METAS.forEach((name) => {
-    const meta = document.head.querySelector(`meta[name="${name}"]`);
-    if (json && meta) {
-      removedUrlMetas.set(name, meta);
-      meta.remove();
-    } else if (!json && !meta && removedUrlMetas.has(name)) {
-      document.head.append(removedUrlMetas.get(name));
-      removedUrlMetas.delete(name);
-    }
-  });
-}
 
 /**
  * Converts the state `hashChange` emits, `{ org, site, path, fullpath }`, into the
@@ -262,6 +165,7 @@ class Form extends LitElement {
     this._unsubscribeJump = null;
     this._persistence?.detach();
     this._persistence = null;
+    syncDeliveryUrlMetas(false);
     formEvents.formState.emit(null);
     super.disconnectedCallback();
   }
@@ -315,8 +219,9 @@ class Form extends LitElement {
     // The writer config is read on every save, because it loads after the form starts.
     this._persistence = attachPersistence(this._editor, {
       path: this._details?.fullpath,
-      json: isJsonSource(this._details?.fullpath),
-      getConfig: () => this._writerConfig,
+      serialize: this._details?.extension === JSON_EXTENSION
+        ? serializeJson
+        : htmlSerializer(() => this._writerConfig),
     });
     this._navigation = { pointer: DATA_POINTER, origin: null, seq: 0 };
   }
@@ -371,13 +276,19 @@ class Form extends LitElement {
     if (needsHelixCheck(this.ctx)) {
       this._details = null;
       this._context = { status: 'loading', schemas: {} };
-      ({ hlx6 = false } = await checkHelix6({ owner: this.ctx.org, repo: this.ctx.repo }));
+      const site = await checkHelix6({ owner: this.ctx.org, repo: this.ctx.repo });
       if (version !== this._loadVersion) {
         return;
       }
+      // Without the site type the source format is unknown, so the form does not guess it.
+      if (site.error) {
+        this._context = { status: 'blocked', blocker: { type: 'load-failed' }, schemas: {} };
+        return;
+      }
+      ({ hlx6 } = site);
     }
     this._details = detailsFromContext(this.ctx, { hlx6 });
-    syncDeliveryUrlMetas(isJsonSource(this._details?.fullpath));
+    syncDeliveryUrlMetas(this._details?.extension === JSON_EXTENSION);
 
     if (!this._details) {
       this._context = undefined;

@@ -1,6 +1,7 @@
 import { convertHtmlToJson } from '../../../deps/da-sc-sdk/dist/index.js';
 import { fetchSourceHtml, fetchSourceText } from './da-api.js';
 import { loadSchemas } from './schemas.js';
+import { HTML_EXTENSION, JSON_EXTENSION } from './source.js';
 
 export { convertHtmlToJson };
 
@@ -37,35 +38,12 @@ export function isStructuredContentHtml(htmlString) {
   return hasTitle && hasSchemaName;
 }
 
-function isDocument(details) {
-  const fullpath = (details?.fullpath ?? '').trim();
-  if (fullpath.toLowerCase().endsWith('.html')) return true;
-
-  const sourceUrl = details?.sourceUrl;
-  if (!sourceUrl || typeof sourceUrl !== 'string') return false;
-
-  try {
-    return new URL(sourceUrl).pathname.toLowerCase().endsWith('.html');
-  } catch {
-    return false;
-  }
-}
-
-function isJsonDocument(details) {
-  return (details?.fullpath ?? '').trim().toLowerCase().endsWith('.json');
-}
-
 function displayPath(details) {
   const fullpath = (details?.fullpath ?? '').trim();
-  const lowerPath = fullpath.toLowerCase();
-  return lowerPath.endsWith('.html') || lowerPath.endsWith('.json')
-    ? fullpath.slice(0, -5)
+  const extension = details?.extension ?? '';
+  return extension && fullpath.toLowerCase().endsWith(extension)
+    ? fullpath.slice(0, -extension.length)
     : fullpath;
-}
-
-async function loadHtml(details, fetchHtml) {
-  if (!details?.sourceUrl) return { error: 'Missing source URL.' };
-  return fetchHtml({ sourceUrl: details.sourceUrl });
 }
 
 function loadErrorToBlocker(result) {
@@ -123,7 +101,7 @@ function emptyDocument({ schemas, outdated, details }) {
 
 // Parses the text of a `.json` document. An empty text or object is an empty document,
 // which leads to schema selection. Returns `undefined` for invalid JSON.
-function parseJsonDocument(text) {
+function parseJsonText(text) {
   if (!text?.trim()) return {};
   try {
     const json = JSON.parse(text);
@@ -133,47 +111,45 @@ function parseJsonDocument(text) {
   }
 }
 
-// A `.json` document (Helix 6) is read as is, without an HTML conversion. A missing
-// document is a new one, so it leads to schema selection like an empty one.
-async function loadJsonContext({ details, schemasPromise, fetchJson }) {
-  const [siteSchemas, docResult] = await Promise.all([
-    schemasPromise,
-    fetchJson({ path: details.fullpath }),
-  ]);
-  const { schemas, outdated } = siteSchemas;
-  const missing = docResult.error && docResult.status === 404;
+// The read result of a source document: an empty document, the document's JSON, or a
+// blocker.
+const EMPTY = { empty: true };
+const NOT_FORM_CONTENT = { blocker: { type: 'not-form-content' } };
 
-  if (docResult.error && !missing) {
-    return {
-      status: 'blocked',
-      blocker: loadErrorToBlocker(docResult),
-      ...withBase(details, schemas),
-    };
-  }
+// An `.html` document is converted to JSON with the SDK.
+function parseHtmlSource({ html = '' }) {
+  if (isEmptyDocumentHtml(html)) return EMPTY;
+  if (!isStructuredContentHtml(html)) return NOT_FORM_CONTENT;
 
-  if (siteSchemas.error) {
-    return {
-      status: 'blocked',
-      blocker: { type: 'load-failed' },
-      ...withBase(details, schemas),
-    };
-  }
-
-  const json = missing ? {} : parseJsonDocument(docResult.text);
-  if (json && !Object.keys(json).length) {
-    return emptyDocument({ schemas, outdated, details });
-  }
-
-  if (!json?.metadata?.schemaName) {
-    return {
-      status: 'blocked',
-      blocker: { type: 'not-form-content' },
-      ...withBase(details, schemas),
-    };
-  }
-
-  return resolveDocument({ json, schemas, outdated, details });
+  const { json, error } = convertHtmlToJson({ html });
+  if (error || !json) return { blocker: { type: 'load-failed' } };
+  return { json };
 }
+
+// A `.json` document (Helix 6) is read as is, without an HTML conversion.
+function parseJsonSource({ text }) {
+  const json = parseJsonText(text);
+  if (json && !Object.keys(json).length) return EMPTY;
+  if (!json?.metadata?.schemaName) return NOT_FORM_CONTENT;
+  return { json };
+}
+
+// How each source format is fetched and parsed. A missing `.json` document is a new one,
+// so it leads to schema selection like an empty one.
+const SOURCE_FORMATS = {
+  [HTML_EXTENSION]: {
+    fetch: ({ details, fetchHtml }) => (details.sourceUrl
+      ? fetchHtml({ sourceUrl: details.sourceUrl })
+      : { error: 'Missing source URL.' }),
+    parse: parseHtmlSource,
+    missingIsNew: false,
+  },
+  [JSON_EXTENSION]: {
+    fetch: ({ details, fetchJson }) => fetchJson({ path: details.fullpath }),
+    parse: parseJsonSource,
+    missingIsNew: true,
+  },
+};
 
 // `fetchHtml`, `fetchJson` and `fetchSchemas` are injectable for testability;
 // defaults are the production network calls. Tests pass stubs without touching
@@ -189,11 +165,8 @@ export async function loadFormContext({
     repo: details?.repo,
   });
 
-  if (isJsonDocument(details)) {
-    return loadJsonContext({ details, schemasPromise, fetchJson });
-  }
-
-  if (!isDocument(details)) {
+  const format = SOURCE_FORMATS[details?.extension];
+  if (!format) {
     const { schemas } = await schemasPromise;
     return {
       status: 'blocked',
@@ -202,16 +175,17 @@ export async function loadFormContext({
     };
   }
 
-  const [siteSchemas, docResult] = await Promise.all([
+  const [siteSchemas, sourceDocument] = await Promise.all([
     schemasPromise,
-    loadHtml(details, fetchHtml),
+    format.fetch({ details, fetchHtml, fetchJson }),
   ]);
   const { schemas, outdated } = siteSchemas;
+  const isNew = format.missingIsNew && sourceDocument.error && sourceDocument.status === 404;
 
-  if (docResult.error) {
+  if (sourceDocument.error && !isNew) {
     return {
       status: 'blocked',
-      blocker: loadErrorToBlocker(docResult),
+      blocker: loadErrorToBlocker(sourceDocument),
       ...withBase(details, schemas),
     };
   }
@@ -224,26 +198,12 @@ export async function loadFormContext({
     };
   }
 
-  const html = docResult?.html ?? '';
-  if (isEmptyDocumentHtml(html)) {
+  const { empty, blocker, json } = isNew ? EMPTY : format.parse(sourceDocument);
+  if (blocker) {
+    return { status: 'blocked', blocker, ...withBase(details, schemas) };
+  }
+  if (empty) {
     return emptyDocument({ schemas, outdated, details });
-  }
-
-  if (!isStructuredContentHtml(html)) {
-    return {
-      status: 'blocked',
-      blocker: { type: 'not-form-content' },
-      ...withBase(details, schemas),
-    };
-  }
-
-  const { json, error: parseError } = convertHtmlToJson({ html });
-  if (parseError || !json) {
-    return {
-      status: 'blocked',
-      blocker: { type: 'load-failed' },
-      ...withBase(details, schemas),
-    };
   }
 
   return resolveDocument({ json, schemas, outdated, details });

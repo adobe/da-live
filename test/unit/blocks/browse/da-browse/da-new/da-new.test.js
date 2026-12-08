@@ -454,37 +454,53 @@ describe('DaNew', () => {
   describe('render', () => {
     const menuIds = (el) => el.shadowRoot.querySelector('nx-menu').items.map(({ id }) => id);
 
-    it('offers structured content only in a form editor folder on Helix 6', async () => {
-      const savedFetch = window.fetch;
-      const pings = [];
-      window.fetch = async (url) => {
-        if (String(url).includes('/ping/')) pings.push(String(url));
-        const headers = String(url).endsWith('/hlx6') ? { 'x-api-upgrade-available': 'true' } : {};
-        return new Response('', { headers });
-      };
-      const settle = async (el) => {
+    describe('structured content option', () => {
+      let savedFetch;
+      let pings;
+      let el;
+
+      beforeEach(() => {
+        savedFetch = window.fetch;
+        pings = [];
+        window.fetch = async (url) => {
+          if (String(url).includes('/ping/')) pings.push(String(url));
+          const headers = String(url).endsWith('/hlx6') ? { 'x-api-upgrade-available': 'true' } : {};
+          return new Response('', { headers });
+        };
+      });
+
+      afterEach(() => {
+        el?.remove();
+        window.fetch = savedFetch;
+      });
+
+      // Awaits the check `updated` starts. Calling it again makes this call the latest one,
+      // so its result is the one the element keeps.
+      const mount = async ({ fullpath, editor }) => {
+        el = new DaNew();
+        el.fullpath = fullpath;
+        el.editor = editor;
+        document.body.append(el);
         await el.updateComplete;
-        await new Promise((resolve) => { setTimeout(resolve, 50); });
+        await el._syncStructuredContentOption();
         await el.updateComplete;
       };
-      const el = new DaNew();
-      el.fullpath = '/sc-org/hlx6/forms';
-      el.editor = '/edit#';
-      document.body.append(el);
-      try {
-        await settle(el);
+
+      it('is not offered outside a form editor folder, without a site check', async () => {
+        await mount({ fullpath: '/sc-org/hlx6/forms', editor: '/edit#' });
         expect(menuIds(el)).to.not.include('structured-content');
         expect(pings).to.have.lengthOf(0);
-        el.editor = '/form#';
-        await settle(el);
+      });
+
+      it('is offered in a form editor folder on Helix 6', async () => {
+        await mount({ fullpath: '/sc-org/hlx6/forms', editor: '/form#' });
         expect(menuIds(el)).to.include('structured-content');
-        el.fullpath = '/sc-org/hlx5/forms';
-        await settle(el);
+      });
+
+      it('is not offered in a form editor folder on Helix 5', async () => {
+        await mount({ fullpath: '/sc-org/hlx5/forms', editor: '/form#' });
         expect(menuIds(el)).to.not.include('structured-content');
-      } finally {
-        el.remove();
-        window.fetch = savedFetch;
-      }
+      });
     });
 
     it('shows a visible New label in the trigger button', async () => {

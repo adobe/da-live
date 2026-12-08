@@ -1,6 +1,6 @@
 import { LitElement, html, nothing } from 'da-lit';
 import { sanitizeName, EMPTY_DOC } from '../../../shared/utils.js';
-import { getNx, getNx2, getNx2Api } from '../../../../scripts/utils.js';
+import { getNx, getNx2, getNx2Api, sanitizePathParts } from '../../../../scripts/utils.js';
 import getEditPath, { EDITOR, toEditorName } from '../../../shared/da-file-item/edit-path.js';
 import '../../../shared/da-confirm-dialog/da-confirm-dialog.js';
 import '../../../shared/da-link-dialog/da-link-dialog.js';
@@ -44,7 +44,7 @@ export default class DaNew extends LitElement {
   }
 
   updated(changed) {
-    if (changed.has('editor') || changed.has('fullpath')) this._updateCanCreateStructuredContent();
+    if (changed.has('editor') || changed.has('fullpath')) this._syncStructuredContentOption();
   }
 
   /**
@@ -52,18 +52,20 @@ export default class DaNew extends LitElement {
    * Structured content (`.json`) is offered where the form editor edits it. Until all sites
    * are on Helix 6, only Helix 6 sites store it as `.json`.
    */
-  async _updateCanCreateStructuredContent() {
-    const [org, site] = (this.fullpath ?? '').split('/').filter(Boolean);
+  async _syncStructuredContentOption() {
     const check = Symbol('structured-content');
     this._structuredContentCheck = check;
+    const [org, site] = sanitizePathParts(this.fullpath ?? '');
+    if (!org || !site || toEditorName(this.editor) !== EDITOR.FORM) {
+      this._canCreateStructuredContent = false;
+      return;
+    }
     let canCreate = false;
-    if (org && site && toEditorName(this.editor) === EDITOR.FORM) {
-      try {
-        const { isHlx6 } = await getNx2Api();
-        canCreate = Boolean(await isHlx6(org, site));
-      } catch {
-        // Without the site type, structured content is not offered.
-      }
+    try {
+      const { isHlx6 } = await getNx2Api();
+      canCreate = Boolean(await isHlx6(org, site));
+    } catch {
+      // Without the site type, structured content is not offered.
     }
     if (this._structuredContentCheck === check) this._canCreateStructuredContent = canCreate;
   }

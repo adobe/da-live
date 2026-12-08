@@ -40,7 +40,7 @@ decorate(block)                                  ← form.js (EW workspace wrapp
                  │     onChange suppressed during init. See
                  │     [SDK lifecycle.md §1](https://github.com/adobe-rnd/da-sc-sdk/blob/main/docs/lifecycle.md#1-createengine-lifecycle)
                  │     for the full call flow.)
-                 └─ attachPersistence(engine, { path, json })       ← single-flight save layer
+                 └─ attachPersistence(engine, { path, serialize })  ← single-flight save layer
        → render editor + preview, publish state on formEvents
 ```
 
@@ -48,7 +48,7 @@ decorate(block)                                  ← form.js (EW workspace wrapp
 
 | Condition                         | Resulting status            | UI                     |
 | --------------------------------- | --------------------------- | ---------------------- |
-| `details` is not an HTML resource | `blocked: not-document`     | "Unsupported resource" |
+| `details` name no `.html` or `.json` source | `blocked: not-document` | "Unsupported resource" |
 | Source GET fails 401/403          | `blocked: no-access`        | "No access"            |
 | Source GET fails 404              | `blocked: not-document`     | "Unsupported resource" |
 | Source GET fails other            | `blocked: load-failed`      | "Couldn't open"        |
@@ -142,16 +142,14 @@ shell._onChange()
             └─ inFlight = true
                  └─ do {
                       pending = false
-                      const { html, error } = convertJsonToHtml({
-                        json: engine.getState().document,
-                      })
-                        ├─ prune(data)               ← strips empty/null
-                        └─ json2html({ ...json, data: pruned })
+                      const { body, error } = serialize(engine.getState())
+                        ├─ htmlSerializer: convertJsonToHtml({ json: document, model })
+                        │    (leaves out empty data values)
+                        └─ serializeJson (`.json`): JSON.stringify({ metadata, data })
+                             (no HTML; leaves out the same empty data values)
                       if error: return              ← do-while exits cleanly
                       try {
-                        await save({ path, html })  ← source.save({ body }) (nx2 api)
-                          (`.json`: save({ path, json }) with
-                           JSON.stringify({ metadata, data }); no HTML, no prune)
+                        await save({ path, body })  ← saveSource → source.save({ body }) (nx2 api)
                           └─ daFetch (auth + retry handled in the nx2 api)
                       } catch {
                         return                       ← do-while exits cleanly

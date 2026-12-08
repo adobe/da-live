@@ -92,29 +92,54 @@ describe('ew-form-editor', () => {
     expect(writes.map((entry) => entry.path)).to.deep.equal(['/org/site/docs/first.html', '/org/site/docs/second.html']);
   });
 
-  it('drops the da-sc preview and live URLs for a .json document and restores them for .html', async () => {
-    sinon.stub(window, 'fetch').resolves(new Response('', { status: 404 }));
-    const metas = ['preview-url', 'live-url'].map((name) => {
-      const meta = document.createElement('meta');
-      meta.name = name;
-      meta.content = `https://da-sc.example/${name}/\${aemPath}`;
-      document.head.append(meta);
-      return meta;
+  describe('da-sc preview and live URLs', () => {
+    let metas;
+    let el;
+
+    beforeEach(() => {
+      sinon.stub(window, 'fetch').resolves(new Response('', { status: 404 }));
+      metas = ['preview-url', 'live-url'].map((name) => {
+        const meta = document.createElement('meta');
+        meta.name = name;
+        meta.content = `https://da-sc.example/${name}/\${aemPath}`;
+        document.head.append(meta);
+        return meta;
+      });
+      el = document.createElement('ew-form-editor');
+      sinon.spy(el, '_loadContext');
+      mounted.push(el);
+      document.body.append(el);
     });
-    const present = () => metas.map((meta) => meta.isConnected);
-    const el = document.createElement('ew-form-editor');
-    const loadContext = sinon.spy(el, '_loadContext');
-    mounted.push(el);
-    document.body.append(el);
-    const states = [];
-    for (const path of ['org/site/docs/one.json', 'org/site/docs/two.html']) {
+
+    // The form restores the tags when it leaves the page, so it leaves before they go.
+    afterEach(() => {
+      el.remove();
+      metas.forEach((meta) => meta.remove());
+    });
+
+    const open = async (path) => {
       el.ctx = { org: 'org', repo: 'site', path };
       await el.updateComplete;
-      await loadContext.lastCall.returnValue;
-      states.push(present());
-    }
-    metas.forEach((meta) => meta.remove());
-    expect(states).to.deep.equal([[false, false], [true, true]]);
+      await el._loadContext.lastCall.returnValue;
+    };
+    const present = () => metas.map((meta) => meta.isConnected);
+
+    it('drops them while a .json document is open', async () => {
+      await open('org/site/docs/one.json');
+      expect(present()).to.deep.equal([false, false]);
+    });
+
+    it('restores them when an .html document opens', async () => {
+      await open('org/site/docs/one.json');
+      await open('org/site/docs/two.html');
+      expect(present()).to.deep.equal([true, true]);
+    });
+
+    it('restores them when the form leaves the page', async () => {
+      await open('org/site/docs/one.json');
+      el.remove();
+      expect(present()).to.deep.equal([true, true]);
+    });
   });
 
   it('renders the editor and preview when ready', async () => {

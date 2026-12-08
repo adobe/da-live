@@ -36,6 +36,7 @@ const validDetails = {
   fullpath: '/adobe/demo/page.html',
   sourceUrl: 'https://content.example/page.html',
   name: 'page',
+  extension: '.html',
 };
 
 // ─── Pure detectors ────────────────────────────────────────────────────────
@@ -126,9 +127,9 @@ const schemasFailed = () => async () => ({
 
 describe('loadFormContext', () => {
   describe('not a document (non-html path)', () => {
-    it('blocks with not-document when fullpath does not end in .html', async () => {
+    it('blocks with not-document when the details name no source extension', async () => {
       const result = await loadFormContext({
-        details: { ...validDetails, fullpath: '/adobe/demo/folder', sourceUrl: '' },
+        details: { ...validDetails, fullpath: '/adobe/demo/folder', sourceUrl: '', extension: undefined },
         fetchHtml: htmlOk(''), // never called
         fetchSchemas: schemasOk({ project: '<schema-html/>' }),
       });
@@ -346,6 +347,7 @@ describe('loadFormContext', () => {
       fullpath: '/adobe/demo/product.json',
       sourceUrl: 'https://content.example/product.json',
       name: 'product',
+      extension: '.json',
     };
     const textOk = (text) => async () => ({ text });
     const noHtml = () => { throw new Error('a .json document is not read as HTML'); };
@@ -362,15 +364,24 @@ describe('loadFormContext', () => {
       expect(result.displayPath).to.equal('/adobe/demo/product');
     });
 
-    it('routes a new (404) or empty document to schema selection', async () => {
+    it('routes a new (404) document to schema selection', async () => {
       expect((await load(htmlFail(404))).status).to.equal('select-schema');
+    });
+
+    it('routes an empty text to schema selection', async () => {
       expect((await load(textOk(''))).status).to.equal('select-schema');
+    });
+
+    it('routes an empty object to schema selection', async () => {
       expect((await load(textOk('{}'))).status).to.equal('select-schema');
     });
 
-    it('blocks with not-form-content without a schemaName or with invalid JSON', async () => {
+    it('blocks with not-form-content without a schemaName', async () => {
       const sheet = JSON.stringify({ ':type': 'sheet', data: [] });
       expect((await load(textOk(sheet))).blocker.type).to.equal('not-form-content');
+    });
+
+    it('blocks with not-form-content for invalid JSON', async () => {
       expect((await load(textOk('{ nope'))).blocker.type).to.equal('not-form-content');
     });
 
@@ -380,8 +391,11 @@ describe('loadFormContext', () => {
       expect(result.blocker).to.deep.equal({ type: 'missing-schema', schemaName: 'other' });
     });
 
-    it('blocks on load errors other than 404', async () => {
+    it('blocks with no-access when the document cannot be read', async () => {
       expect((await load(htmlFail(403))).blocker.type).to.equal('no-access');
+    });
+
+    it('blocks with load-failed when the schemas of the site cannot be loaded', async () => {
       expect((await load(textOk('{}'), schemasFailed())).blocker.type).to.equal('load-failed');
     });
   });
