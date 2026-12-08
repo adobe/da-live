@@ -18,6 +18,10 @@ export function setCommentsController(controller) {
   canvasBus.commentsControllerState.emit(bridge.controller);
 }
 
+export function commentsDisabled() {
+  return bridge.controller?.available === false;
+}
+
 export function subscribeCommentCounts(onChange) {
   let unsubscribeCounts;
   const bind = (controller) => {
@@ -29,7 +33,10 @@ export function subscribeCommentCounts(onChange) {
     });
   };
   bind(bridge.controller);
-  const unsubscribeController = canvasBus.commentsControllerState.subscribe(bind);
+  const unsubscribeController = canvasBus.commentsControllerState.subscribe((controller) => {
+    bind(controller);
+    onChange();
+  });
   return () => {
     unsubscribeCounts?.();
     unsubscribeController();
@@ -42,8 +49,15 @@ export function formatCommentsViewLabel(activeCount) {
 }
 
 export async function openCommentsPanel() {
+  if (commentsDisabled()) return;
   const { PANEL_EVENT } = await panelEvents();
   document.dispatchEvent(new CustomEvent(PANEL_EVENT.OPEN, { detail: { section: 'tools', id: 'comments' } }));
+}
+
+export async function composeComment() {
+  if (commentsDisabled()) return;
+  bridge.controller?.requestCompose();
+  await openCommentsPanel();
 }
 
 export async function closeCommentsPanel() {

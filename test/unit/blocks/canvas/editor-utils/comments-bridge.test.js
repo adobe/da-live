@@ -10,6 +10,9 @@ let formatCommentsViewLabel;
 let toggleComments;
 let getCommentsVisible;
 let subscribeCommentCounts;
+let commentsDisabled;
+let openCommentsPanel;
+let composeComment;
 
 before(async () => {
   ({
@@ -19,8 +22,18 @@ before(async () => {
     toggleComments,
     getCommentsVisible,
     subscribeCommentCounts,
+    commentsDisabled,
+    openCommentsPanel,
+    composeComment,
   } = await import('../../../../../blocks/canvas/editor-utils/comments-bridge.js'));
 });
+
+function countPanelOpens() {
+  const opens = [];
+  const onOpen = (e) => opens.push(e.detail);
+  document.addEventListener('nx-panel-open', onOpen);
+  return { opens, stop: () => document.removeEventListener('nx-panel-open', onOpen) };
+}
 
 function stubController(initial = {}) {
   const state = { panelOpen: false, ...initial };
@@ -94,6 +107,43 @@ describe('comments-bridge', () => {
     expect(getCommentsVisible()).to.be.false;
   });
 
+  it('openCommentsPanel does nothing when comments are disabled', async () => {
+    setCommentsController({ available: false });
+    const { opens, stop } = countPanelOpens();
+    await openCommentsPanel();
+    stop();
+    expect(opens.length).to.equal(0);
+  });
+
+  it('composeComment starts a comment and opens the comments panel', async () => {
+    let composed = 0;
+    setCommentsController({ available: true, requestCompose() { composed += 1; } });
+    const { opens, stop } = countPanelOpens();
+    await composeComment();
+    stop();
+    expect(composed).to.equal(1);
+    expect(opens).to.deep.equal([{ section: 'tools', id: 'comments' }]);
+  });
+
+  it('opens the panel and starts a comment as before while no controller is set', async () => {
+    setCommentsController(null);
+    const { opens, stop } = countPanelOpens();
+    await openCommentsPanel();
+    await composeComment();
+    stop();
+    expect(opens.length).to.equal(2);
+  });
+
+  it('composeComment does nothing when comments are disabled', async () => {
+    let composed = 0;
+    setCommentsController({ available: false, requestCompose() { composed += 1; } });
+    const { opens, stop } = countPanelOpens();
+    await composeComment();
+    stop();
+    expect(composed).to.equal(0);
+    expect(opens.length).to.equal(0);
+  });
+
   it('emits the controller on canvasBus.commentsControllerState', async () => {
     const controller = { id: 'c2' };
     const received = await new Promise((resolve) => {
@@ -104,6 +154,25 @@ describe('comments-bridge', () => {
       setCommentsController(controller);
     });
     expect(received).to.equal(controller);
+  });
+});
+
+describe('commentsDisabled', () => {
+  afterEach(() => setCommentsController(null));
+
+  it('is false while no controller is set', () => {
+    setCommentsController(null);
+    expect(commentsDisabled()).to.equal(false);
+  });
+
+  it('is false when the controller can store comments', () => {
+    setCommentsController({ available: true });
+    expect(commentsDisabled()).to.equal(false);
+  });
+
+  it('is true when the controller cannot store comments', () => {
+    setCommentsController({ available: false });
+    expect(commentsDisabled()).to.equal(true);
   });
 });
 
@@ -160,16 +229,18 @@ describe('subscribeCommentCounts', () => {
     expect(changes).to.equal(2);
   });
 
-  it('follows a newly set controller', () => {
+  it('notifies when the controller changes and follows the new one', () => {
     const first = fakeController();
     const second = fakeController();
     setCommentsController(first);
     subscribe();
 
     setCommentsController(second);
+    expect(changes).to.equal(1);
+
     second.emit('counts');
 
-    expect(changes).to.equal(1);
+    expect(changes).to.equal(2);
     expect(first.listeners.size).to.equal(0);
   });
 
