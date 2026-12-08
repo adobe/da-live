@@ -4,7 +4,7 @@ import { isMediaExt } from '../../../shared/icons.js';
 import {
   getNx,
   getNx2Api,
-  getListLimit,
+  getPacedRetry,
   getPathLimiter,
   sanitizePathParts,
 } from '../../../../scripts/utils.js';
@@ -640,7 +640,7 @@ export default class DaListBase extends LitElement {
           path: folders.map((folder) => folder.path),
           files,
           concurrent: 5,
-          limit: limit && await getListLimit({ limit, onPause }),
+          limit: limit && await getPacedRetry({ limit, onPause }),
         });
         this._deleteCrawl = crawlInstance;
         const allFiles = await crawlInstance.results;

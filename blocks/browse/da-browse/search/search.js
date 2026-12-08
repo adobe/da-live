@@ -1,4 +1,4 @@
-import { getNx, getNx2Api, getNxRateLimit, getPathLimiter, getListLimit } from '../../../../scripts/utils.js';
+import { getNx, getNx2Api, getPathLimiter, getPacedRetry } from '../../../../scripts/utils.js';
 import { DA_ORIGIN } from '../../../shared/constants.js';
 import { getSearchPattern, getMatchContext } from './utils.js';
 import {
@@ -19,13 +19,13 @@ const isAbort = (error) => error?.name === 'AbortError';
 
 // Via the DA admin, a Helix 6 call costs one counted request and its 429 is readable.
 async function getPacedSource({ limit, signal, onPause }) {
-  const [{ withRetry: nxRetry }, { daFetch }] = await Promise.all([
-    getNxRateLimit(),
+  const [retry, { daFetch }] = await Promise.all([
+    getPacedRetry({ limit, onPause }),
     getNx2Api(),
   ]);
-  const call = (path, opts) => nxRetry(
+  const call = (path, opts) => retry(
     () => daFetch({ url: `${DA_ORIGIN}/source${path}`, opts }),
-    { limit, signal, onPause },
+    { signal },
   );
   return {
     get: (path) => call(path),
@@ -202,7 +202,7 @@ export default class SearchEngine extends EventTarget {
       throttle: 10,
       ...(limit && {
         concurrent: 4,
-        limit: await getListLimit({ limit, onPause: this.tickPause }),
+        limit: await getPacedRetry({ limit, onPause: this.tickPause }),
       }),
     });
     this._cancelCrawl = crawling.cancelCrawl;

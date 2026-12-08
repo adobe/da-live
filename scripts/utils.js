@@ -132,8 +132,12 @@ export async function getPathLimiter(path) {
   }
 }
 
-// Runs the list requests of a crawl through the limiter and waits out 429s.
-export async function getListLimit({ limit, onPause }) {
+// Runs calls through the limiter, waits out 429s and reports any pause a call has to wait for.
+export async function getPacedRetry({ limit, onPause }) {
   const { withRetry } = await getNxRateLimit();
-  return (task, { signal, cost }) => withRetry(task, { limit, signal, cost, onPause });
+  return (task, { signal, cost } = {}) => {
+    const pausedFor = limit.pausedFor();
+    if (pausedFor > 0) onPause?.(pausedFor);
+    return withRetry(task, { limit, signal, cost, onPause });
+  };
 }
