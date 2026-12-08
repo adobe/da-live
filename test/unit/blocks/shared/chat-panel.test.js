@@ -3,7 +3,7 @@ import sinon from 'sinon';
 import { setNx, getNx, getNxEWFlags } from '../../../../scripts/utils.js';
 
 setNx('/test/fixtures/nx', { hostname: 'example.com' });
-const { chatAvailability, chatTurnCompleted } = await import('../../../../blocks/shared/chat-panel.js');
+const { chatAvailability, chatTurnCompleted, getChatAvailability, getChatPanelContent } = await import('../../../../blocks/shared/chat-panel.js');
 const { CHAT_EVENT } = await import(`${getNx()}/utils/chat.js`);
 const { hashChange } = await import(`${getNx()}/utils/utils.js`);
 const { setChatAvailability } = await getNxEWFlags();
@@ -237,5 +237,33 @@ describe('shared chat availability', () => {
     await flush();
     expect(values.at(-1)).to.be.true;
     expect(contexts).to.have.length(2);
+  });
+});
+
+describe('chat for an explicit site', () => {
+  afterEach(() => setChatAvailability(async () => false));
+
+  it('checks availability for the given site and stays off without an org', async () => {
+    const contexts = [];
+    setChatAvailability(async (context) => {
+      contexts.push(context);
+      return true;
+    });
+    expect(await getChatAvailability({ org: 'org', site: 'site' })).to.be.true;
+    expect(await getChatAvailability({})).to.be.false;
+    expect(contexts).to.deep.equal([{ org: 'org', site: 'site' }]);
+  });
+
+  it('fails closed when the flag check throws', async () => {
+    setChatAvailability(async () => { throw new Error('offline'); });
+    expect(await getChatAvailability({ org: 'org', site: 'site' })).to.be.false;
+  });
+
+  it('pins the panel chat to the given site', async () => {
+    const context = { org: 'org', site: 'site' };
+    const chat = await getChatPanelContent({ context })();
+    expect(chat.loadedWith).to.deep.equal({ context });
+    expect(chat.context).to.equal(context);
+    expect((await getChatPanelContent()()).context).to.equal(undefined);
   });
 });
