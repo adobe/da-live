@@ -740,6 +740,30 @@ describe('SearchEngine', () => {
       expect(searchEngine.unread).to.equal(undefined);
     });
 
+    it('says the site is busy while it waits for a pause it did not start', async () => {
+      const details = [];
+      searchEngine.addEventListener('updated', ({ detail }) => details.push(detail));
+      limit.pause(30000);
+      globalThis.__crawlMock = crawlFile;
+      fetchStub.resolves(new Response('old text', { status: 200 }));
+      await searchEngine.getMatches('/org/site', 'old');
+      expect(details.some((detail) => detail.pausedFor > 0)).to.be.true;
+      expect(clock.t).to.be.at.least(30000);
+      expect(searchEngine._items).to.have.length(1);
+    });
+
+    it('says the site is busy while a folder list waits for a pause it did not start', async () => {
+      const details = [];
+      searchEngine.addEventListener('updated', ({ detail }) => details.push(detail));
+      limit.pause(30000);
+      globalThis.__crawlMock = (conf) => ({
+        results: conf.limit(async () => ({ ok: true, items: [] }), {}).then(() => []),
+        getListErrors: () => [],
+      });
+      await searchEngine.getMatches('/org/site', 'old');
+      expect(details.some((detail) => detail.pausedFor > 0)).to.be.true;
+    });
+
     it('reports the files and folders it could not read', async () => {
       const details = [];
       searchEngine.addEventListener('updated', ({ detail }) => details.push(detail));

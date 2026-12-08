@@ -911,6 +911,21 @@ describe('DaList helpers', () => {
       expect(el._deleteCount).to.equal(1);
       expect(el._deleteCountIncomplete).to.equal(true);
     });
+
+    it('Says the count takes longer while it waits for a pause it did not start', async () => {
+      const limit = await getSiteLimiter({ org: 'busyorg', site: 'busywait' });
+      limit.pause(100);
+      globalThis.__crawlMock = (conf) => ({
+        results: conf.limit(async () => ({ ok: true, items: [] }), {}).then(() => []),
+        getListErrors: () => [],
+      });
+      const el = makeList();
+      el.fullpath = '/busyorg/busywait';
+      el._selectedItems = [{ name: 'folder', path: '/busyorg/busywait/folder' }];
+      el.checkCanUnpublish = async () => {};
+      await el.handleDelete();
+      expect(el._deleteCountBusy).to.equal(true);
+    });
   });
 
   describe('loadMore', () => {
