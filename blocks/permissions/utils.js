@@ -123,7 +123,7 @@ function ensureSlot(slotsMap, path, site) {
 function appendMembers(slot, key, members, comments) {
   slot.comments[key] ??= [];
   const titles = slot.comments[key];
-  const comment = comments?.trim() || '';
+  const comment = String(comments ?? '').trim();
   members.forEach((member) => {
     slot[key].push(member);
     titles.push(comment);

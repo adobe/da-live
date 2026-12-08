@@ -268,6 +268,32 @@ describe('da-permissions-cards', () => {
     }
   });
 
+  [12345, 0].forEach((comments) => {
+    it(`displays numeric comment ${comments} for direct and inherited members before and after filtering`, async () => {
+      const slots = buildSlots([
+        { path: 'CONFIG', groups: 'other-inherited@example.com', actions: 'read', comments: 'Other ticket' },
+        { path: 'CONFIG', groups: 'match-inherited@example.com', actions: 'read', comments },
+        { path: '/s/CONFIG', groups: 'other-direct@example.com', actions: 'read', comments: 'Other ticket' },
+        { path: '/s/CONFIG', groups: 'match-direct@example.com', actions: 'read', comments },
+      ], 's');
+      const el = await mount({ slots });
+      for (const query of ['', 'match-']) {
+        el.slots = filterSlots(slots, query);
+        await settleComment(el);
+        for (const kind of ['direct', 'inherited']) {
+          const pills = el.shadowRoot.querySelector(`.level-row[data-level="read"] .${kind}-pills`);
+          const trigger = pills.querySelector(`button[slot="item-${query ? 0 : 1}"]`);
+          trigger.click();
+          await settleComment(el);
+          const popover = el.shadowRoot.querySelector('nx-popover');
+          expect(popover.open).to.equal(true);
+          expect(popover.getAttribute('aria-label')).to.equal(`Comment for match-${kind}@example.com`);
+          expect(popover.querySelector('p').textContent).to.equal(String(comments));
+        }
+      }
+    });
+  });
+
   it('keeps inherited comments separate from direct rules and aligned after filtering', async () => {
     const rules = [
       { path: 'CONFIG', groups: 'support/group, support/inherited', actions: 'read', comments: 'Org support' },
