@@ -104,6 +104,29 @@ describe('permissions utils', () => {
       expect(contentSlot.inheritedRead).to.deep.equal(['all@x.com']);
     });
 
+    [
+      [12345, '12345'],
+      [0, '0'],
+      [' Ticket reference ', 'Ticket reference'],
+      ['', ''],
+      ['   ', ''],
+      [null, ''],
+      [undefined, ''],
+    ].forEach(([comments, expected]) => {
+      it(`normalizes ${JSON.stringify(comments)} comments for direct and inherited members`, () => {
+        const rules = [
+          { path: 'CONFIG', groups: 'org@x.com, org-other@x.com', actions: 'read', comments },
+          { path: '/s/CONFIG', groups: 'site@x.com, site-other@x.com', actions: 'read', comments },
+        ];
+        const slot = buildSlots(rules, 's').find((s) => s.path === '/s/CONFIG');
+        expect(slot.read).to.deep.equal(['site@x.com', 'site-other@x.com']);
+        expect(slot.comments.read).to.deep.equal([expected, expected]);
+        expect(slot.inheritedRead).to.deep.equal(['org@x.com', 'org-other@x.com']);
+        expect(slot.comments.inheritedRead).to.deep.equal([expected, expected]);
+        rules.forEach((rule) => expect(rule.comments).to.equal(comments));
+      });
+    });
+
     it('inherits all matching org rules per level, not just the first', () => {
       const rules = [
         { path: 'CONFIG', actions: 'read', groups: 'reader@x.com' },
