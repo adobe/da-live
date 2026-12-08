@@ -1,3 +1,10 @@
+## [1.42.5](https://github.com/adobe/da-live/compare/v1.42.4...v1.42.5) (2026-12-08)
+
+
+### Bug Fixes
+
+* Limit toolbar picker menu height ([#1831](https://github.com/adobe/da-live/issues/1831)) ([a3a1b7b](https://github.com/adobe/da-live/commit/a3a1b7ba3c234ad3a3762a0b25dcc3ed53621741))
+
 ## [1.42.4](https://github.com/adobe/da-live/compare/v1.42.3...v1.42.4) (2026-12-08)
 
 
