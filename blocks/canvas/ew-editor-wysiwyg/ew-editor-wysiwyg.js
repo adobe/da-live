@@ -277,7 +277,7 @@ export class EwEditorWysiwyg extends LitElement {
             title="Rotate device" ?disabled=${value === 'desktop'}
             @click=${() => { this._rotated = !this._rotated; }}>
             <svg aria-hidden="true" viewBox="0 0 20 20">
-              <use href="/img/icons/s2-icon-rotatecw-20-n.svg#icon"></use>
+              <use href="/img/icons/s2-icon-rotateorientation-20-n.svg#icon"></use>
             </svg>
           </button>
         </div>
