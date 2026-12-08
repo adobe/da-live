@@ -7,16 +7,16 @@ import { getMatchContext } from '../../../../../../blocks/browse/da-browse/searc
 const { setNx, getNx2, getNx2Api } = await import('../../../../../../scripts/utils.js');
 setNx('/test/fixtures/nx', { hostname: 'example.com' });
 const { createLimiter } = await import(`${getNx2()}/utils/rate-limit.js`);
-const { DA_ORIGIN } = await import('../../../../../../blocks/shared/constants.js');
+const { AEM_API } = await getNx2Api();
 
 const { default: SearchEngine } = await import('../../../../../../blocks/browse/da-browse/search/search.js');
 
 // nx2 api.js pings `/ping/{org}/{site}` to detect hlx6 before every source
-// op and caches the result in a module-level closure. Pre-warm the cache with
-// a legacy (no-upgrade) response so individual tests don't need to mock the
-// ping in their fetch stubs and can keep one-fetch-per-call assertions.
-async function primeHlx6Cache(orgSitePairs) {
-  const tempStub = stub(window, 'fetch').callsFake(async () => new Response('', { status: 200 }));
+// op and caches the result in a module-level closure. Pre-warm the cache
+// (legacy unless the upgrade header is passed) so individual tests don't need
+// to mock the ping in their fetch stubs and can keep one-fetch-per-call assertions.
+async function primeHlx6Cache(orgSitePairs, headers = {}) {
+  const tempStub = stub(window, 'fetch').callsFake(async () => new Response('', { status: 200, headers }));
   try {
     const { isHlx6 } = await getNx2Api();
     await Promise.all(orgSitePairs.map(([org, site]) => isHlx6(org, site)));
@@ -33,6 +33,7 @@ describe('SearchEngine', () => {
 
   before(async () => {
     await primeHlx6Cache([['myorg', 'mysite'], ['org', 'site']]);
+    await primeHlx6Cache([['h6org', 'h6site']], { 'x-api-upgrade-available': 'true' });
   });
 
   beforeEach(() => {
@@ -664,16 +665,24 @@ describe('SearchEngine', () => {
       globalThis.__crawlMock = previousCrawl;
     });
 
-    it('reads files through the DA admin and paces folder lists with the site limiter', async () => {
+    it('reads files through the nx2 source at two counted requests each and paces folder lists', async () => {
+      const files = ['page', 'other']
+        .map((name) => ({ path: `/h6org/h6site/${name}.html`, name, ext: 'html' }));
       let crawlConf;
       globalThis.__crawlMock = (conf) => {
         crawlConf = conf;
-        return { results: conf.callback(file), getListErrors: () => [] };
+        const results = Promise.all(files.map((f) => conf.callback(f)));
+        return { results, getListErrors: () => [] };
       };
-      fetchStub.resolves(new Response('old text', { status: 200 }));
-      await searchEngine.getMatches('/org/site', 'old');
-      expect(fetchStub.firstCall.args[0]).to.equal(`${DA_ORIGIN}/source/org/site/page.html`);
-      expect(searchEngine._items.map((item) => item.path)).to.deep.equal([file.path]);
+      fetchStub.callsFake(async () => new Response('old text', { status: 200 }));
+      await searchEngine.getMatches('/h6org/h6site', 'old');
+      expect(fetchStub.args.map(([href]) => href)).to.have.members([
+        `${AEM_API}/h6org/sites/h6site/source/page.html`,
+        `${AEM_API}/h6org/sites/h6site/source/other.html`,
+      ]);
+      expect(clock.t).to.equal(400);
+      const found = searchEngine._items.map((item) => item.path);
+      expect(found).to.have.members(files.map((f) => f.path));
       clock.t += 1000;
       const start = clock.t;
       const listed = { ok: true, items: [] };
@@ -682,17 +691,17 @@ describe('SearchEngine', () => {
       expect(clock.t - start).to.equal(400);
     });
 
-    it('reads the translation config through the DA admin and says when the site stays busy', async () => {
+    it('reads the translation config through the nx2 source and says when the site stays busy', async () => {
       searchEngine.getSearchScope.restore();
       globalThis.__crawlMock = crawlFile;
       fetchStub.callsFake(async () => tooMany());
       let error;
       try {
-        await searchEngine.getMatches('/org/site', 'old');
+        await searchEngine.getMatches('/h6org/h6site', 'old');
       } catch (e) {
         error = e;
       }
-      expect(fetchStub.firstCall.args[0]).to.equal(`${DA_ORIGIN}/source/org/site/.da/translate.json`);
+      expect(fetchStub.firstCall.args[0]).to.equal(`${AEM_API}/h6org/sites/h6site/source/.da/translate.json`);
       expect(fetchStub.callCount).to.equal(3);
       expect(error?.message).to.equal('Site busy, try again in a minute.');
     });
@@ -830,20 +839,24 @@ describe('SearchEngine', () => {
       expect(searchEngine.unread).to.deep.equal({ files: 1, folders: 0, busy: false });
     });
 
-    it('paces replace reads and writes and waits out a 429', async () => {
+    it('paces replace reads and writes at two counted requests each and waits out a 429', async () => {
+      const url = `${AEM_API}/h6org/sites/h6site/source/page.html`;
       searchEngine._limit = limit;
       searchEngine._term = 'old';
-      searchEngine._items = [{ ...file, matchContext: CONTENT }];
+      searchEngine._items = [{ ...file, path: '/h6org/h6site/page.html', matchContext: CONTENT }];
       const requests = [];
       fetchStub.callsFake(async (href, opts) => {
-        requests.push(href);
+        requests.push({ href, method: opts?.method, body: opts?.body });
         if (opts?.body) return new Response('', { status: 200 });
         return requests.length === 1 ? tooMany() : new Response('old text', { status: 200 });
       });
       const result = await searchEngine.replaceMatches({ replacement: 'new' });
       expect(result).to.deep.equal({ replaced: 1, skipped: 0, errors: [] });
-      expect(requests[0]).to.equal(`${DA_ORIGIN}/source/org/site/page.html`);
-      expect(clock.t).to.be.at.least(60000);
+      expect(requests.map(({ href, method }) => [href, method])).to.deep.equal([
+        [url, 'GET'], [url, 'GET'], [url, 'POST'],
+      ]);
+      expect(requests[2].body instanceof Blob).to.equal(true);
+      expect(clock.t).to.equal(60400);
     });
   });
 
