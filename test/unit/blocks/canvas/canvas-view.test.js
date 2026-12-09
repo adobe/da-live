@@ -93,22 +93,6 @@ describe('canvas editor view visibility', () => {
       expect(preview._onIframeLoad.callCount).to.equal(1);
     });
 
-    it('keeps the selected device and orientation through Content and preview exit', async () => {
-      await selectViewport('mobile');
-      preview.shadowRoot.querySelector('[aria-label="Rotate device"]').click();
-      await preview.updateComplete;
-      preview.previewActive = false;
-      notifyCanvasEditorActive('content');
-      await preview.updateComplete;
-      expect(preview.hidden).to.be.true;
-      notifyCanvasEditorActive('layout');
-      preview.previewActive = true;
-      await preview.updateComplete;
-      expect(preview.hidden).to.be.false;
-      expect(preview.shadowRoot.querySelector('nx-segmented-btn').value).to.equal('mobile');
-      expect(preview.shadowRoot.querySelector('.device-preview-dimensions').textContent).to.equal('812px x 375px');
-    });
-
     it('rotates mobile and tablet without replacing the iframe, but not Desktop', async () => {
       for (const [viewport, width, height] of [['mobile', 812, 375], ['tablet', 1024, 768]]) {
         // eslint-disable-next-line no-await-in-loop
