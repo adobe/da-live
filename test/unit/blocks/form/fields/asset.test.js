@@ -195,6 +195,17 @@ describe('ew-form-asset', () => {
     expect(query(field, '.asset-url').textContent).to.equal('https://x.test/missing.png');
   });
 
+  it('retries a failed preview once the preview origin is known', async () => {
+    const field = await mount({ value: 'https://x.test/missing.png' });
+    const img = query(field, '.asset-preview img');
+    await new Promise((resolve) => { img.addEventListener('error', resolve, { once: true }); });
+    await field.updateComplete;
+    expect(query(field, '.asset-preview img')).to.equal(null);
+    field.previewOrigin = 'https://main--site--org.aem.page';
+    await field.updateComplete;
+    expect(query(field, '.asset-preview img')).to.exist;
+  });
+
   it('shows the stored URL with Copy, Replace and Remove as icons in the row', async () => {
     const field = await mount({ assetType: 'file', value: 'https://x.test/files/data%20sheet.pdf' });
     const row = query(field, '.asset-row');
