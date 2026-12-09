@@ -16,6 +16,7 @@ loadStyle._set = (href, sheet) => {
 export const loadScript = async () => {};
 
 export const DA_ADMIN = 'https://admin.da.live';
+export const DA_CONTENT = 'https://content.da.live';
 
 export const DA_COLLAB = 'wss://collab.da.live';
 

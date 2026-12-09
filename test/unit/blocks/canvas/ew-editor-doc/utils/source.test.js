@@ -27,6 +27,33 @@ afterEach(() => {
 });
 
 describe('canvas buildSourceUrl', () => {
+  it('requires matching organization and site context before looking up the store', async () => {
+    const { calls, restore } = stubPing({ upgraded: false });
+    try {
+      for (const value of ['a\\b', '.', '..', '%2f', '%5c', '%2e', '%252f', 'a.b', 'a?b', 'a#b']) {
+        expect(await buildSourceUrl(`${value}/site/page`)).to.equal(null);
+        expect(await buildSourceUrl(`org/${value}/page`)).to.equal(null);
+      }
+      expect(await buildSourceUrl('org/site/page', { org: 'other', repo: 'site' })).to.equal(null);
+      expect(await buildSourceUrl('org/site/page', { org: 'org', repo: 'other' })).to.equal(null);
+      expect(calls).to.have.length(0);
+    } finally {
+      restore();
+    }
+  });
+
+  it('requires document path segments to remain in the selected context', async () => {
+    const { calls, restore } = stubPing({ upgraded: false });
+    try {
+      for (const path of ['../page', './page', '%2e%2e/page', 'dir\\page', '%5cpage', '%2fpage', '%252fpage', 'page?x', 'page#x', 'page%']) {
+        expect(await buildSourceUrl(`org/site/${path}`)).to.equal(null);
+      }
+      expect(calls).to.have.length(0);
+    } finally {
+      restore();
+    }
+  });
+
   it('keeps a legacy site on da-admin', async () => {
     const { restore } = stubPing({ upgraded: false });
     try {
