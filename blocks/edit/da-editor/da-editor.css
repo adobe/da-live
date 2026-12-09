@@ -977,7 +977,7 @@ da-diff-base {
 }
 
 .diff-color-overlay.diff-upstream::after {
-  content: var(--diff-label-upstream, 'Upstream');
+  content: var(--diff-label-upstream, 'Source');
   position: absolute;
   bottom: 4px;
   right: 4px;
