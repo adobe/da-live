@@ -72,7 +72,7 @@ describe('diff-global-dialog - createGlobalOverlay', () => {
     const upstreamLabel = upstreamBtn.querySelector('.switch-btn');
 
     expect(localLabel.textContent).to.equal('Keep All Local');
-    expect(upstreamLabel.textContent).to.equal('Keep All Upstream');
+    expect(upstreamLabel.textContent).to.equal('Keep All Source');
   });
 
   it('creates dialog with custom labels from metadata', () => {

@@ -21,14 +21,14 @@ describe('diff-overlay-ui - getDiffLabels', () => {
   it('returns default labels when no metadata is set', () => {
     const labels = getDiffLabels();
     expect(labels.local).to.equal('Local');
-    expect(labels.upstream).to.equal('Upstream');
+    expect(labels.upstream).to.equal('Source');
   });
 
   it('returns custom local label from metadata', () => {
     setDaMetadata('diff-label-local', 'Regional');
     const labels = getDiffLabels();
     expect(labels.local).to.equal('Regional');
-    expect(labels.upstream).to.equal('Upstream');
+    expect(labels.upstream).to.equal('Source');
   });
 
   it('returns custom upstream label from metadata', () => {
@@ -51,7 +51,7 @@ describe('diff-overlay-ui - getDiffLabels', () => {
     setDaMetadata('diff-label-upstream', '');
     const labels = getDiffLabels();
     expect(labels.local).to.equal('Local');
-    expect(labels.upstream).to.equal('Upstream');
+    expect(labels.upstream).to.equal('Source');
   });
 });
 
@@ -127,7 +127,7 @@ describe('diff-overlay-ui - getLangOverlay', () => {
     const result = getLangOverlay(true);
     document.body.appendChild(result.overlay);
 
-    assertCommonStructure(result, 'upstream', 'Upstream');
+    assertCommonStructure(result, 'upstream', 'Source');
 
     const composite = result.overlay.querySelector('.da-diff-btn-3part');
     const acceptBtn = composite.querySelector('.diff-accept');

@@ -12,7 +12,7 @@ let loading;
 let failed = false;
 
 export function loadDiffEngine() {
-  loading ??= import(`${getNx()}/deps/da-merge/dist/resolve.js`)
+  loading ??= import(`${getNx().replace(/\/nx2$/, '/nx')}/deps/da-merge/dist/resolve.js`)
     .then((mod) => {
       const adapter = mod.createParserAdapter({ parser, Y, EditorState });
       engine = { ...mod, ...mod.createResolve({ DOMParser, ...adapter }) };

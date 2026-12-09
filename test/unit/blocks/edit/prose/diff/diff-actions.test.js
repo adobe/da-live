@@ -60,7 +60,7 @@ describe('diff-actions - createTabbedActions', () => {
       const textNode = [...switchBtn.childNodes].find((n) => n.nodeType === Node.TEXT_NODE);
       return textNode?.textContent.trim();
     });
-    expect(labels).to.deep.equal(['Local', 'Upstream', 'Difference']);
+    expect(labels).to.deep.equal(['Local', 'Source', 'Difference']);
   });
 
   it('attaches tooltips and aria-labels correctly to switch and confirm buttons', () => {
@@ -69,7 +69,7 @@ describe('diff-actions - createTabbedActions', () => {
 
     const expected = [
       { variant: 'is-local', switchTip: 'View Local', confirmAria: 'Accept Local' },
-      { variant: 'is-upstream', switchTip: 'View Upstream', confirmAria: 'Accept Upstream' },
+      { variant: 'is-upstream', switchTip: 'View Source', confirmAria: 'Accept Source' },
       { variant: 'is-diff', switchTip: 'View Diff', confirmAria: 'Accept Both' },
     ];
 
