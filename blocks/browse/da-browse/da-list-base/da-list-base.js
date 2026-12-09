@@ -553,6 +553,19 @@ export default class DaListBase extends LitElement {
   }
 
   async handleDelete() {
+    const sites = this._selectedItems
+      .filter((item) => !item.ext && sanitizePathParts(item.path).length === 2);
+    if (sites.length) {
+      const { isHlx6 } = await getNx2Api();
+      const hlx6 = await Promise.all(sites.map(({ path }) => isHlx6(...sanitizePathParts(path))));
+      const names = sites.filter((_, i) => hlx6[i]).map(({ name }) => name);
+      if (names.length) {
+        this.setStatus('Can\'t delete site', `Deleting a Helix 6 site isn't supported yet: ${names.join(', ')}`, 'error');
+        this.later(() => this.setStatus(), 5000);
+        return;
+      }
+    }
+
     this._confirm = { type: 'delete' };
     this._deleteCount = null;
     this._deleteCountLoading = false;
