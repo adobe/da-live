@@ -810,6 +810,7 @@ describe('DaList helpers', () => {
       urls = [];
       window.fetch = async (url) => {
         urls.push(String(url));
+        if (String(url).includes('/ping/del-org/offline-site')) throw new TypeError('Failed to fetch');
         const upgraded = String(url).includes('/ping/del-org/hlx6-site');
         return new Response('[]', { status: 200, headers: upgraded ? { 'x-api-upgrade-available': 'true' } : {} });
       };
@@ -835,6 +836,14 @@ describe('DaList helpers', () => {
     it('Opens the delete confirm for a legacy site', async () => {
       const el = makeList();
       el._selectedItems = [{ name: 'legacy-site', path: '/del-org/legacy-site' }];
+      await el.handleDelete();
+      expect(el._confirm).to.deep.equal({ type: 'delete' });
+      expect(el._status).to.not.be.ok;
+    });
+
+    it('Opens the delete confirm when the Helix 6 check fails', async () => {
+      const el = makeList();
+      el._selectedItems = [{ name: 'offline-site', path: '/del-org/offline-site' }];
       await el.handleDelete();
       expect(el._confirm).to.deep.equal({ type: 'delete' });
       expect(el._status).to.not.be.ok;
