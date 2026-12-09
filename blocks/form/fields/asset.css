@@ -1,9 +1,12 @@
 :host {
   --asset-preview-height: 194px;
   --asset-row-height: 48px;
+  --asset-card-height: 54px;
+  --asset-tile-size: 36px;
+  --asset-padding: 8px;
+  --asset-control-height: 32px;
   --asset-transparency-grid-size: 8px;
   --asset-preview-fade: 130ms;
-  --asset-menu-icon-size: 16px;
   --asset-action-icon-size: 18px;
 
   /* Anchors the hidden status inside the field, so it can't stretch an outer scroll area. */
@@ -12,35 +15,68 @@
   font-family: var(--s2-font-family, adobe-clean, "Source Sans Pro", system-ui, sans-serif);
 }
 
-/* Fields start as a single row. Images add the preview panel above it. */
+/* Fields are a short card: a tile with the file icon on the left, the path and its actions
+   on the right. Images expand to the preview panel above a single row. */
 .asset {
+  box-sizing: border-box;
   display: grid;
-  grid-template-rows: var(--asset-row-height);
-  overflow: hidden;
+  grid-template-columns: var(--asset-tile-size) minmax(0, 1fr);
+  align-items: center;
+  gap: var(--asset-padding);
+  height: var(--asset-card-height);
+  padding: var(--asset-padding);
   border: 1px solid var(--s2-gray-300);
   border-radius: var(--s2-corner-radius-500);
   background: var(--s2-gray-25);
 }
 
 .asset.has-preview {
-  grid-template-rows: var(--asset-preview-height) var(--asset-row-height);
+  grid-template: var(--asset-preview-height) var(--asset-row-height) / minmax(0, 1fr);
+  align-items: stretch;
+  gap: 0;
+  height: auto;
+  padding: 0;
+  overflow: hidden;
 }
 
 .has-error .asset {
   border-color: var(--s2-red-900);
 }
 
+.asset.is-dragging {
+  border-color: var(--s2-blue-800);
+  background: var(--s2-blue-100);
+}
+
+/* The tile of the short card. */
 .asset-preview {
   display: grid;
   grid-template: minmax(0, 1fr) / minmax(0, 1fr);
   place-items: center;
+  width: var(--asset-tile-size);
+  height: var(--asset-tile-size);
   overflow: hidden;
+  border-radius: var(--s2-corner-radius-300);
+  color: var(--s2-gray-500);
+}
+
+.has-preview .asset-preview {
+  width: auto;
+  height: auto;
+  min-height: 0;
+  border-radius: 0;
   background: var(--s2-gray-100);
 }
 
-/* The image covers the file type badge once it has loaded. */
+/* The image covers the icon or the file type badge once it has loaded. */
 .asset-preview > * {
   grid-area: 1 / 1;
+}
+
+.asset-preview-icon svg {
+  display: block;
+  width: var(--asset-action-icon-size);
+  height: var(--asset-action-icon-size);
 }
 
 .asset-file-type {
@@ -78,26 +114,24 @@
   align-items: center;
   gap: var(--s2-spacing-100);
   min-width: 0;
-  padding: 0 var(--s2-spacing-100) 0 var(--s2-spacing-200);
+  height: var(--asset-control-height);
 }
 
 .has-preview .asset-row {
+  height: auto;
+  padding: 0 var(--s2-spacing-100) 0 var(--s2-spacing-200);
   border-top: 1px solid var(--s2-gray-200);
-}
-
-.asset-placeholder,
-.asset-url {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  font-size: var(--s2-body-size-s);
-  white-space: nowrap;
-  text-overflow: ellipsis;
 }
 
 .asset-url {
   display: flex;
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
   color: var(--s2-gray-800);
+  font-size: var(--s2-body-size-s);
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 
 /* Long URLs shorten only their path while the file name fits, so it stays readable. A file
@@ -119,10 +153,6 @@
 .asset-url-tail {
   flex: none;
   white-space: nowrap;
-}
-
-.asset-placeholder {
-  color: var(--s2-gray-700);
 }
 
 .asset-actions {
@@ -177,66 +207,46 @@
   white-space: nowrap;
 }
 
-.asset-source-trigger {
+/* An empty field reads as one sentence, centered in the card. */
+.asset:has(> .asset-empty-row) {
+  grid-template-columns: minmax(0, 1fr);
+  align-items: center;
+  border-style: dashed;
+}
+
+.asset-empty-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: var(--s2-spacing-100);
+  color: var(--s2-gray-700);
+  font-size: var(--s2-body-size-s, 14px);
+}
+
+.asset-hint {
   display: inline-flex;
   align-items: center;
-  gap: var(--s2-spacing-75);
-}
+  gap: var(--s2-spacing-100);
 
-/* Select matches the quiet Add buttons of the form, with a light wash on hover. */
-.asset-select {
-  min-height: 32px;
-  padding: 0 var(--s2-spacing-300);
-  border: none;
-  border-radius: var(--s2-corner-radius-800);
-  background: transparent;
-  color: var(--s2-gray-700);
-  font-family: inherit;
-  font-size: var(--s2-body-size-s);
-  font-weight: 700;
-  cursor: pointer;
-
-  &:focus-visible {
-    outline: 2px solid var(--s2-blue-800);
-    outline-offset: 2px;
-  }
-
-  &:disabled {
-    color: var(--s2-gray-400);
-    cursor: not-allowed;
-  }
-
-  &:hover:not(:disabled) {
-    background: var(--s2-gray-100);
-    color: var(--s2-gray-900);
-  }
-
-  &:active:not(:disabled) {
-    background: var(--s2-gray-300);
+  .asset-hint-icon {
+    flex: none;
+    width: 20px;
+    height: 20px;
   }
 }
 
-/* A busy trigger keeps its size because its content stays in the layout under the spinner. */
-.asset-source-trigger.is-pending {
+/* The action buttons are `ew-form-button`s, as elsewhere in the editor. */
+.asset-option {
   position: relative;
-  opacity: 1;
-  cursor: progress;
+  display: inline-block;
+  white-space: nowrap;
 
-  .asset-trigger-content {
-    display: contents;
-    visibility: hidden;
+  .asset-option-icon {
+    flex: none;
+    width: 20px;
+    height: 20px;
   }
-
-  .nx-loading-spinner {
-    position: absolute;
-    inset: 0;
-    margin: auto;
-  }
-}
-
-.asset-menu-chevron {
-  width: var(--asset-menu-icon-size);
-  height: var(--asset-menu-icon-size);
 }
 
 nx-dialog p {
