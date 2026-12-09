@@ -232,12 +232,24 @@ describe('ew-form-fields array item menu actions', () => {
     const { el, engine } = await mountEditor(ACTION_SCHEMA, actionDoc([{ name: 'Ada' }, { name: 'Grace' }]));
     expect(rowCount(el)).to.equal(2);
     const menu = await openMenu(el, '/data/authors/0');
-    menuItem(menu, /remov/i).click(); // arms the confirm step
+    menuItem(menu, /remov/i).click(); // opens the confirmation dialog
     await settle(el);
-    menuItem(menu, /remov/i).click(); // confirms -> emits array-remove
+    menu.shadowRoot.querySelector('.remove-confirm').click(); // confirms -> emits array-remove
     await settle(el);
     expect(rowCount(el)).to.equal(1);
     expect(engine.getState().document.data.authors).to.deep.equal([{ name: 'Grace' }]);
+  });
+
+  it('keeps the row when the Remove dialog is cancelled', async () => {
+    const { el, engine } = await mountEditor(ACTION_SCHEMA, actionDoc([{ name: 'Ada' }, { name: 'Grace' }]));
+    const menu = await openMenu(el, '/data/authors/0');
+    menuItem(menu, /remov/i).click();
+    await settle(el);
+    menu.shadowRoot.querySelector('nx-dialog').querySelector('.nx-form-btn-secondary').click();
+    await settle(el);
+    expect(menu.shadowRoot.querySelector('nx-dialog')).to.equal(null);
+    expect(rowCount(el)).to.equal(2);
+    expect(engine.getState().document.data.authors).to.have.length(2);
   });
 
   it('inserts a row before the item when Insert before is chosen', async () => {

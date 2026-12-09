@@ -2,9 +2,17 @@ import { LitElement, html, nothing } from 'da-lit';
 import { getNx2 } from '../../../scripts/utils.js';
 import { icon } from '../icons.js';
 
-const { loadStyle } = await import(`${getNx2()}/utils/utils.js`);
+const nx2 = getNx2();
+const [{ loadStyle }] = await Promise.all([
+  import(`${nx2}/utils/utils.js`),
+  // Define `nx-dialog`.
+  import(`${nx2}/blocks/shared/dialog/dialog.js`),
+]);
 
-const style = await loadStyle(import.meta.url);
+const [style, formStyle] = await Promise.all([
+  loadStyle(import.meta.url),
+  loadStyle(`${nx2}/styles/form.css`),
+]);
 
 const EL_NAME = 'ew-form-array-menu';
 
@@ -20,7 +28,7 @@ class ArrayMenu extends LitElement {
     required: { attribute: false },
     active: { attribute: false },
     open: { attribute: false },
-    _confirmRemove: { state: true },
+    _confirmingRemove: { state: true },
   };
 
   constructor() {
@@ -28,22 +36,12 @@ class ArrayMenu extends LitElement {
     this.active = false;
     this.open = false;
     this.required = false;
-    this._confirmRemove = false;
-    this._confirmTimer = null;
+    this._confirmingRemove = false;
   }
 
   connectedCallback() {
     super.connectedCallback();
-    this.shadowRoot.adoptedStyleSheets = [style];
-  }
-
-  disconnectedCallback() {
-    this._clearConfirmTimer();
-    super.disconnectedCallback();
-  }
-
-  updated(changed) {
-    if (changed.has('open') && !this.open) this._resetConfirmRemove();
+    this.shadowRoot.adoptedStyleSheets = [formStyle, style];
   }
 
   _count() {
@@ -65,26 +63,6 @@ class ArrayMenu extends LitElement {
     // No minItems floor — mirrors the SDK's canRemove: below-min is flagged by
     // validation, not blocked. Keep in sync with the SDK guard.
     return this._count() > 0;
-  }
-
-  _clearConfirmTimer() {
-    if (!this._confirmTimer) return;
-    clearTimeout(this._confirmTimer);
-    this._confirmTimer = null;
-  }
-
-  _resetConfirmRemove() {
-    this._clearConfirmTimer();
-    this._confirmRemove = false;
-  }
-
-  _armConfirmRemove() {
-    this._clearConfirmTimer();
-    this._confirmRemove = true;
-    this._confirmTimer = setTimeout(() => {
-      this._confirmRemove = false;
-      this._confirmTimer = null;
-    }, 3000);
   }
 
   _emit(type, detail) {
@@ -115,21 +93,40 @@ class ArrayMenu extends LitElement {
   _remove(e) {
     e.stopPropagation();
     if (!this._canRemove()) return;
+    this._confirmingRemove = true;
+  }
 
-    if (!this._confirmRemove) {
-      this._armConfirmRemove();
-      return;
-    }
+  _closeRemoveDialog() {
+    this.shadowRoot.querySelector('.remove-dialog')?.close();
+  }
 
-    this._resetConfirmRemove();
+  _onRemoveDialogClose() {
+    this._confirmingRemove = false;
+  }
+
+  _confirmRemove() {
+    this._closeRemoveDialog();
     this._emit('array-remove', { pointer: this.pointer });
+  }
+
+  _renderRemoveDialog() {
+    if (!this._confirmingRemove) return nothing;
+    return html`
+      <nx-dialog class="remove-dialog" title="Remove item?"
+        @close=${this._onRemoveDialogClose}>
+        <p>The item will be removed from the form.</p>
+        <button slot="actions" type="button" class="nx-form-btn-secondary" autofocus
+          @click=${this._closeRemoveDialog}>Cancel</button>
+        <button slot="actions" type="button" class="remove-confirm nx-form-btn-primary"
+          @click=${this._confirmRemove}>Remove</button>
+      </nx-dialog>
+    `;
   }
 
   render() {
     const canInsert = this._canInsert();
     const canReorder = this._canReorder();
     const canRemove = this._canRemove();
-    const removeLabel = this._confirmRemove && canRemove ? 'Confirm removal' : 'Remove';
 
     return html`
       <div class="array-item-menu ${this.open ? 'open' : ''}">
@@ -168,16 +165,17 @@ class ArrayMenu extends LitElement {
             </button>
             <button
               type="button"
-              class="menu-item ${this._confirmRemove ? 'confirm' : ''}"
+              class="menu-item"
               role="menuitem"
               ?disabled=${!canRemove}
               @click=${this._remove}
             >
-              ${this._confirmRemove ? icon('confirm') : icon('remove')}
-              ${removeLabel}
+              ${icon('remove')}
+              Remove
             </button>
           </div>
         ` : nothing}
+        ${this._renderRemoveDialog()}
       </div>
     `;
   }
