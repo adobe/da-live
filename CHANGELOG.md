@@ -1,3 +1,10 @@
+## [1.42.6](https://github.com/adobe/da-live/compare/v1.42.5...v1.42.6) (2026-12-09)
+
+
+### Bug Fixes
+
+* hide file extensions in browse search suggestions ([#1854](https://github.com/adobe/da-live/issues/1854)) ([c413ab4](https://github.com/adobe/da-live/commit/c413ab498359e1a1982e3793b18fa43f208d9ca2))
+
 ## [1.42.5](https://github.com/adobe/da-live/compare/v1.42.4...v1.42.5) (2026-12-08)
 
 
