@@ -97,7 +97,12 @@ describe('ew-form-editor', () => {
     let el;
 
     beforeEach(() => {
-      sinon.stub(window, 'fetch').resolves(new Response('', { status: 404 }));
+      // The admin ping of `hlx6site` reports a Helix 6 site; every other request is a 404.
+      sinon.stub(window, 'fetch').callsFake(async (input) => {
+        const url = String(input?.url ?? input);
+        const headers = url.includes('/ping/org/hlx6site') ? { 'x-api-upgrade-available': 'true' } : {};
+        return new Response('', { status: 404, headers });
+      });
       metas = ['preview-url', 'live-url'].map((name) => {
         const meta = document.createElement('meta');
         meta.name = name;
@@ -118,25 +123,32 @@ describe('ew-form-editor', () => {
     });
 
     const open = async (path) => {
-      el.ctx = { org: 'org', repo: 'site', path };
+      const [org, repo] = path.split('/');
+      el.ctx = { org, repo, path };
       await el.updateComplete;
       await el._loadContext.lastCall.returnValue;
     };
     const present = () => metas.map((meta) => meta.isConnected);
 
-    it('drops them while a .json document is open', async () => {
-      await open('org/site/docs/one.json');
+    it('drops them while a Helix 6 document is open', async () => {
+      await open('org/hlx6site/docs/one');
       expect(present()).to.deep.equal([false, false]);
     });
 
-    it('restores them when an .html document opens', async () => {
-      await open('org/site/docs/one.json');
-      await open('org/site/docs/two.html');
+    it('restores them when a Helix 5 document opens', async () => {
+      await open('org/hlx6site/docs/one');
+      await open('org/site/docs/two');
       expect(present()).to.deep.equal([true, true]);
     });
 
-    it('restores them when the form leaves the page', async () => {
+    it('keeps them for a Helix 5 document whose path names .json', async () => {
       await open('org/site/docs/one.json');
+      expect(present()).to.deep.equal([true, true]);
+      expect(el._details.fullpath).to.equal('/org/site/docs/one.html');
+    });
+
+    it('restores them when the form leaves the page', async () => {
+      await open('org/hlx6site/docs/one');
       el.remove();
       expect(present()).to.deep.equal([true, true]);
     });

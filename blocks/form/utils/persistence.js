@@ -23,13 +23,37 @@ import { convertJsonToHtml } from '../../../deps/da-sc-sdk/dist/index.js';
 import { saveSource } from './da-api.js';
 
 /**
- * Serializes the document of a `.json` source as is, `{ metadata, data }`. Helix 6 stores
- * JSON natively, so the data is saved unchanged.
+ * Leaves out empty data values, the way the SDK's HTML writer does: null, blank strings,
+ * and arrays or objects whose every value is empty. `0` and `false` are values. So a
+ * `.json` document stores the same content as its `.html` counterpart, without the
+ * placeholder rows the form seeds for required arrays.
+ * @param {unknown} value A data value.
+ * @returns {unknown} The value without its empty values, or undefined when it is empty.
+ */
+function pruneEmpty(value) {
+  if (Array.isArray(value)) {
+    const items = value.map(pruneEmpty).filter((item) => item !== undefined);
+    return items.length ? items : undefined;
+  }
+  if (value !== null && typeof value === 'object') {
+    const entries = Object.entries(value)
+      .map(([key, entry]) => [key, pruneEmpty(entry)])
+      .filter(([, entry]) => entry !== undefined);
+    return entries.length ? Object.fromEntries(entries) : undefined;
+  }
+  if (value === null || value === undefined) return undefined;
+  if (typeof value === 'string' && value.trim() === '') return undefined;
+  return value;
+}
+
+/**
+ * Serializes the document of a `.json` source as is, `{ metadata, data }`, without its
+ * empty data values.
  * @param {{ document: { metadata?: object, data?: object } }} state The engine's state.
  * @returns {{ body: string }} The JSON text of the document.
  */
 export function serializeJson({ document: { metadata, data } }) {
-  return { body: JSON.stringify({ metadata, data }) };
+  return { body: JSON.stringify({ metadata, data: pruneEmpty(data) ?? {} }) };
 }
 
 /**

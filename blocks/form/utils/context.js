@@ -134,8 +134,9 @@ function parseJsonSource({ text }) {
   return { json };
 }
 
-// How each source format is fetched and parsed. A missing `.json` document is a new one,
-// so it leads to schema selection like an empty one.
+// How each source format is fetched and parsed, by the extension of the source. The site's
+// Helix 6 check picks the format, see `details.hlx6`. A missing `.json` document is a new
+// one, so it leads to schema selection like an empty one.
 const SOURCE_FORMATS = {
   [HTML_EXTENSION]: {
     fetch: ({ details, fetchHtml }) => (details.sourceUrl
@@ -165,7 +166,7 @@ export async function loadFormContext({
     repo: details?.repo,
   });
 
-  const format = SOURCE_FORMATS[details?.extension];
+  const format = details && SOURCE_FORMATS[details.hlx6 ? JSON_EXTENSION : HTML_EXTENSION];
   if (!format) {
     const { schemas } = await schemasPromise;
     return {

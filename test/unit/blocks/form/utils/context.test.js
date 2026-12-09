@@ -37,6 +37,7 @@ const validDetails = {
   sourceUrl: 'https://content.example/page.html',
   name: 'page',
   extension: '.html',
+  hlx6: false,
 };
 
 // ─── Pure detectors ────────────────────────────────────────────────────────
@@ -127,9 +128,9 @@ const schemasFailed = () => async () => ({
 
 describe('loadFormContext', () => {
   describe('not a document (non-html path)', () => {
-    it('blocks with not-document when the details name no source extension', async () => {
+    it('blocks with not-document without details', async () => {
       const result = await loadFormContext({
-        details: { ...validDetails, fullpath: '/adobe/demo/folder', sourceUrl: '', extension: undefined },
+        details: undefined,
         fetchHtml: htmlOk(''), // never called
         fetchSchemas: schemasOk({ project: '<schema-html/>' }),
       });
@@ -348,6 +349,7 @@ describe('loadFormContext', () => {
       sourceUrl: 'https://content.example/product.json',
       name: 'product',
       extension: '.json',
+      hlx6: true,
     };
     const textOk = (text) => async () => ({ text });
     const noHtml = () => { throw new Error('a .json document is not read as HTML'); };

@@ -1,7 +1,7 @@
 import { expect } from '@esm-bundle/chai';
 import '../../../setup-nx.js';
 import { attachPersistence, htmlSerializer, serializeJson } from '../../../../../blocks/form/utils/persistence.js';
-import { createEngine } from '../../../../../deps/da-sc-sdk/dist/index.js';
+import { convertHtmlToJson, convertJsonToHtml, createEngine } from '../../../../../deps/da-sc-sdk/dist/index.js';
 import { IMAGE_URL } from '../helpers/sdk-types.js';
 
 // Minimal editor stub. `setValues(next, model)` simulates a real mutation by
@@ -293,13 +293,71 @@ describe('attachPersistence', () => {
 });
 
 describe('serializeJson', () => {
-  it('writes the document as is, including empty values', () => {
+  it('leaves out empty data values, as the HTML writer does', () => {
     const document = {
-      metadata: { schemaName: 'demo' },
+      metadata: { schemaName: 'demo', note: '' },
       data: {
-        name: 'Mug', blank: '', count: 0, draft: false, tags: ['', 'red'], links: [{ label: '' }],
+        name: 'Mug',
+        blank: ' ',
+        none: null,
+        count: 0,
+        draft: false,
+        tags: ['', 'red', { label: '' }],
+        links: [{ label: '', url: '' }],
+        hero: { src: '', alt: 'A mug' },
       },
     };
-    expect(JSON.parse(serializeJson({ document }).body)).to.deep.equal(document);
+    expect(JSON.parse(serializeJson({ document }).body)).to.deep.equal({
+      metadata: { schemaName: 'demo', note: '' },
+      data: { name: 'Mug', count: 0, draft: false, tags: ['red'], hero: { alt: 'A mug' } },
+    });
+  });
+
+  it('keeps an empty data object for a document without values', () => {
+    const document = { metadata: { schemaName: 'demo' }, data: { rows: [{ label: '' }] } };
+    expect(JSON.parse(serializeJson({ document }).body)).to.deep.equal({ metadata: { schemaName: 'demo' }, data: {} });
+  });
+
+  it('saves the same data as a round trip through the SDK HTML writer', () => {
+    const link = { type: 'object', properties: { label: { type: 'string' }, url: { type: 'string' } } };
+    const strings = { type: 'array', items: { type: 'string' } };
+    const schema = {
+      type: 'object',
+      properties: {
+        name: { type: 'string' },
+        blank: { type: 'string' },
+        count: { type: 'number' },
+        draft: { type: 'boolean' },
+        day: { type: 'string', format: 'date' },
+        none: strings,
+        blanks: strings,
+        tags: strings,
+        empty: link,
+        half: link,
+        links: { type: 'array', items: link },
+        nested: { type: 'object', properties: { inner: link } },
+      },
+    };
+    const json = {
+      metadata: { schemaName: 'demo' },
+      data: {
+        name: 'Mug',
+        blank: ' ',
+        count: 0,
+        draft: false,
+        day: '',
+        none: [],
+        blanks: [''],
+        tags: ['', 'red', ''],
+        empty: { label: '', url: '' },
+        half: { label: '', url: '/x' },
+        links: [{ label: '', url: '' }, { label: 'a', url: '' }],
+        nested: { inner: { label: '', url: '' } },
+      },
+    };
+    const { model } = createEngine({ schema, document: json }).getState();
+    const { html } = convertJsonToHtml({ json, model });
+    const viaHtml = convertHtmlToJson({ html }).json.data;
+    expect(JSON.parse(serializeJson({ document: json }).body).data).to.deep.equal(viaHtml);
   });
 });

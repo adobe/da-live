@@ -8,7 +8,7 @@ import { checkHelix6 } from './utils/da-api.js';
 import { syncDeliveryUrlMetas } from './utils/delivery-metas.js';
 import { attachPersistence, htmlSerializer, serializeJson } from './utils/persistence.js';
 import { loadPreviewOrigin } from './utils/preview.js';
-import { JSON_EXTENSION, detailsFromContext, needsHelixCheck } from './utils/source.js';
+import { detailsFromContext } from './utils/source.js';
 import { addRecentFile } from '../shared/recent-files.js';
 import { isJsonPreviewEnabled } from './utils/config.js';
 import { NAV_ORIGIN, formEvents } from './events.js';
@@ -213,14 +213,13 @@ class Form extends LitElement {
   _start({ schema, json }) {
     this._editor = createEngine({ schema, document: json, onChange: this._onChange });
     // Seeded rows run before persistence attaches, so they are part of the baseline and
-    // do not save. Empty rows do not count toward minItems. The HTML writer leaves them
-    // out; a `.json` document saves them as is.
+    // do not save. Empty rows do not count toward minItems and are pruned on save.
     this._seedRequiredArrays();
     this._state = this._editor.getState();
     // The writer config is read on every save, because it loads after the form starts.
     this._persistence = attachPersistence(this._editor, {
       path: this._details?.fullpath,
-      serialize: this._details?.extension === JSON_EXTENSION
+      serialize: this._details?.hlx6
         ? serializeJson
         : htmlSerializer(() => this._writerConfig),
     });
@@ -273,28 +272,25 @@ class Form extends LitElement {
     this._previewOrigin = undefined;
     this._writerConfig = undefined;
 
-    let hlx6 = false;
-    if (needsHelixCheck(this.ctx)) {
-      this._details = null;
-      this._context = { status: 'loading', schemas: {} };
-      const site = await checkHelix6({ owner: this.ctx.org, repo: this.ctx.repo });
-      if (version !== this._loadVersion) {
-        return;
-      }
-      // Without the site type the source format is unknown, so the form does not guess it.
-      if (site.error) {
-        this._context = { status: 'blocked', blocker: { type: 'load-failed' }, schemas: {} };
-        return;
-      }
-      ({ hlx6 } = site);
-    }
-    this._details = detailsFromContext(this.ctx, { hlx6 });
-    syncDeliveryUrlMetas(this._details?.extension === JSON_EXTENSION);
-
-    if (!this._details) {
+    this._details = null;
+    if (!detailsFromContext(this.ctx)) {
+      syncDeliveryUrlMetas(false);
       this._context = undefined;
       return;
     }
+
+    this._context = { status: 'loading', schemas: {} };
+    const site = await checkHelix6({ owner: this.ctx.org, repo: this.ctx.repo });
+    if (version !== this._loadVersion) {
+      return;
+    }
+    // Without the site type the source format is unknown, so the form does not guess it.
+    if (site.error) {
+      this._context = { status: 'blocked', blocker: { type: 'load-failed' }, schemas: {} };
+      return;
+    }
+    this._details = detailsFromContext(this.ctx, { hlx6: site.hlx6 });
+    syncDeliveryUrlMetas(this._details.hlx6);
     addRecentFile(this._details.fullpath);
 
     this._context = { status: 'loading', schemas: {} };

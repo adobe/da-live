@@ -20,9 +20,9 @@ decorate(block)                                  ← form.js (EW workspace wrapp
        ├─ hashChange emits → set `ctx`            sync
        ├─ updated(changed) sees `ctx`             sync
        └─ _loadContext()
-            ├─ checkHelix6({ owner, repo })      ← only for an extensionless path (cached)
+            ├─ checkHelix6({ owner, repo })      ← every load (cached per site)
             ├─ _details = detailsFromContext(ctx, { hlx6 }); bail if none
-            │    (extensionless path → `.json` on Helix 6, `.html` otherwise)
+            │    (`.json` on Helix 6, `.html` otherwise; a named extension is replaced)
             ├─ status = 'loading' → render nothing (no spinner, no message)
             ├─ loadFormContext({ details })      ← network
             │    ├─ loadSchemas({ owner, repo })     ← DA list + N source GETs
@@ -48,7 +48,7 @@ decorate(block)                                  ← form.js (EW workspace wrapp
 
 | Condition                         | Resulting status            | UI                     |
 | --------------------------------- | --------------------------- | ---------------------- |
-| `details` name no `.html` or `.json` source | `blocked: not-document` | "Unsupported resource" |
+| No `details` (incomplete context) | `blocked: not-document` | "Unsupported resource" |
 | Source GET fails 401/403          | `blocked: no-access`        | "No access"            |
 | Source GET fails 404              | `blocked: not-document`     | "Unsupported resource" |
 | Source GET fails other            | `blocked: load-failed`      | "Couldn't open"        |
