@@ -123,6 +123,7 @@ export default class DaListBase extends LitElement {
     if (this._observer) this._observer.disconnect();
     if (this._autoCheckTimer) clearTimeout(this._autoCheckTimer);
     clearTimeout(this._busyTimer);
+    this._pageController?.abort();
     this._timers?.forEach(clearTimeout);
     this._timers?.clear();
     super.disconnectedCallback();
@@ -198,6 +199,7 @@ export default class DaListBase extends LitElement {
 
   async getList() {
     clearTimeout(this._busyTimer);
+    this._pageController?.abort();
     const path = this.fullpath;
     let limit;
     try {
@@ -319,17 +321,28 @@ export default class DaListBase extends LitElement {
     if (this._isLoadingMore || !this._continuationToken || this._allPagesLoaded) {
       return { added: 0, token: this._continuationToken || null };
     }
+    const path = this.fullpath;
     const requestToken = this._continuationToken;
+    const controller = new AbortController();
+    this._pageController = controller;
     this._isLoadingMore = true;
+    let limit;
     try {
       const { source } = await getNx2Api();
+      limit = this._isHlx6 ? await getPathLimiter(path) : undefined;
+      const list = () => source.list(path, { continuationToken: requestToken });
+      const retry = limit && await getPacedRetry({ limit });
+      const page = retry ? await retry(list, { signal: controller.signal, cost: 2 }) : await list();
+      if (controller.signal.aborted) return { added: 0, token: null };
       const {
         ok,
         items: nextItems,
         continuationToken: nextToken,
         permissions,
-      } = await source.list(this.fullpath, { continuationToken: requestToken });
+        status,
+      } = page;
       if (!ok) {
+        if (limit && status === 429) return { added: 0, token: requestToken };
         this._emptyMessage = NOT_PERMITTED;
         return { added: 0, token: null };
       }
@@ -360,7 +373,8 @@ export default class DaListBase extends LitElement {
 
       if (!this._bulkLoading && !this._allPagesLoaded) this.scheduleAutoCheck();
       return { added: uniqueAdded, token: this._continuationToken };
-    } catch {
+    } catch (error) {
+      if (limit && error instanceof TypeError) return { added: 0, token: requestToken };
       // ignore load-more errors for now
     } finally {
       this._isLoadingMore = false;
