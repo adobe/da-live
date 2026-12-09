@@ -1,9 +1,7 @@
 /* eslint-disable object-curly-newline */
 import { isHlx6 } from './api.js';
 
-// api.aem.live allows 10 requests per second per site (averaged over 10 s) and then answers
-// 429 for 60 s. Pace to half of that so editors and other tabs keep working, and wait a second
-// once a response says the site's rate has reached 70% of its limit.
+// The API allows 10 req/s per site over 10 s, then 429s for 60 s: pace at half, slow down near it.
 const RATE = 5;
 const MAX_IN_FLIGHT = 4;
 const PAUSE_MS = 60000;
@@ -130,7 +128,7 @@ export async function withRetry(task, {
 
 const limiters = {};
 
-// Legacy DA sites aren't paced. Like main, a failed site check means a legacy DA site.
+// A failed site check counts as a legacy DA site, which isn't paced.
 export async function getSiteLimiter({ org, site }) {
   let hlx6;
   try {
