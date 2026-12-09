@@ -134,12 +134,12 @@ describe('diff-review-view', () => {
   describe('text', () => {
     it('states what the card holds from the sides, kind and reason', () => {
       const both = { sides: ['source', 'local'], kinds: ['changed'] };
-      expect(groupTitle({ ...both, reason: 'both-changed' })).to.equal('Changed in Upstream and Local');
-      expect(groupTitle({ ...both, reason: 'no-baseline' })).to.equal('Different in Upstream and Local');
-      expect(groupTitle({ ...both, reason: 'differs' })).to.equal('Different in Upstream and Local');
-      expect(groupTitle({ sides: ['source'], kinds: ['added'] })).to.equal('Added in Upstream');
+      expect(groupTitle({ ...both, reason: 'both-changed' })).to.equal('Changed in Source and Local');
+      expect(groupTitle({ ...both, reason: 'no-baseline' })).to.equal('Different in Source and Local');
+      expect(groupTitle({ ...both, reason: 'differs' })).to.equal('Different in Source and Local');
+      expect(groupTitle({ sides: ['source'], kinds: ['added'] })).to.equal('Added in Source');
       expect(groupTitle({ sides: ['local'], kinds: ['added'] })).to.equal('Added in Local');
-      expect(groupTitle({ sides: ['local'], kinds: ['removed'] })).to.equal('Removed in Upstream, edited in Local');
+      expect(groupTitle({ sides: ['local'], kinds: ['removed'] })).to.equal('Removed in Source, edited in Local');
       expect(groupTitle({ sides: ['source', 'local'] }, { local: 'Canada', upstream: 'Global' }))
         .to.equal('Changed in Global and Canada');
     });
@@ -165,12 +165,12 @@ describe('diff-review-view', () => {
 
     it('shows both sides and the collapsed original', () => {
       const g1 = card(editor.view, 'g1');
-      expect(g1.querySelector('.diff-group-title').textContent).to.equal('Changed in Upstream and Local');
+      expect(g1.querySelector('.diff-group-title').textContent).to.equal('Changed in Source and Local');
       expect(g1.querySelector('.is-source').textContent).to.include('Alpha source');
       expect(g1.querySelector('.is-source').textContent).to.include('Yankee source');
       expect(g1.querySelector('.is-local').textContent).to.include('Alpha local');
       const sideLabels = [...g1.querySelectorAll('.diff-group-side-label')];
-      expect(sideLabels.map((label) => label.textContent)).to.deep.equal(['Upstream', 'Local']);
+      expect(sideLabels.map((label) => label.textContent)).to.deep.equal(['Source', 'Local']);
       expect(sideLabels.map((label) => label.querySelector('use').getAttribute('href'))).to.deep.equal([
         '/img/icons/s2-icon-filetext-20-n.svg#icon',
         '/img/icons/s2-icon-fileuser-20-n.svg#icon',
@@ -182,7 +182,7 @@ describe('diff-review-view', () => {
       expect(base.textContent).to.include('Alpha base');
       expect(base.previousElementSibling.matches('.diff-group-sides')).to.equal(true);
       expect(base.nextElementSibling.matches('.diff-group-reason')).to.equal(true);
-      expect(buttons(g1)).to.deep.equal(['Accept Upstream', 'Preserve Local', 'Keep both']);
+      expect(buttons(g1)).to.deep.equal(['Accept Source', 'Preserve Local', 'Keep both']);
       expect(g1.querySelector('.is-choose-source').classList.contains('nx-btn-primary')).to.equal(true);
       expect(g1.querySelector('.is-choose-mine').classList.contains('nx-btn-primary')).to.equal(true);
       expect(g1.querySelector('.is-choose-both').classList.contains('nx-btn-outline')).to.equal(true);
@@ -190,12 +190,12 @@ describe('diff-review-view', () => {
 
     it('offers no keep both for a one-sided group', () => {
       const g3 = card(editor.view, 'g3');
-      expect(g3.querySelector('.diff-group-title').textContent).to.equal('Removed in Upstream, edited in Local');
+      expect(g3.querySelector('.diff-group-title').textContent).to.equal('Removed in Source, edited in Local');
       const upstream = g3.querySelector('.is-source');
       expect(upstream.classList.contains('is-empty')).to.equal(true);
       expect(upstream.querySelector('.diff-group-side-empty').textContent).to.equal('Removed');
       expect(g3.querySelector('.is-local .diff-group-side-content').textContent).to.include('Charlie local');
-      expect(buttons(g3)).to.deep.equal(['Accept Upstream', 'Preserve Local']);
+      expect(buttons(g3)).to.deep.equal(['Accept Source', 'Preserve Local']);
     });
 
     it('moves the card to the next member when the first one is removed another way', () => {
@@ -248,7 +248,7 @@ describe('diff-review-view', () => {
       const local = diff('g1', 'is-local');
       expect(text(local, 'del')).to.include('base');
       expect(text(local, 'ins')).to.include('local');
-      expect(source.getAttribute('aria-label')).to.equal('Changes from Baseline version to Upstream');
+      expect(source.getAttribute('aria-label')).to.equal('Changes from Baseline version to Source');
       expect(local.getAttribute('aria-label')).to.equal('Changes from Baseline version to Local');
     });
 
@@ -259,7 +259,7 @@ describe('diff-review-view', () => {
       const local = diff('g2', 'is-local');
       expect(text(local, 'del')).to.include('source');
       expect(text(local, 'ins')).to.include('local');
-      expect(local.getAttribute('aria-label')).to.equal('Changes from Upstream to Local');
+      expect(local.getAttribute('aria-label')).to.equal('Changes from Source to Local');
     });
 
     it('marks all of a one-sided group as added', () => {
@@ -404,7 +404,7 @@ ${pair('n1', '<ul><li><p>Rule source</p><hr></li></ul>', '<ul><li><p>Rule local<
       editor = await openEditor(PAGE.replaceAll('both-changed', 'no-baseline'), { withPlugin: true });
       await waitFor(600);
       const g1 = card(editor.view, 'g1');
-      expect(g1.querySelector('.diff-group-title').textContent).to.equal('Different in Upstream and Local');
+      expect(g1.querySelector('.diff-group-title').textContent).to.equal('Different in Source and Local');
       const reason = g1.querySelector('.diff-group-reason');
       expect(reason.hidden).to.equal(false);
       expect(reason.textContent).to.equal('Baseline version not available');
@@ -425,7 +425,7 @@ ${pair('n1', '<ul><li><p>Rule source</p><hr></li></ul>', '<ul><li><p>Rule local<
 
     it('offers accept all for each side in one menu', () => {
       const menu = bar().querySelector('.diff-review-accept-all');
-      expect(menu.items.map(({ label }) => label)).to.deep.equal(['Accept all Upstream', 'Preserve all Local']);
+      expect(menu.items.map(({ label }) => label)).to.deep.equal(['Accept all Source', 'Preserve all Local']);
       expect(menu.querySelector('[slot="trigger"]').textContent).to.equal('Resolve all');
     });
 
@@ -467,7 +467,7 @@ ${pair('n1', '<ul><li><p>Rule source</p><hr></li></ul>', '<ul><li><p>Rule local<
 
     it('shows both sides without a diff by default', () => {
       expect(show().value).to.equal('both');
-      expect(show().items.map(({ label }) => label)).to.deep.equal(['Upstream', 'Local', 'Both']);
+      expect(show().items.map(({ label }) => label)).to.deep.equal(['Source', 'Local', 'Both']);
       expect(host().dataset.reviewShow).to.equal('both');
       expect(host().dataset.reviewDiff).to.equal('false');
       expect(toggle().getAttribute('label')).to.equal('Show diff');
