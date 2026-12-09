@@ -22,7 +22,7 @@ describe('aem-assets panel', () => {
   it('exposes every key da-nx reads, with linkAsImage in the flags sheet', () => {
     expect(aemAssets.fields.map((f) => f.key)).to.deep.equal([
       'aem.repositoryId', 'aem.assets.prod.origin', 'aem.assets.prod.basepath', 'aem.assets.image.type',
-      'aem.assets.image.linkAsImage', 'aem.asset.dm.delivery', 'aem.asset.smartcrop.select',
+      'aem.assets.image.linkAsImage', 'aem.assets.disableLocalUpload', 'aem.asset.dm.delivery', 'aem.asset.smartcrop.select',
       'aem.asset.dm.approvedonly', 'aem.asset.mime.renditions', 'aem.asset.image.modifiers',
     ]);
     const sheets = Object.fromEntries(aemAssets.fields.filter((f) => f.sheet)
@@ -38,6 +38,9 @@ describe('aem-assets panel', () => {
       .to.deep.equal([['true', 'false'], 'Default (off)']);
     expect([values('aem.asset.dm.approvedonly'), byKey('aem.asset.dm.approvedonly').emptyLabel])
       .to.deep.equal([['on', 'off'], 'Default (on)']);
+    // da-nx: disableLocalUpload blocks uploads only for `true`.
+    expect([values('aem.assets.disableLocalUpload'), byKey('aem.assets.disableLocalUpload').emptyLabel])
+      .to.deep.equal([['false', 'true'], 'Default (allowed)']);
   });
 
   it('validates image modifiers as a query string', () => {
