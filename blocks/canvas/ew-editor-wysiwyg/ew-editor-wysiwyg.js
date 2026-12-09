@@ -59,7 +59,7 @@ export class EwEditorWysiwyg extends LitElement {
     _cookieReady: { state: true },
     _previewError: { state: true },
     _devicePreviewReady: { state: true },
-    previewActive: { type: Boolean, reflect: true, attribute: 'preview' },
+    previewActive: { type: Boolean },
     _device: { state: true },
     _rotated: { state: true },
   };

@@ -11,6 +11,15 @@ const { PANEL_EVENT, setPanelMocks } = await import(`${getNx()}/utils/panel.js`)
 const { setChatAvailability } = await getNxEWFlags();
 const { config: configApi } = await getNx2Api();
 
+async function waitFor(predicate) {
+  for (let attempt = 0; attempt < 50; attempt += 1) {
+    if (predicate()) return;
+    // eslint-disable-next-line no-await-in-loop
+    await new Promise((resolve) => { setTimeout(resolve, 10); });
+  }
+  throw new Error('Device preview did not settle.');
+}
+
 describe('canvas editor view visibility', () => {
   let doc;
   let wysiwyg;
@@ -194,14 +203,6 @@ describe('canvas editor view visibility', () => {
       const body = '<body><main><div><h1>Current document</h1></div></main></body>';
       const snapshot = sinon.stub(doc, 'getPreviewHTML').returns(body);
       const save = sinon.spy(doc, 'forceSave');
-      const waitForEntry = () => new Promise((resolve) => {
-        const observer = new MutationObserver(() => {
-          if (!preview.hasAttribute('preview')) return;
-          observer.disconnect();
-          resolve();
-        });
-        observer.observe(preview, { attributes: true, attributeFilter: ['preview'] });
-      });
       try {
         const header = await installCanvasHeader(block, { org: 'org', site: 'site' });
         header.editorView = 'layout';
@@ -216,9 +217,9 @@ describe('canvas editor view visibility', () => {
         await doc.updateComplete;
         doc._controllerCtx = { port };
 
-        const entered = waitForEntry();
         canvasBus.previewRequest.emit();
-        await entered;
+        await waitFor(() => preview.previewActive === true);
+        await preview.updateComplete;
         expect(header.previewActive).to.be.true;
         expect(header.previewBusy).to.be.false;
         expect(doc.quickEditPort).to.be.undefined;
@@ -240,9 +241,9 @@ describe('canvas editor view visibility', () => {
 
         const updatedBody = body.replace('Current document', 'Edited in Content');
         snapshot.returns(updatedBody);
-        const restored = waitForEntry();
         header.setEditorView('layout');
-        await restored;
+        await waitFor(() => preview.previewActive === true);
+        await preview.updateComplete;
         expect(header.previewActive).to.be.true;
         expect(preview.hidden).to.be.false;
         expect(preview.previewBody).to.equal(updatedBody);
@@ -267,9 +268,9 @@ describe('canvas editor view visibility', () => {
         expect(header.previewBusy).to.be.false;
         expect(snapshot.callCount).to.equal(2);
 
-        const reentered = waitForEntry();
         canvasBus.previewRequest.emit();
-        await reentered;
+        await waitFor(() => preview.previewActive === true);
+        await preview.updateComplete;
         expect(preview.shadowRoot.querySelector('nx-segmented-btn').value).to.equal('mobile');
         expect(preview.shadowRoot.querySelector('.device-preview-dimensions').textContent).to.equal('812px x 375px');
         header.setEditorView('split');
