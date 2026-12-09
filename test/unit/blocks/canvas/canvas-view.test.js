@@ -70,6 +70,29 @@ describe('canvas editor view visibility', () => {
   });
 
   describe('canvas Recent files', () => {
+    it('does not mount editors or record a document with invalid context', async () => {
+      const wrapper = document.createElement('div');
+      const block = document.createElement('div');
+      wrapper.append(block);
+      document.body.append(wrapper);
+      const subscribe = sinon.spy(hashChange, 'subscribe');
+      const setItem = sinon.spy(Storage.prototype, 'setItem');
+      try {
+        await decorate(block);
+        hashChange._set({ org: 'invalid\\org', site: 'site', path: 'page' });
+        expect(block.querySelector('.nx-not-permitted').textContent).to.include('Invalid document path');
+        expect(block.querySelector('ew-editor-doc')).to.equal(null);
+        expect(block.querySelector('ew-editor-wysiwyg')).to.equal(null);
+        expect(wrapper.querySelector('ew-canvas-header').authorized).to.be.false;
+        expect(setItem.args.some(([key]) => key === 'da-recent-files')).to.be.false;
+      } finally {
+        subscribe.returnValues.forEach((unsubscribe) => unsubscribe());
+        hashChange._set({});
+        sinon.restore();
+        wrapper.remove();
+      }
+    });
+
     it('records opened documents in Recent', async () => {
       const wrapper = document.createElement('div');
       const block = document.createElement('div');
