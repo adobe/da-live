@@ -38,14 +38,61 @@ function currentSite() {
   return path?.split('/')[2] || undefined;
 }
 
+const SYNC_STATE_KEY = 'syncstate';
+
+const ydocOf = (state) => ySyncPluginKey.getState(state)?.doc;
+
+function syncStateOf(state) {
+  const metadata = ydocOf(state)?.getMap('daMetadata');
+  const key = metadata && [...metadata.keys()]
+    .find((name) => name.toLowerCase() === SYNC_STATE_KEY);
+  const value = key && metadata.get(key);
+  return typeof value === 'string' ? value : undefined;
+}
+
+export const hasSyncState = (state) => !!syncStateOf(state);
+
+export function getFinishState(state) {
+  const value = syncStateOf(state);
+  const stored = value && engine?.parseSyncState(value);
+  const pending = Object.keys(stored?.pending ?? {});
+  if (!pending.length) return null;
+  const open = new Set(engine.groups(state.doc).map(({ id }) => id));
+  if (pending.some((id) => open.has(id))) return null;
+  return { value, pending };
+}
+
 export function applyResolution(view, method, options) {
   const tr = engine[method]({ state: view.state, site: currentSite(), ...options });
   if (!tr) return false;
-  const ydoc = ySyncPluginKey.getState(view.state)?.doc;
+  const ydoc = ydocOf(view.state);
   const metadata = ydoc?.getMap('daMetadata');
   if (metadata) yUndoPluginKey.getState(view.state)?.undoManager?.addToScope(metadata);
   view.dispatch(tr);
   const transact = (fn) => ydoc.transact(fn, ySyncPluginKey);
-  if (metadata) engine.recordHashes(metadata, tr.getMeta(engine.HASHES_META), { transact });
+  if (metadata) engine.recordDecision(metadata, tr.getMeta(engine.HASHES_META), { transact });
   return true;
+}
+
+export function finishMerge(view) {
+  const ydoc = ydocOf(view.state);
+  const metadata = ydoc?.getMap('daMetadata');
+  if (!engine || !metadata) return { committed: [], pending: [] };
+  const undoManager = yUndoPluginKey.getState(view.state)?.undoManager;
+  undoManager?.addToScope(metadata);
+  undoManager?.stopCapturing();
+  const result = engine.commitReview({
+    state: view.state,
+    metadata,
+    transact: (fn) => ydoc.transact(fn, ySyncPluginKey),
+    site: currentSite(),
+  });
+  undoManager?.stopCapturing();
+  return result;
+}
+
+export function resolveAndFinish(view, method, options) {
+  const applied = applyResolution(view, method, options);
+  if (applied && getFinishState(view.state)) finishMerge(view);
+  return applied;
 }

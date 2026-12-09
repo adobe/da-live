@@ -1,6 +1,6 @@
 // Global dialog management - only needed when multiple LOC nodes exist
 import { createElement, createButton, createTooltip, getDiffLabels } from '../../utils/helpers.js';
-import { applyResolution, loadDiffEngine } from './diff-engine.js';
+import { loadDiffEngine, resolveAndFinish } from './diff-engine.js';
 
 const KEEP_LOCAL = 'mine';
 const KEEP_UPSTREAM = 'source';
@@ -25,7 +25,7 @@ async function handleGlobalAction(choice, activeViews) {
     return;
   }
   activeViews.forEach((view) => {
-    if (!view.isDestroyed) applyResolution(view, 'resolveAll', { choice });
+    if (!view.isDestroyed) resolveAndFinish(view, 'resolveAll', { choice });
   });
   hideGlobalDialog();
 }

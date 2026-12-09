@@ -218,6 +218,40 @@
   font-size: var(--s2-component-s-regular-font-size, 0.875rem);
 }
 
+.ew-editor-doc-mount .diff-review-bar.is-resolved {
+  grid-template-columns: 1fr auto;
+
+  & .diff-review-count {
+    color: var(--s2-green-900);
+  }
+}
+
+.ew-editor-doc-mount .diff-review-status,
+.ew-editor-doc-mount .diff-review-finish-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+
+  & p {
+    margin: 0;
+  }
+
+  & [hidden] {
+    display: none;
+  }
+}
+
+.ew-editor-doc-mount .diff-review-finish-actions {
+  justify-self: end;
+}
+
+.ew-editor-doc-mount .diff-review-hint,
+.ew-editor-doc-mount .diff-review-note {
+  color: var(--s2-gray-700);
+  font-size: var(--s2-component-s-regular-font-size, 0.875rem);
+}
+
 .ew-editor-doc-mount .diff-group-card {
   margin: 12px 0;
   padding: 12px;

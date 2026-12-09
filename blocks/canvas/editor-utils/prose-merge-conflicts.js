@@ -1,16 +1,22 @@
-import { Plugin } from 'da-y-wrapper';
+import { Plugin, ySyncPluginKey } from 'da-y-wrapper';
 import { checkForLocNodes } from '../../edit/prose/diff/diff-utils.js';
-import { getDiffEngine, hasDiffEngineFailed, loadDiffEngine } from '../../edit/prose/diff/diff-engine.js';
+import {
+  getDiffEngine,
+  getFinishState,
+  hasDiffEngineFailed,
+  hasSyncState,
+  loadDiffEngine,
+} from '../../edit/prose/diff/diff-engine.js';
 import { canvasBus } from '../utils/canvas-bus.js';
 import { hasGroupedMarkup } from './diff-review.js';
-import { removeReviewBar, renderReviewBar } from './diff-review-view.js';
+import { removeReviewBar, renderResolvedBar, renderReviewBar } from './diff-review-view.js';
 
 const CHECK_DELAY = 500; // ms
 
 let reviewing;
 
-function endReview(view) {
-  removeReviewBar(view);
+function endReview(view, { keepBar = false } = {}) {
+  if (!keepBar) removeReviewBar(view);
   if (reviewing !== view) return;
   reviewing = undefined;
   canvasBus.diffReviewState.emit(null);
@@ -30,7 +36,8 @@ function check(view, hostEl, recheck) {
   const grouped = hasGroupedMarkup(view.state.doc);
   const engine = getDiffEngine();
   const failed = hasDiffEngineFailed();
-  if (grouped && !engine && !failed) loadDiffEngine().then(recheck).catch(recheck);
+  const synced = hasSyncState(view.state);
+  if ((grouped || synced) && !engine && !failed) loadDiffEngine().then(recheck).catch(recheck);
   const summary = grouped && engine ? summarize(view.state.doc) : null;
   const showDialog = !grouped || (!!engine && !summary);
   const hasMergeConflicts = checkForLocNodes(view, hostEl, { showDialog });
@@ -38,9 +45,12 @@ function check(view, hostEl, recheck) {
     renderReviewBar(view, summary);
     reviewing = view;
     canvasBus.diffReviewState.emit({ view, summary });
-  } else {
-    endReview(view);
+    return hasMergeConflicts;
   }
+  const finish = synced && engine && !grouped && !hasMergeConflicts
+    ? getFinishState(view.state) : null;
+  if (finish) renderResolvedBar(view, finish);
+  endReview(view, { keepBar: !!finish });
   return hasMergeConflicts;
 }
 
@@ -58,6 +68,9 @@ export function createMergeConflictsPlugin(onMergeConflictsChange, hostEl) {
   return new Plugin({
     view(editorView) {
       scheduleCheck(editorView);
+      const metadata = ySyncPluginKey.getState(editorView.state)?.doc?.getMap('daMetadata');
+      const onMetadata = () => scheduleCheck(editorView);
+      metadata?.observe(onMetadata);
       return {
         update(view, prevState) {
           if (view.state.doc !== prevState.doc) scheduleCheck(view);
@@ -66,6 +79,7 @@ export function createMergeConflictsPlugin(onMergeConflictsChange, hostEl) {
         destroy() {
           destroyed = true;
           clearTimeout(timer);
+          metadata?.unobserve(onMetadata);
           endReview(editorView);
         },
       };

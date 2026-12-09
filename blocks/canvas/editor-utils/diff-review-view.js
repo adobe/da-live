@@ -8,7 +8,15 @@ import {
 import { getNx2 } from '../../../scripts/utils.js';
 import { canvasBus } from '../utils/canvas-bus.js';
 import { getDiffLabels } from '../../edit/utils/helpers.js';
-import { applyResolution, getDiffEngine, hasDiffEngineFailed, loadDiffEngine, resetDiffEngineFailure } from '../../edit/prose/diff/diff-engine.js';
+import {
+  applyResolution,
+  finishMerge,
+  getDiffEngine,
+  getFinishState,
+  hasDiffEngineFailed,
+  loadDiffEngine,
+  resetDiffEngineFailure,
+} from '../../edit/prose/diff/diff-engine.js';
 import { hasGroupedMarkup } from './diff-review.js';
 
 const BASE_LABEL = 'Baseline version';
@@ -19,6 +27,7 @@ const REASON_TEXT = {
 };
 
 const THREE_WAY = new Set(['both-changed', null, undefined]);
+const KEPT_LOCAL = 'previously-kept-local';
 const DIFF_KEY = 'da-review-diff';
 const SHOW_KEY = 'da-review-show';
 export const SHOW = Object.freeze({ source: 'source', both: 'both', local: 'local' });
@@ -58,6 +67,7 @@ function el(tag, className, text) {
 
 export function groupTitle({ sides = [], kinds = [], reason } = {}, labels = getDiffLabels()) {
   const { local, upstream } = labels;
+  if (reason === KEPT_LOCAL) return `${upstream} changed again`;
   if (sides.length > 1) {
     return THREE_WAY.has(reason) ? `Changed in ${upstream} and ${local}` : `Different in ${upstream} and ${local}`;
   }
@@ -458,6 +468,8 @@ export function createReviewNodeViews(fallback) {
 }
 
 const bars = new WeakMap();
+const dismissed = new WeakMap();
+const MODE = Object.freeze({ conflicts: 'conflicts', resolved: 'resolved' });
 
 function focusGroup(view, id) {
   view.dom.querySelectorAll('.diff-group-card.is-current')
@@ -553,6 +565,57 @@ function buildAcceptAll(view, labels) {
   return wrap;
 }
 
+export function removeReviewBar(view) {
+  clearView(view);
+  bars.get(view)?.el.remove();
+  bars.delete(view);
+}
+
+function buildResolvedBar(view, state) {
+  const bar = el('div', 'diff-review-bar is-resolved');
+  bar.setAttribute('role', 'group');
+  bar.setAttribute('aria-label', 'Finish merge');
+  const status = el('div', 'diff-review-status');
+  status.setAttribute('role', 'status');
+  status.append(
+    el('p', 'diff-review-count', '✓ All conflicts resolved'),
+    el('p', 'diff-review-hint', 'Make any final edits, then finish.'),
+  );
+  state.noteEl = el('p', 'diff-review-note');
+  state.noteEl.setAttribute('aria-live', 'polite');
+  state.noteEl.hidden = true;
+  state.finishEl = el('button', 'diff-review-finish nx-btn-primary nx-btn-sm', 'Finish merge');
+  state.finishEl.type = 'button';
+  state.dismissEl = el('button', 'diff-review-dismiss nx-action-btn nx-btn-sm', 'Dismiss');
+  state.dismissEl.type = 'button';
+  state.dismissEl.hidden = true;
+  state.finishEl.addEventListener('click', () => {
+    const { pending } = finishMerge(view);
+    if (!pending.length) {
+      removeReviewBar(view);
+      view.focus();
+      return;
+    }
+    state.finished = getFinishState(view.state)?.value;
+    state.noteEl.textContent = pending.length === 1
+      ? '1 change will be asked again on the next rollout.'
+      : `${pending.length} changes will be asked again on the next rollout.`;
+    state.noteEl.hidden = false;
+    state.finishEl.hidden = true;
+    state.dismissEl.hidden = false;
+    state.dismissEl.focus();
+  });
+  state.dismissEl.addEventListener('click', () => {
+    dismissed.set(view, state.finished);
+    removeReviewBar(view);
+    view.focus();
+  });
+  const actions = el('div', 'diff-review-finish-actions');
+  actions.append(state.noteEl, state.finishEl, state.dismissEl);
+  bar.append(status, actions);
+  return bar;
+}
+
 function buildBar(view, state) {
   const bar = el('div', 'diff-review-bar');
   bar.setAttribute('role', 'group');
@@ -577,22 +640,37 @@ function buildBar(view, state) {
   return bar;
 }
 
-export function renderReviewBar(view, summary) {
+function mountBar(view, mode, build) {
   let state = bars.get(view);
-  if (!state) {
-    state = { index: -1 };
-    state.el = buildBar(view, state);
+  if (state?.mode !== mode) {
+    state?.el.remove();
+    clearView(view);
+    state = { mode, index: -1 };
+    state.el = build(view, state);
     bars.set(view, state);
   }
+  if (!state.el.isConnected) view.dom.parentNode?.insertBefore(state.el, view.dom);
+  return state;
+}
+
+export function renderReviewBar(view, summary) {
+  const state = mountBar(view, MODE.conflicts, buildBar);
   state.summary = summary;
   const count = summary.groups.length;
   state.countEl.textContent = count === 1 ? '1 conflict' : `${count} conflicts`;
   if (state.index >= count) state.index = count - 1;
-  if (!state.el.isConnected) view.dom.parentNode?.insertBefore(state.el, view.dom);
 }
 
-export function removeReviewBar(view) {
-  clearView(view);
-  bars.get(view)?.el.remove();
-  bars.delete(view);
+export function renderResolvedBar(view, { value }) {
+  if (dismissed.get(view) === value) {
+    removeReviewBar(view);
+    return;
+  }
+  dismissed.delete(view);
+  const state = mountBar(view, MODE.resolved, buildResolvedBar);
+  if (state.finished === undefined || state.finished === value) return;
+  state.finished = undefined;
+  state.noteEl.hidden = true;
+  state.finishEl.hidden = false;
+  state.dismissEl.hidden = true;
 }

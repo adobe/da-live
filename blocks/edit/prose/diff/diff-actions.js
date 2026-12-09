@@ -7,7 +7,7 @@ import {
   createTooltip,
   getDiffLabels,
 } from '../../utils/helpers.js';
-import { applyResolution, loadDiffEngine } from './diff-engine.js';
+import { loadDiffEngine, resolveAndFinish } from './diff-engine.js';
 
 function createCompositeButton({
   label, id, handler, variant, tooltip, switchTooltip, isActive = false,
@@ -95,7 +95,7 @@ async function handleSingleNode(view, getPos, isValidPosition, isLocNode, pick) 
     const { CHOICE } = await loadDiffEngine();
     const pos = currentLocPos(view, getPos, isValidPosition, isLocNode);
     if (pos === null) return;
-    applyResolution(view, 'resolveMarkers', { positions: [pos], choice: pick(CHOICE) });
+    resolveAndFinish(view, 'resolveMarkers', { positions: [pos], choice: pick(CHOICE) });
   } catch (error) {
     // eslint-disable-next-line no-console
     console.warn('Error resolving single loc node:', error);
@@ -177,7 +177,7 @@ async function handleOperation(context, pick) {
   }
 
   const { deletedPos, addedPos } = currentPair;
-  applyResolution(view, 'resolveMarkers', { positions: [deletedPos, addedPos], choice: pick(CHOICE) });
+  resolveAndFinish(view, 'resolveMarkers', { positions: [deletedPos, addedPos], choice: pick(CHOICE) });
 }
 
 export function handleKeepDeleted(context) {

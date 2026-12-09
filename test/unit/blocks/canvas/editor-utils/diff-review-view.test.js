@@ -1,5 +1,6 @@
 import { expect } from '@esm-bundle/chai';
-import { Y, yDocToProsemirror } from 'da-y-wrapper';
+import sinon from 'sinon';
+import { Y, yDocToProsemirror, yUndo } from 'da-y-wrapper';
 import { aem2doc, getSchema } from 'da-parser';
 import {
   createReviewNodeViews,
@@ -140,6 +141,9 @@ describe('diff-review-view', () => {
       expect(groupTitle({ sides: ['local'], kinds: ['removed'] })).to.equal('Removed in Upstream, edited in Local');
       expect(groupTitle({ sides: ['source', 'local'] }, { local: 'Canada', upstream: 'Global' }))
         .to.equal('Changed in Global and Canada');
+      expect(groupTitle({ ...both, reason: 'previously-kept-local' })).to.equal('Upstream changed again');
+      expect(groupTitle({ sides: ['source'], reason: 'previously-kept-local' }, { local: 'Canada', upstream: 'Global' }))
+        .to.equal('Global changed again');
     });
 
     it('explains only the fallback reasons', () => {
@@ -557,6 +561,133 @@ ${pair('n1', '<ul><li><p>Rule source</p><hr></li></ul>', '<ul><li><p>Rule local<
       } finally {
         style.remove();
       }
+    });
+  });
+
+  describe('finish merge', function finishMerge() {
+    this.timeout(5000);
+    const SYNC_STATE = '1|/org/site/page.html|v2,v1|316884cf42fb;#g1;df4895ef2fd9;#g2|g1=37fb48bca8de@1>2bf89ad4091d;g2=efe074647046@1>b5fe185d54a7';
+    const metadataEl = `<div class="da-metadata"><div><div>syncstate</div><div>${SYNC_STATE.replaceAll('>', '&gt;')}</div></div></div>`;
+    const SYNCED = `<body><header></header><main><div>
+<da-diff-deleted data-mdast="ignore" data-diff-group="g1" data-diff-side="source" data-diff-kind="changed" data-diff-reason="both-changed"><p>Alpha upstream</p></da-diff-deleted><p da-diff-added="" data-diff-group="g1" data-diff-side="local" data-diff-kind="changed">Alpha local</p>
+<p>Bravo</p>
+<da-diff-deleted data-mdast="ignore" data-diff-group="g2" data-diff-side="source" data-diff-kind="changed" data-diff-reason="both-changed"><p>Charlie upstream</p></da-diff-deleted><p da-diff-added="" data-diff-group="g2" data-diff-side="local" data-diff-kind="changed">Charlie local</p>
+</div></main>${metadataEl}<footer></footer></body>`;
+    const REOPENED = `<body><header></header><main><div>
+<p>Alpha local</p><p>Bravo</p><p>Charlie local</p>
+</div></main>${metadataEl}<footer></footer></body>`;
+
+    let engine;
+    const host = () => editor.view.dom.parentNode;
+    const bar = () => host().querySelector('.diff-review-bar');
+    const finish = () => bar().querySelector('.diff-review-finish');
+    const syncState = () => engine.parseSyncState(editor.ydoc.getMap('daMetadata').get('syncstate'));
+    const resolveAll = async () => {
+      card(editor.view, 'g1').querySelector('.is-choose-mine').click();
+      card(editor.view, 'g2').querySelector('.is-choose-source').click();
+      await waitFor(600);
+    };
+
+    beforeEach(async () => {
+      engine = await loadDiffEngine();
+    });
+
+    afterEach(() => sinon.restore());
+
+    it('offers no finish while cards are open', async () => {
+      editor = await openEditor(SYNCED, { withPlugin: true });
+      await waitFor(600);
+      expect(bar().querySelector('.diff-review-count').textContent).to.equal('2 conflicts');
+      expect(host().querySelector('.diff-review-finish')).to.equal(null);
+      card(editor.view, 'g1').querySelector('.is-choose-mine').click();
+      await waitFor(600);
+      expect(bar().querySelector('.diff-review-count').textContent).to.equal('1 conflict');
+      expect(host().querySelector('.diff-review-finish')).to.equal(null);
+    });
+
+    it('shows the resolved state once the last card is resolved', async () => {
+      editor = await openEditor(SYNCED, { withPlugin: true });
+      await waitFor(600);
+      await resolveAll();
+      expect(bar().classList.contains('is-resolved')).to.equal(true);
+      expect(bar().querySelector('.diff-review-count').textContent).to.equal('✓ All conflicts resolved');
+      expect(bar().querySelector('.diff-review-hint').textContent).to.equal('Make any final edits, then finish.');
+      expect(finish().textContent).to.equal('Finish merge');
+      expect(finish().classList.contains('nx-btn-primary')).to.equal(true);
+      expect(bar().querySelector('.diff-review-show')).to.equal(null);
+      expect(host().dataset.reviewShow).to.equal(undefined);
+      expect(host().querySelectorAll('.diff-review-bar')).to.have.length(1);
+    });
+
+    it('shows the same resolved state on a page reopened with pending entries', async () => {
+      editor = await openEditor(REOPENED, { withPlugin: true });
+      await waitFor(600);
+      expect(bar().classList.contains('is-resolved')).to.equal(true);
+      expect(bar().querySelector('.diff-review-count').textContent).to.equal('✓ All conflicts resolved');
+      expect(finish().hidden).to.equal(false);
+    });
+
+    it('commits in one transaction, removes the bar, and comes back on undo', async () => {
+      editor = await openEditor(SYNCED, { withPlugin: true });
+      await waitFor(600);
+      await resolveAll();
+      const commit = sinon.spy(engine, 'commitReview');
+      let transactions = 0;
+      const count = () => { transactions += 1; };
+      editor.ydoc.on('afterTransaction', count);
+      finish().click();
+      editor.ydoc.off('afterTransaction', count);
+      expect(commit.calledOnce).to.equal(true);
+      expect(commit.firstCall.args[0].metadata).to.equal(editor.ydoc.getMap('daMetadata'));
+      expect(commit.firstCall.returnValue).to.deep.equal({ committed: ['g1', 'g2'], pending: [] });
+      expect(transactions).to.equal(1);
+      expect(bar()).to.equal(null);
+      expect(syncState().pending).to.deep.equal({});
+      await waitFor(600);
+      expect(bar()).to.equal(null);
+      expect(yUndo(editor.view.state)).to.equal(true);
+      expect(Object.keys(syncState().pending)).to.deep.equal(['g1', 'g2']);
+      expect(editor.view.state.doc.textContent).to.include('Charlie upstream');
+      await waitFor(600);
+      expect(bar().classList.contains('is-resolved')).to.equal(true);
+    });
+
+    it('notes changes left for the next rollout and can be dismissed', async () => {
+      editor = await openEditor(SYNCED, { withPlugin: true });
+      await waitFor(600);
+      await resolveAll();
+      let bravo;
+      editor.view.state.doc.descendants((node, pos) => {
+        if (node.textContent === 'Bravo' && node.type.name === 'paragraph') bravo = pos;
+        return bravo === undefined;
+      });
+      editor.view.dispatch(editor.view.state.tr.insertText(' edited', bravo + 6));
+      await waitFor(600);
+      finish().click();
+      const note = bar().querySelector('.diff-review-note');
+      expect(note.hidden).to.equal(false);
+      expect(note.textContent).to.equal('2 changes will be asked again on the next rollout.');
+      expect(finish().hidden).to.equal(true);
+      await waitFor(600);
+      expect(note.isConnected).to.equal(true);
+      expect(note.hidden).to.equal(false);
+      const dismiss = bar().querySelector('.diff-review-dismiss');
+      expect(dismiss.hidden).to.equal(false);
+      dismiss.click();
+      expect(bar()).to.equal(null);
+      await waitFor(600);
+      expect(bar()).to.equal(null);
+    });
+
+    it('updates when a collaborator changes the sync state', async () => {
+      editor = await openEditor(REOPENED.replace(metadataEl, ''), { withPlugin: true });
+      await waitFor(600);
+      expect(bar()).to.equal(null);
+      const remote = new Y.Doc();
+      remote.getMap('daMetadata').set('syncstate', SYNC_STATE);
+      Y.applyUpdate(editor.ydoc, Y.encodeStateAsUpdate(remote));
+      await waitFor(600);
+      expect(bar().classList.contains('is-resolved')).to.equal(true);
     });
   });
 });
