@@ -27,7 +27,6 @@ const REASON_TEXT = {
 };
 
 const THREE_WAY = new Set(['both-changed', null, undefined]);
-const KEPT_LOCAL = 'previously-kept-local';
 const DIFF_KEY = 'da-review-diff';
 const SHOW_KEY = 'da-review-show';
 export const SHOW = Object.freeze({ source: 'source', both: 'both', local: 'local' });
@@ -67,7 +66,6 @@ function el(tag, className, text) {
 
 export function groupTitle({ sides = [], kinds = [], reason } = {}, labels = getDiffLabels()) {
   const { local, upstream } = labels;
-  if (reason === KEPT_LOCAL) return `${upstream} changed again`;
   if (sides.length > 1) {
     return THREE_WAY.has(reason) ? `Changed in ${upstream} and ${local}` : `Different in ${upstream} and ${local}`;
   }

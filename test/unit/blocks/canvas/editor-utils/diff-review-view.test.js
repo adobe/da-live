@@ -141,9 +141,6 @@ describe('diff-review-view', () => {
       expect(groupTitle({ sides: ['local'], kinds: ['removed'] })).to.equal('Removed in Upstream, edited in Local');
       expect(groupTitle({ sides: ['source', 'local'] }, { local: 'Canada', upstream: 'Global' }))
         .to.equal('Changed in Global and Canada');
-      expect(groupTitle({ ...both, reason: 'previously-kept-local' })).to.equal('Upstream changed again');
-      expect(groupTitle({ sides: ['source'], reason: 'previously-kept-local' }, { local: 'Canada', upstream: 'Global' }))
-        .to.equal('Global changed again');
     });
 
     it('explains only the fallback reasons', () => {

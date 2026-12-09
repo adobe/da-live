@@ -54,7 +54,8 @@ export const hasSyncState = (state) => !!syncStateOf(state);
 
 export function getFinishState(state) {
   const value = syncStateOf(state);
-  const stored = value && engine?.parseSyncState(value);
+  const metadata = ydocOf(state)?.getMap('daMetadata');
+  const stored = value && engine?.getSyncState(metadata);
   const pending = Object.keys(stored?.pending ?? {});
   if (!pending.length) return null;
   const open = new Set(engine.groups(state.doc).map(({ id }) => id));

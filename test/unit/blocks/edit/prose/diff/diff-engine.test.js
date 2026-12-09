@@ -208,3 +208,60 @@ describe('finish merge with the da-merge bundle', () => {
     expect(getFinishState(editor.view.state)).to.equal(null);
   });
 });
+
+describe('finish merge on a page with rolloutbase too', () => {
+  const ROLLOUT_BASE = '/org/site/page.html|316884cf42fb,2bf89ad4091d,df4895ef2fd9,b5fe185d54a7';
+  const STATE = '1|/org/site/page.html|v2,v1|316884cf42fb;#g1;df4895ef2fd9;#g2|g1=37fb48bca8de@1>2bf89ad4091d;g2=efe074647046@1>b5fe185d54a7';
+
+  let editor;
+  let engine;
+  let syncState;
+  const metadata = () => editor.ydoc.getMap('daMetadata');
+  const stored = (key) => (metadata().get(key) || '').split(',').filter(Boolean);
+  const parsed = () => engine.parseSyncState(metadata().get('syncstate'));
+
+  before(async () => {
+    engine = await loadDiffEngine();
+    syncState = `${STATE}|${engine.getDiffHash(ROLLOUT_BASE)}`;
+  });
+
+  beforeEach(async () => {
+    const page = `<body><header></header><main><div>
+<da-diff-deleted data-mdast="ignore" data-diff-group="g1" data-diff-side="source" data-diff-kind="changed" data-diff-reason="both-changed"><p>Alpha upstream</p></da-diff-deleted><p da-diff-added="" data-diff-group="g1" data-diff-side="local" data-diff-kind="changed">Alpha local</p>
+<p>Bravo</p>
+<da-diff-deleted data-mdast="ignore" data-diff-group="g2" data-diff-side="source" data-diff-kind="changed" data-diff-reason="both-changed"><p>Charlie upstream</p></da-diff-deleted><p da-diff-added="" data-diff-group="g2" data-diff-side="local" data-diff-kind="changed">Charlie local</p>
+</div></main><div class="da-metadata"><div><div>syncstate</div><div>${syncState.replaceAll('>', '&gt;')}</div></div><div><div>rolloutbase</div><div>${ROLLOUT_BASE}</div></div></div><footer></footer></body>`;
+    const ydoc = new Y.Doc();
+    aem2doc(page, ydoc);
+    editor = await createTestEditor({ doc: yDocToProsemirror(getSchema(), ydoc), ydoc });
+    initDaMetadata(ydoc.getMap('daMetadata'));
+  });
+
+  afterEach(() => destroyEditor(editor));
+
+  it('records review hashes on resolve and still finishes the merge', () => {
+    resolveAndFinish(editor.view, 'resolve', { groupId: 'g1', choice: engine.CHOICE.mine });
+    expect(stored('acceptedHashes')).to.deep.equal([hashOf(engine, '<p>Alpha local</p>')]);
+    expect(stored('rejectedHashes')).to.deep.equal([hashOf(engine, '<p>Alpha upstream</p>')]);
+    expect(Object.keys(parsed().pending)).to.deep.equal(['g1', 'g2']);
+    resolveAndFinish(editor.view, 'resolve', { groupId: 'g2', choice: engine.CHOICE.source });
+    expect(stored('acceptedHashes')).to.have.members([
+      hashOf(engine, '<p>Alpha local</p>'),
+      hashOf(engine, '<p>Charlie upstream</p>'),
+    ]);
+    expect(Object.keys(parsed().pending)).to.deep.equal([]);
+    expect(parsed().rolloutBaseHash).to.equal(engine.getDiffHash(ROLLOUT_BASE));
+    expect(metadata().get('rolloutbase')).to.equal(ROLLOUT_BASE);
+    expect(getFinishState(editor.view.state)).to.equal(null);
+  });
+
+  it('offers no finish once an app that knows only rolloutbase wrote the page', () => {
+    applyResolution(editor.view, 'resolve', { groupId: 'g1', choice: engine.CHOICE.mine });
+    applyResolution(editor.view, 'resolve', { groupId: 'g2', choice: engine.CHOICE.source });
+    expect(getFinishState(editor.view.state)).to.deep.equal({ value: syncState, pending: ['g1', 'g2'] });
+    metadata().set('rolloutbase', `${ROLLOUT_BASE},aaaaaaaaaaaa`);
+    expect(getFinishState(editor.view.state)).to.equal(null);
+    metadata().delete('rolloutbase');
+    expect(getFinishState(editor.view.state)).to.equal(null);
+  });
+});
