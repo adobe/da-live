@@ -1,3 +1,10 @@
+# [1.43.0](https://github.com/adobe/da-live/compare/v1.42.6...v1.43.0) (2026-12-09)
+
+
+### Features
+
+* site config to disable local image uploads in the canvas ([#1848](https://github.com/adobe/da-live/issues/1848)) ([fe5b976](https://github.com/adobe/da-live/commit/fe5b97635fa2f75f1989d805dfa7ba05acd97608)), closes [#1395](https://github.com/adobe/da-live/issues/1395)
+
 ## [1.42.6](https://github.com/adobe/da-live/compare/v1.42.5...v1.42.6) (2026-12-09)
 
 
