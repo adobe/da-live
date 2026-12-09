@@ -184,13 +184,13 @@
 }
 
 /* The error text of a short asset card sits below it, so the menu is centered on the card
-   instead: (54px - 24px) / 2. */
+   instead: (64px - 24px) / 2. */
 .editor-root .form-array-item-input-row:has(> ew-form-asset[compact]) {
   align-items: flex-start;
 }
 
 .editor-root .form-array-item-input-row:has(> ew-form-asset[compact]) > .form-array-item-actions {
-  padding-top: 15px;
+  padding-top: 20px;
 }
 
 .schema-issues-list {
