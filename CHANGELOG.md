@@ -1,3 +1,10 @@
+## [1.44.1](https://github.com/adobe/da-live/compare/v1.44.0...v1.44.1) (2026-12-09)
+
+
+### Bug Fixes
+
+* **browse:** refuse to delete helix 6 sites and say why ([#1859](https://github.com/adobe/da-live/issues/1859)) ([a3b5701](https://github.com/adobe/da-live/commit/a3b5701ab479439e8a914547b355cbc9160820e5))
+
 # [1.44.0](https://github.com/adobe/da-live/compare/v1.43.0...v1.44.0) (2026-12-09)
 
 
