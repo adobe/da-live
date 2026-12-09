@@ -1,5 +1,6 @@
 import { getNx, getNx2Api } from '../../../scripts/utils.js';
-import { buildCompareDom } from '../../shared/version/compare.js';
+import { buildCompareDom, domToHtml } from '../../shared/version/compare.js';
+import { htmlToProse } from '../../edit/utils/helpers.js';
 import { isRequestId } from '../../shared/utils.js';
 import { canvasBus } from '../utils/canvas-bus.js';
 
@@ -114,7 +115,9 @@ export async function readSourceContent(context, { api } = {}) {
   const path = `/${context.path.replace(/^\//, '').replace(/\.html$/, '')}.html`;
   const response = await source.get({ org, site, path, cachebust: true });
   if (!response.ok) throw new Error(`Could not load source content for ${path} (${response.status}).`);
-  return { html: await response.text() };
+  // Convert stored source into the editor's document shape (blocks as tables), matching
+  // document, preview and live operands and version history's fetchVersionHtml.
+  return { html: domToHtml(htmlToProse(await response.text()).dom) };
 }
 
 export function installComparison({

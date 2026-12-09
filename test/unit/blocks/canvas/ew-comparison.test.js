@@ -628,7 +628,7 @@ describe('comparison content normalization', () => {
     for (const path of ['/.snapshots/change/page.html', '/.snapshots/change/page']) {
       // eslint-disable-next-line no-await-in-loop
       expect(await comparison.readSourceContent({ org: 'example', site: 'site', path }, { api }))
-        .to.deep.equal({ html: '<main><p>Saved HTML</p></main>' });
+        .to.deep.equal({ html: '<p>Saved HTML</p>' });
     }
     expect(requests).to.deep.equal(Array(2).fill({ org: 'example', site: 'site', path: '/.snapshots/change/page.html', cachebust: true }));
     api.source.get = async () => new Response('', { status: 404 });
@@ -637,6 +637,37 @@ describe('comparison content normalization', () => {
       await comparison.readSourceContent({ ...page, path: '/missing.html' }, { api });
     } catch (caught) { error = caught; }
     expect(error?.message).to.include('/missing.html (404)');
+  });
+
+  it('converts source blocks into document tables so block changes are compared', async () => {
+    const { buildCompareDom, docToHtml } = await import('../../../../blocks/shared/version/compare.js');
+    const block = (name) => `<body><main><div><div class="${name}"><div><div><p>Card title</p></div></div></div><p>After</p></div></main></body>`;
+    const sourceApi = (html) => ({ source: { get: async () => new Response(html) } });
+    const read = async (html) => {
+      const result = await comparison.readSourceContent(page, { api: sourceApi(html) });
+      return result.html;
+    };
+    const diff = async (a, b) => (await buildCompareDom({
+      htmlA: comparison.normalizeComparisonHtml(a, page),
+      htmlB: comparison.normalizeComparisonHtml(b, page),
+      closeOnOutsideClick: false,
+    })).dom;
+
+    const source = await read(block('cards dark'));
+    expect(source).to.include('<table');
+    expect(source).to.include('cards (dark)');
+
+    const { aem2doc, getSchema, yDocToProsemirror } = await import('da-parser');
+    const { Y } = await import('da-y-wrapper');
+    const ydoc = new Y.Doc();
+    aem2doc(block('cards dark'), ydoc);
+    const schema = getSchema();
+    const documentHtml = docToHtml({ state: { schema, doc: yDocToProsemirror(schema, ydoc) } });
+    expect((await diff(source, documentHtml)).querySelector('ins, del')).to.equal(null);
+
+    const renamed = await diff(source, await read(block('columns')));
+    expect(renamed.querySelector('del')?.textContent).to.include('cards');
+    expect(renamed.querySelector('ins')?.textContent).to.include('columns');
   });
 
   it('keeps top-level separators when serializing document blocks', async () => {
