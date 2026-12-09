@@ -73,6 +73,7 @@ export function createLimiter({
     signal?.throwIfAborted();
     await acquire(signal);
     try {
+      signal?.throwIfAborted();
       while (delay() > 0) {
         // eslint-disable-next-line no-await-in-loop
         await wait(delay(), signal);
@@ -105,20 +106,29 @@ export async function withRetry(task, {
 }) {
   const pausedFor = limit.pausedFor();
   if (pausedFor > 0 && !signal?.aborted) onPause?.(pausedFor);
+  // Pause inside the task, so the pause holds before limit() frees the slot for a queued call.
+  const pausing = async () => {
+    try {
+      const resp = await task();
+      if (resp?.status === 429) limit.pause(getPauseMs(resp));
+      return resp;
+    } catch (e) {
+      if (e instanceof TypeError) limit.pause(PAUSE_MS);
+      throw e;
+    }
+  };
   for (let attempt = 0; ; attempt += 1) {
     let resp;
     let error;
     try {
       // eslint-disable-next-line no-await-in-loop
-      resp = await limit(task, { cost, signal });
+      resp = await limit(pausing, { cost, signal });
     } catch (e) {
       if (!(e instanceof TypeError)) throw e;
       error = e;
     }
     if (!error && resp?.status !== 429) return resp;
-    const ms = error ? PAUSE_MS : getPauseMs(resp);
-    limit.pause(ms);
-    onPause?.(ms);
+    onPause?.(limit.pausedFor());
     if (attempt >= retries) {
       if (error) throw error;
       return resp;
