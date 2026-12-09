@@ -1,5 +1,6 @@
 import { expect } from '@esm-bundle/chai';
 import sinon from 'sinon';
+import '../../../setup-nx.js';
 import { Y, yDocToProsemirror } from 'da-y-wrapper';
 import { aem2doc, getSchema } from 'da-parser';
 import { createMergeConflictsPlugin } from '../../../../../blocks/canvas/editor-utils/prose-merge-conflicts.js';

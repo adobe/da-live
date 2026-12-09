@@ -5,13 +5,14 @@ import {
   yUndoPluginKey,
 } from 'da-y-wrapper';
 import * as parser from 'da-parser';
+import { getNx } from '../../../../scripts/utils.js';
 
 let engine;
 let loading;
 let failed = false;
 
 export function loadDiffEngine() {
-  loading ??= import('../../../../deps/da-merge/dist/resolve.js')
+  loading ??= import(`${getNx()}/deps/da-merge/dist/resolve.js`)
     .then((mod) => {
       const adapter = mod.createParserAdapter({ parser, Y, EditorState });
       engine = { ...mod, ...mod.createResolve({ DOMParser, ...adapter }) };

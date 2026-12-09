@@ -1,4 +1,5 @@
 import { expect } from '@esm-bundle/chai';
+import '../../../../setup-nx.js';
 import {
   getCurrentLocNodePair,
   handleDeleteSingleNode,

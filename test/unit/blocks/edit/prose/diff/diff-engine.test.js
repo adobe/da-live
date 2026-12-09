@@ -1,4 +1,5 @@
 import { expect } from '@esm-bundle/chai';
+import '../../../../setup-nx.js';
 import { Y, yDocToProsemirror, yUndo } from 'da-y-wrapper';
 import { aem2doc, getSchema } from 'da-parser';
 import { initDaMetadata } from '../../../../../../blocks/edit/utils/helpers.js';
