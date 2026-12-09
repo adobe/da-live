@@ -2,7 +2,7 @@ import { render } from 'da-lit';
 import { getNx, getNx2, getNx2Api, setPageTitle } from '../../scripts/utils.js';
 import { EMPTY_DOC } from '../shared/utils.js';
 import { renderEmptyList, EMPTY_LIST_CSS } from '../shared/empty-list.js';
-import { getCommentsBridge } from './editor-utils/comments-bridge.js';
+import { composeComment } from './editor-utils/comments-bridge.js';
 import { initPreflightResponder } from './editor-utils/preflight-responder.js';
 import {
   normalizeCanvasEditorView,
@@ -271,10 +271,7 @@ document.addEventListener('keydown', (e) => {
 
 canvasBus.newVersionRequest.subscribe(openNewVersionRow);
 
-canvasBus.commentComposeRequest.subscribe(() => {
-  getCommentsBridge().controller?.requestCompose();
-  openPanelSection(TOOL_PANEL_SECTION, 'comments');
-});
+canvasBus.commentComposeRequest.subscribe(composeComment);
 
 export default async function decorate(block) {
   const { org, site } = hashState();

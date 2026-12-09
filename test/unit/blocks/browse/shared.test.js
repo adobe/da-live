@@ -1,4 +1,5 @@
 import { expect } from '@esm-bundle/chai';
+import '../../setup-nx.js';
 import getEditPath from '../../../../blocks/shared/da-file-item/edit-path.js';
 
 describe('browse/shared getEditPath', () => {

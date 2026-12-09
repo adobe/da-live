@@ -125,5 +125,32 @@ describe('tableSelectHandle Plugin', () => {
 
       viewReturn.destroy();
     });
+
+    it('positions handle at the table when content sits above the editor', () => {
+      container.style.position = 'relative';
+      const overlay = document.createElement('div');
+      overlay.style.height = '58px';
+      container.insertBefore(overlay, editorDom);
+
+      const viewReturn = plugin.spec.view(mockEditorView);
+
+      const tableWrapper = document.createElement('div');
+      tableWrapper.className = 'tableWrapper';
+      tableWrapper.style.height = '100px';
+      tableWrapper.appendChild(document.createElement('table'));
+      editorDom.appendChild(tableWrapper);
+
+      const event = new MouseEvent('mouseover', { bubbles: true });
+      Object.defineProperty(event, 'target', { value: tableWrapper });
+      editorDom.dispatchEvent(event);
+
+      const handle = container.querySelector('.table-select-handle');
+      const wrapperRect = tableWrapper.getBoundingClientRect();
+      const containerRect = container.getBoundingClientRect();
+      expect(parseFloat(handle.style.top)).to.equal(wrapperRect.top - containerRect.top + 6);
+      expect(parseFloat(handle.style.top)).to.be.at.least(58);
+
+      viewReturn.destroy();
+    });
   });
 });

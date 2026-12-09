@@ -63,9 +63,9 @@ export default class DaList extends DaListBase {
     await import('../../../shared/da-confirm-dialog/da-confirm-dialog.js');
   }
 
-  renderDialog({ title, message, action, onClose }, content) {
+  renderDialog({ title, message, action, onClose, hideCancel }, content) {
     return html`
-      <da-confirm-dialog title=${title} .message=${message} .action=${action} @close=${onClose}>
+      <da-confirm-dialog title=${title} .message=${message} .action=${action} .hideCancel=${hideCancel} @close=${onClose}>
         ${content}
       </da-confirm-dialog>
     `;
@@ -73,14 +73,19 @@ export default class DaList extends DaListBase {
 
   renderYesInput() {
     return html`
-      <input
-        class="nx-input"
-        type="text"
-        placeholder="YES"
-        autofocus
-        @input=${this.upperCaseConfirm}
-        aria-label="Type YES to confirm"
-        value=${this._confirmText ?? ''}>
+      <div class="nx-form-field ${this._confirmError ? 'nx-field-error' : ''}">
+        <input
+          class="nx-input"
+          type="text"
+          placeholder="YES"
+          autofocus
+          @input=${this.handleConfirmInput}
+          aria-label="Type YES to confirm"
+          aria-invalid=${this._confirmError ? 'true' : 'false'}
+          aria-describedby=${this._confirmError ? 'confirm-error' : nothing}
+          value=${this._confirmText ?? ''}>
+        <span id="confirm-error" class="nx-input-error-msg" role="alert">${this._confirmError}</span>
+      </div>
     `;
   }
 
