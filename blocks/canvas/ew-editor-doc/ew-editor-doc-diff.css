@@ -281,34 +281,26 @@
 }
 
 .ew-editor-doc-mount .diff-group-side {
-  padding: 8px;
+  background: var(--s2-gray-50);
+  border: 1px solid var(--s2-gray-300);
   border-radius: var(--s2-corner-radius-400);
   overflow-x: auto;
-
-  &.is-source {
-    --diff-side-color: #3a84bf;
-    --diff-side-label: #23557a;
-
-    background-color: rgb(70 130 180 / 20%);
-  }
-
-  &.is-local {
-    --diff-side-color: #7c1dcb;
-
-    background-color: rgb(144 42 222 / 20%);
-  }
 
   &.is-empty {
     display: flex;
     flex-direction: column;
     background-color: transparent;
-    border: 2px dashed var(--diff-side-color);
+    border-style: dashed;
   }
+}
+
+.ew-editor-doc-mount :is(.diff-group-side-content, .diff-group-side-diff) {
+  padding: 12px;
 }
 
 .ew-editor-doc-mount .diff-group-side-empty {
   margin: auto;
-  padding: 16px 0;
+  padding: 16px 12px;
   color: var(--s2-gray-700);
   font-style: italic;
   user-select: none;
@@ -388,15 +380,23 @@
 }
 
 .ew-editor-doc-mount .diff-group-side-label {
-  align-self: flex-start;
-  width: fit-content;
-  margin: 0 0 8px;
-  padding: 2px 8px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 6px 12px;
   font-size: var(--s2-component-s-regular-font-size, 0.875rem);
   font-weight: 700;
-  color: #fff;
-  background: var(--diff-side-label, var(--diff-side-color));
-  border-radius: var(--s2-corner-radius-400);
+  color: var(--s2-gray-800);
+  background: var(--s2-gray-100);
+  border-bottom: 1px solid var(--s2-gray-300);
+
+  & svg {
+    width: 16px;
+    height: 16px;
+    flex: none;
+    fill: currentcolor;
+  }
 }
 
 .ew-editor-doc-mount .diff-group-actions {
@@ -408,27 +408,12 @@
   margin-top: 8px;
   padding: 8px 0 0;
   background: var(--s2-gray-25);
-
-  & .is-choose-mine {
-    --diff-side-color: #7c1dcb;
-  }
-
-  & .is-choose-source {
-    --diff-side-color: #3a84bf;
-  }
-}
-
-.ew-editor-doc-mount .diff-group-action-swatch {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--diff-side-color);
-}
-
-.ew-editor-doc-mount li:has(> .diff-group-member):not(:has(> :not(.diff-group-member))) {
-  display: none;
 }
 
 .ew-editor-doc-mount li:has(> .diff-group-card) {
   list-style: none;
+}
+
+.ew-editor-doc-mount li:has(> .diff-group-member):not(:has(> :not(.diff-group-member))) {
+  display: none;
 }

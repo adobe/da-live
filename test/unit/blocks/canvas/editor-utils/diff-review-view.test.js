@@ -167,13 +167,23 @@ describe('diff-review-view', () => {
       expect(g1.querySelector('.is-source').textContent).to.include('Alpha source');
       expect(g1.querySelector('.is-source').textContent).to.include('Yankee source');
       expect(g1.querySelector('.is-local').textContent).to.include('Alpha local');
+      const sideLabels = [...g1.querySelectorAll('.diff-group-side-label')];
+      expect(sideLabels.map((label) => label.textContent)).to.deep.equal(['Upstream', 'Local']);
+      expect(sideLabels.map((label) => label.querySelector('use').getAttribute('href'))).to.deep.equal([
+        '/img/icons/s2-icon-filetext-20-n.svg#icon',
+        '/img/icons/s2-icon-fileuser-20-n.svg#icon',
+      ]);
+      expect(sideLabels.every((label) => label.querySelector('svg').getAttribute('aria-hidden') === 'true')).to.equal(true);
       const base = g1.querySelector('details.diff-group-base');
       expect(base.open).to.equal(false);
-      expect(base.querySelector('summary').textContent).to.equal('Last rollout');
+      expect(base.querySelector('summary').textContent).to.equal('Baseline version');
       expect(base.textContent).to.include('Alpha base');
       expect(base.previousElementSibling.matches('.diff-group-sides')).to.equal(true);
       expect(base.nextElementSibling.matches('.diff-group-reason')).to.equal(true);
       expect(buttons(g1)).to.deep.equal(['Accept Upstream', 'Preserve Local', 'Keep both']);
+      expect(g1.querySelector('.is-choose-source').classList.contains('nx-btn-primary')).to.equal(true);
+      expect(g1.querySelector('.is-choose-mine').classList.contains('nx-btn-primary')).to.equal(true);
+      expect(g1.querySelector('.is-choose-both').classList.contains('nx-btn-outline')).to.equal(true);
     });
 
     it('offers no keep both for a one-sided group', () => {
@@ -228,7 +238,7 @@ describe('diff-review-view', () => {
     const diff = (id, cls) => card(editor.view, id).querySelector(`.${cls} .diff-group-side-diff`);
     const text = (el, tag) => [...el.querySelectorAll(tag)].map((n) => n.textContent).join(' ');
 
-    it('diffs each side against the last rollout when there is one', () => {
+    it('diffs each side against the baseline version when there is one', () => {
       const source = diff('g1', 'is-source');
       expect(text(source, 'del')).to.include('base');
       expect(text(source, 'ins')).to.include('source');
@@ -236,11 +246,11 @@ describe('diff-review-view', () => {
       const local = diff('g1', 'is-local');
       expect(text(local, 'del')).to.include('base');
       expect(text(local, 'ins')).to.include('local');
-      expect(source.getAttribute('aria-label')).to.equal('Changes from Last rollout to Upstream');
-      expect(local.getAttribute('aria-label')).to.equal('Changes from Last rollout to Local');
+      expect(source.getAttribute('aria-label')).to.equal('Changes from Baseline version to Upstream');
+      expect(local.getAttribute('aria-label')).to.equal('Changes from Baseline version to Local');
     });
 
-    it('diffs each side against the other side without a last rollout', () => {
+    it('diffs each side against the other side without a baseline version', () => {
       const source = diff('g2', 'is-source');
       expect(text(source, 'del')).to.include('local');
       expect(text(source, 'ins')).to.include('source');
@@ -383,7 +393,7 @@ ${pair('n1', '<ul><li><p>Rule source</p><hr></li></ul>', '<ul><li><p>Rule local<
       expect(bar().querySelector('.diff-review-count').textContent).to.equal('4 conflicts');
       const g1 = card(editor.view, 'g1');
       expect(g1.querySelector('.diff-group-reason').hidden).to.equal(true);
-      expect(g1.querySelector('summary').textContent).to.equal('Last rollout');
+      expect(g1.querySelector('summary').textContent).to.equal('Baseline version');
       expect(card(editor.view, 'g3').querySelector('.diff-group-reason').hidden).to.equal(true);
     });
 
@@ -395,7 +405,7 @@ ${pair('n1', '<ul><li><p>Rule source</p><hr></li></ul>', '<ul><li><p>Rule local<
       expect(g1.querySelector('.diff-group-title').textContent).to.equal('Different in Upstream and Local');
       const reason = g1.querySelector('.diff-group-reason');
       expect(reason.hidden).to.equal(false);
-      expect(reason.textContent).to.equal('Last rollout not available');
+      expect(reason.textContent).to.equal('Baseline version not available');
       expect(reason.nextElementSibling.matches('.diff-group-actions')).to.equal(true);
     });
 

@@ -11,14 +11,14 @@ import { getDiffLabels } from '../../edit/utils/helpers.js';
 import { applyResolution, getDiffEngine, hasDiffEngineFailed, loadDiffEngine, resetDiffEngineFailure } from '../../edit/prose/diff/diff-engine.js';
 import { hasGroupedMarkup } from './diff-review.js';
 
+const BASE_LABEL = 'Baseline version';
 const REASON_TEXT = {
-  'no-baseline': 'Last rollout not available',
-  'page-too-large': 'Last rollout not compared: the page is too large',
-  'reviewing-open-markup': 'Last rollout not compared: the page had open review items',
+  'no-baseline': `${BASE_LABEL} not available`,
+  'page-too-large': `${BASE_LABEL} not compared: the page is too large`,
+  'reviewing-open-markup': `${BASE_LABEL} not compared: the page had open review items`,
 };
 
 const THREE_WAY = new Set(['both-changed', null, undefined]);
-const BASE_LABEL = 'Last rollout';
 const DIFF_KEY = 'da-review-diff';
 const SHOW_KEY = 'da-review-show';
 export const SHOW = Object.freeze({ source: 'source', both: 'both', local: 'local' });
@@ -234,16 +234,20 @@ function diffView(before, after, label) {
   return diff;
 }
 
+function icon(name) {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('viewBox', '0 0 20 20');
+  svg.setAttribute('aria-hidden', 'true');
+  const use = document.createElementNS('http://www.w3.org/2000/svg', 'use');
+  use.setAttribute('href', `/img/icons/s2-icon-${name}-20-n.svg#icon`);
+  svg.append(use);
+  return svg;
+}
+
 function actionButton(label, choice, onChoose) {
   const { CHOICE } = getDiffEngine();
-  const variant = choice === CHOICE.both ? 'nx-action-btn-quiet' : 'nx-action-btn';
-  const button = el('button', `diff-group-action ${variant} nx-btn-sm is-choose-${choice}`);
-  if (choice !== CHOICE.both) {
-    const swatch = el('span', 'diff-group-action-swatch');
-    swatch.setAttribute('aria-hidden', 'true');
-    button.append(swatch);
-  }
-  button.append(el('span', '', label));
+  const variant = choice === CHOICE.both ? 'nx-btn-outline' : 'nx-btn-primary';
+  const button = el('button', `diff-group-action ${variant} nx-btn-sm is-choose-${choice}`, label);
   button.type = 'button';
   button.addEventListener('click', () => onChoose(choice));
   return button;
@@ -324,11 +328,12 @@ class GroupCardView {
     ];
     panes.forEach(([entries, label, cls, other, otherLabel]) => {
       const side = el('section', `diff-group-side ${cls}`);
-      const chip = el('p', 'diff-group-side-label', label);
-      chip.id = `${idBase}-${cls}`;
+      const heading = el('p', 'diff-group-side-label');
+      heading.id = `${idBase}-${cls}`;
+      heading.append(icon(cls === 'is-source' ? 'filetext' : 'fileuser'), label);
       side.setAttribute('role', 'group');
-      side.setAttribute('aria-labelledby', chip.id);
-      side.append(chip);
+      side.setAttribute('aria-labelledby', heading.id);
+      side.append(heading);
       if (!entries.length) {
         side.classList.add('is-empty');
         side.append(el('p', 'diff-group-side-empty', emptyText));
@@ -513,16 +518,6 @@ function buildViewControls(view, labels) {
   group.append(labelEl, showEl, diffEl);
   applyView(view, current);
   return group;
-}
-
-function icon(name) {
-  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-  svg.setAttribute('viewBox', '0 0 20 20');
-  svg.setAttribute('aria-hidden', 'true');
-  const use = document.createElementNS('http://www.w3.org/2000/svg', 'use');
-  use.setAttribute('href', `/img/icons/s2-icon-${name}-20-n.svg#icon`);
-  svg.append(use);
-  return svg;
 }
 
 function iconButton(label, iconName, cls, onClick) {
