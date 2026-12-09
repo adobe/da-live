@@ -1,8 +1,9 @@
 :host {
   --asset-preview-height: 194px;
   --asset-row-height: 48px;
-  --asset-card-height: 54px;
-  --asset-tile-size: 36px;
+  --asset-card-height: 64px;
+  --asset-tile-size: 46px;
+  --asset-file-icon-size: 28px;
   --asset-padding: 8px;
   --asset-control-height: 32px;
   --asset-transparency-grid-size: 8px;
@@ -20,11 +21,11 @@
 .asset {
   box-sizing: border-box;
   display: grid;
-  grid-template-columns: var(--asset-tile-size) minmax(0, 1fr);
+  grid-template-columns: var(--asset-file-icon-size) minmax(0, 1fr);
   align-items: center;
-  gap: var(--asset-padding);
+  gap: var(--s2-spacing-200);
   height: var(--asset-card-height);
-  padding: var(--asset-padding);
+  padding: var(--asset-padding) var(--s2-spacing-300);
   border: 1px solid var(--s2-gray-300);
   border-radius: var(--s2-corner-radius-500);
   background: var(--s2-gray-25);
@@ -53,7 +54,7 @@
   display: grid;
   grid-template: minmax(0, 1fr) / minmax(0, 1fr);
   place-items: center;
-  width: var(--asset-tile-size);
+  width: var(--asset-file-icon-size);
   height: var(--asset-tile-size);
   overflow: hidden;
   border-radius: var(--s2-corner-radius-300);
@@ -75,8 +76,8 @@
 
 .asset-preview-icon svg {
   display: block;
-  width: var(--asset-action-icon-size);
-  height: var(--asset-action-icon-size);
+  width: var(--asset-file-icon-size);
+  height: var(--asset-file-icon-size);
 }
 
 .asset-file-type {
@@ -194,6 +195,11 @@
 .asset-icon-button:hover:not(:disabled) {
   background: var(--s2-gray-200);
   color: var(--s2-gray-900);
+}
+
+.asset-remove:hover:not(:disabled) {
+  background: var(--s2-red-100);
+  color: var(--s2-red-900);
 }
 
 /* Announces status changes, such as progress and copying, to screen readers without taking

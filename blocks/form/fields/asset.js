@@ -777,16 +777,19 @@ class FormAsset extends LitElement {
 
   /**
    * Renders the stored URL, split so its file name stays visible when cut. The parts join
-   * without whitespace, so the row text reads as the stored URL.
+   * without whitespace, so the text reads as the file name. The title carries the whole URL,
+   * which is all the text when the URL has no file name.
    * @returns {import('da-lit').TemplateResult} The URL.
    */
   _renderUrl() {
     const { base, stem, tail } = splitHrefForDisplay(this.value);
-    const baseSpan = html`<span class="asset-url-base">${base}</span>`;
     const stemSpan = html`<span class="asset-url-stem">${stem}</span>`;
     const tailSpan = html`<span class="asset-url-tail">${tail}</span>`;
     const fileSpan = html`<span class="asset-url-file">${stemSpan}${tailSpan}</span>`;
-    return html`<span class="asset-url" title=${base + stem + tail}>${baseSpan}${fileSpan}</span>`;
+    const nameOnly = stem || tail;
+    const baseSpan = nameOnly ? nothing : html`<span class="asset-url-base">${base}</span>`;
+    return html`<span class="asset-url" title=${base + stem + tail}
+      >${baseSpan}${fileSpan}</span>`;
   }
 
   /**
