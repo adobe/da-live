@@ -1,3 +1,10 @@
+## [1.44.2](https://github.com/adobe/da-live/compare/v1.44.1...v1.44.2) (2026-12-09)
+
+
+### Bug Fixes
+
+* sites-58700 ([#1858](https://github.com/adobe/da-live/issues/1858)) ([c99525e](https://github.com/adobe/da-live/commit/c99525e4cfb027cc6e3cedc9977e28755aec8a09))
+
 ## [1.44.1](https://github.com/adobe/da-live/compare/v1.44.0...v1.44.1) (2026-12-09)
 
 
