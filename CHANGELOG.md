@@ -1,3 +1,10 @@
+# [1.44.0](https://github.com/adobe/da-live/compare/v1.43.0...v1.44.0) (2026-12-09)
+
+
+### Features
+
+* **canvas:** compare explicit DA source paths ([#1853](https://github.com/adobe/da-live/issues/1853)) ([55d8948](https://github.com/adobe/da-live/commit/55d8948a4fd1505569cf5d433fa31e8bdb59843f))
+
 # [1.43.0](https://github.com/adobe/da-live/compare/v1.42.6...v1.43.0) (2026-12-09)
 
 
