@@ -1,3 +1,45 @@
+## [1.42.6](https://github.com/adobe/da-live/compare/v1.42.5...v1.42.6) (2026-12-09)
+
+
+### Bug Fixes
+
+* hide file extensions in browse search suggestions ([#1854](https://github.com/adobe/da-live/issues/1854)) ([c413ab4](https://github.com/adobe/da-live/commit/c413ab498359e1a1982e3793b18fa43f208d9ca2))
+
+## [1.42.5](https://github.com/adobe/da-live/compare/v1.42.4...v1.42.5) (2026-12-08)
+
+
+### Bug Fixes
+
+* Limit toolbar picker menu height ([#1831](https://github.com/adobe/da-live/issues/1831)) ([a3a1b7b](https://github.com/adobe/da-live/commit/a3a1b7ba3c234ad3a3762a0b25dcc3ed53621741))
+
+## [1.42.4](https://github.com/adobe/da-live/compare/v1.42.3...v1.42.4) (2026-12-08)
+
+
+### Bug Fixes
+
+* keep the table select handle on its table during rollout diffs ([#1835](https://github.com/adobe/da-live/issues/1835)) ([675be34](https://github.com/adobe/da-live/commit/675be34f25d57142772f6d75401732c2d44dbed1))
+
+## [1.42.3](https://github.com/adobe/da-live/compare/v1.42.2...v1.42.3) (2026-12-08)
+
+
+### Bug Fixes
+
+* **browse:** close button, per-link copy and close on copy in results dialog ([#1820](https://github.com/adobe/da-live/issues/1820)) ([606f2c9](https://github.com/adobe/da-live/commit/606f2c9ba2341ae2feeb43bfaba0724599608638)), closes [#1779](https://github.com/adobe/da-live/issues/1779)
+
+## [1.42.2](https://github.com/adobe/da-live/compare/v1.42.1...v1.42.2) (2026-12-08)
+
+
+### Bug Fixes
+
+* show permission comments in accessible popovers ([#1826](https://github.com/adobe/da-live/issues/1826)) ([8119988](https://github.com/adobe/da-live/commit/81199889e596a86921f77a0e6b54d3632309f07a))
+
+## [1.42.1](https://github.com/adobe/da-live/compare/v1.42.0...v1.42.1) (2026-12-08)
+
+
+### Bug Fixes
+
+* **canvas:** hide comments when the document has no ID ([#1846](https://github.com/adobe/da-live/issues/1846)) ([6964a75](https://github.com/adobe/da-live/commit/6964a758574954d0c92bd1b0715bc1bc3a8693e1))
+
 # [1.42.0](https://github.com/adobe/da-live/compare/v1.41.0...v1.42.0) (2026-12-08)
 
 

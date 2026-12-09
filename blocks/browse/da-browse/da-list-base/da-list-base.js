@@ -3,6 +3,7 @@ import { isFavorite, toggleFavorite } from '../../shared/favorites.js';
 import { isMediaExt } from '../../../shared/icons.js';
 import {
   getNx,
+  getNx2,
   getNx2Api,
   getPacedRetry,
   getPathLimiter,
@@ -24,6 +25,10 @@ export const DELETE_CONFIRM_THRESHOLD = 10;
 export const MAX_PREFLIGHT_COUNT = 200;
 const BUSY_MS = 60000;
 const BUSY_TRIES = 3;
+
+const COPY_ICON_SRC = '/img/icons/s2-icon-paste-20-n.svg';
+const CHECKMARK_ICON_SRC = '/img/icons/s2-icon-checkmark-20-n.svg';
+const COPIED_MS = 1500;
 
 /**
  * Browse list behaviour: listing and pagination,
@@ -1196,6 +1201,30 @@ export default class DaListBase extends LitElement {
     `);
   }
 
+  async _onCopyUrl(e, url) {
+    const btn = e.currentTarget;
+    try {
+      await navigator.clipboard.writeText(url);
+    } catch { return; }
+    clearTimeout(btn.copiedTimeoutId);
+    btn.classList.add('copied');
+    btn.copiedTimeoutId = setTimeout(() => btn.classList.remove('copied'), COPIED_MS);
+  }
+
+  async _onCopyResults(results) {
+    try {
+      await navigator.clipboard.writeText(results.map(({ url }) => url).filter(Boolean).join('\n'));
+    } catch { return; }
+    this._onCloseResults();
+    const { showToast } = await import(`${getNx2()}/blocks/shared/toast/toast.js`);
+    showToast({ text: 'URLs copied to clipboard.' });
+  }
+
+  _onCloseResults() {
+    this._confirm = null;
+    this._aemActionState = null;
+  }
+
   renderAemConfirm() {
     const { type, scheduled, checking } = this._confirm;
     const hasScheduled = scheduled?.length > 0;
@@ -1210,24 +1239,24 @@ export default class DaListBase extends LitElement {
     if (type === 'results') {
       const { verb, results } = this._aemActionState;
       title = `${verb} results`;
-      closeHandler = () => {
-        this._confirm = null;
-        this._aemActionState = null;
-      };
+      closeHandler = () => this._onCloseResults();
       action = {
         style: 'accent',
         label: 'Copy URLs',
-        click: async () => {
-          try {
-            await navigator.clipboard.writeText(results.map(({ url }) => url).filter(Boolean).join('\n'));
-            this.setStatus('Copied', 'URLs copied to clipboard.');
-            this.later(() => this.setStatus(), 3000);
-          } catch { /* clipboard not accessible */ }
-        },
+        click: () => this._onCopyResults(results),
       };
-      body = html`${results.map(({ name, url }) => html`
-        <p class="dialog-item-name"><a href="${url}" target="_blank">${name}</a></p>
-      `)}`;
+      body = html`<ul class="da-results-list">${results.map(({ name, url }) => html`
+        <li>
+          <a href="${url}" target="_blank">${name}</a>
+          ${url ? html`
+            <button type="button" class="nx-action-btn-icon nx-btn-sm da-results-copy"
+              title="Copy URL" aria-label="Copy URL for ${name}"
+              @click=${(e) => this._onCopyUrl(e, url)}>
+              <svg class="icon-paste" viewBox="0 0 20 20" aria-hidden="true"><use href="${COPY_ICON_SRC}#icon"></use></svg>
+              <svg class="icon-checkmark" viewBox="0 0 20 20" aria-hidden="true"><use href="${CHECKMARK_ICON_SRC}#icon"></use></svg>
+            </button>` : nothing}
+        </li>
+      `)}</ul>`;
     } else if (hasScheduled) {
       title = 'Scheduled content';
       closeHandler = this.handleConfirmClose;
@@ -1270,7 +1299,7 @@ export default class DaListBase extends LitElement {
       `;
     }
 
-    return this.renderDialog({ title, action, onClose: closeHandler }, body);
+    return this.renderDialog({ title, action, onClose: closeHandler, hideCancel: type === 'results' }, body);
   }
 
   renderErrors() {
