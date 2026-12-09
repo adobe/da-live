@@ -1,6 +1,6 @@
 /* eslint-disable no-underscore-dangle */
 import { expect } from '@esm-bundle/chai';
-import { stub } from 'sinon';
+import { stub, useFakeTimers } from 'sinon';
 import { setNx, getNx2, getNx2Api } from '../../../../../../scripts/utils.js';
 
 setNx('/test/fixtures/nx', { hostname: 'example.com' });
@@ -995,6 +995,117 @@ describe('DaList helpers', () => {
       const result = await el.loadMore();
       expect(result.added).to.equal(0);
       expect(el._isLoadingMore).to.be.false;
+    });
+  });
+
+  describe('loadMore on a busy Helix 6 site', () => {
+    let savedFetch;
+    let clock;
+    let listResponse;
+    let requests;
+    const tooMany = () => new Response('', { status: 429, headers: { 'retry-after': '60' } });
+    const nextPage = () => new Response(
+      JSON.stringify([{ name: 'b.html', 'content-type': 'text/html' }]),
+      { status: 200, headers: { 'da-continuation-token': 'tok-2' } },
+    );
+    const makeBusyList = (site) => {
+      const el = makeList();
+      el.fullpath = `/busyorg/${site}`;
+      el._isHlx6 = true;
+      el._listItems = [{ path: `/busyorg/${site}/a.html` }];
+      el._listItemPaths = new Set([`/busyorg/${site}/a.html`]);
+      el._continuationToken = 'tok';
+      el._allPagesLoaded = false;
+      return el;
+    };
+    const tickUntilDone = async (loading) => {
+      let result;
+      loading.then((value) => { result = value; });
+      while (!result) {
+        // eslint-disable-next-line no-await-in-loop
+        await clock.tickAsync(10000);
+      }
+      return result;
+    };
+    beforeEach(() => {
+      savedFetch = window.fetch;
+      clock = useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+      requests = [];
+      window.fetch = async (url, opts) => {
+        if (url.includes('/ping/')) {
+          return new Response('', { headers: { 'x-api-upgrade-available': 'true' } });
+        }
+        requests.push(opts?.headers?.['da-continuation-token']);
+        return listResponse(requests.length);
+      };
+    });
+    afterEach(() => {
+      clock.restore();
+      window.fetch = savedFetch;
+      localStorage.removeItem('hlx6-upgrade');
+    });
+
+    it('Waits out a 429 on a later page and loads it with the same token', async () => {
+      listResponse = (call) => (call === 1 ? tooMany() : nextPage());
+      const el = makeBusyList('busypage');
+      const start = Date.now();
+      const result = await tickUntilDone(el.loadMore());
+      expect(Date.now() - start).to.be.at.least(60000);
+      expect(requests).to.deep.equal(['tok', 'tok']);
+      expect(result.added).to.equal(1);
+      expect(el._listItems.map((item) => item.path))
+        .to.deep.equal(['/busyorg/busypage/a.html', '/busyorg/busypage/b.html']);
+      expect(el._continuationToken).to.equal('tok-2');
+    });
+
+    it('Keeps its token while the site stays busy', async () => {
+      listResponse = () => tooMany();
+      const el = makeBusyList('busystay');
+      expect(await tickUntilDone(el.loadMore())).to.deep.equal({ added: 0, token: 'tok' });
+      expect(requests).to.deep.equal(['tok', 'tok', 'tok']);
+      expect(el._continuationToken).to.equal('tok');
+      expect(el._emptyMessage).to.equal('Empty');
+    });
+
+    it('Keeps its token when every try fails to fetch', async () => {
+      listResponse = () => { throw new TypeError('Failed to fetch'); };
+      const el = makeBusyList('busyfetch');
+      expect(await tickUntilDone(el.loadMore())).to.deep.equal({ added: 0, token: 'tok' });
+      expect(requests).to.deep.equal(['tok', 'tok', 'tok']);
+      expect(el._continuationToken).to.equal('tok');
+    });
+
+    it('Stops waiting for the pause when the folder changes', async () => {
+      const limit = await getSiteLimiter({ org: 'busyorg', site: 'busyaway' });
+      limit.pause(60000);
+      listResponse = () => new Response('[]', { status: 200 });
+      const el = makeBusyList('busyaway');
+      const loading = el.loadMore();
+      el.fullpath = '/busyorg2/away';
+      await el.getList();
+      expect(await loading).to.deep.equal({ added: 0, token: null });
+      expect(requests).to.deep.equal([undefined]);
+      expect(el._isLoadingMore).to.equal(false);
+    });
+
+    it('Ignores a page that comes back after the folder changed', async () => {
+      let respond;
+      let start;
+      const started = new Promise((resolve) => { start = resolve; });
+      listResponse = () => new Promise((resolve) => {
+        respond = resolve;
+        start();
+      });
+      const el = makeBusyList('busylate');
+      const loading = el.loadMore();
+      await started;
+      el.fullpath = '/busyorg2/late';
+      listResponse = () => new Response('[]', { status: 200 });
+      await el.getList();
+      respond(nextPage());
+      expect(await loading).to.deep.equal({ added: 0, token: null });
+      expect(el._listItems.map((item) => item.path)).to.deep.equal(['/busyorg/busylate/a.html']);
+      expect(el._continuationToken).to.equal(null);
     });
   });
 
