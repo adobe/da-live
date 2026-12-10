@@ -1,3 +1,10 @@
+# [1.45.0](https://github.com/adobe/da-live/compare/v1.44.4...v1.45.0) (2026-12-10)
+
+
+### Features
+
+* **form:** support Helix 6 structured content stored as JSON ([#1842](https://github.com/adobe/da-live/issues/1842)) ([ec5898c](https://github.com/adobe/da-live/commit/ec5898c8287e1d18a41e6385464024bf00289e41))
+
 ## [1.44.4](https://github.com/adobe/da-live/compare/v1.44.3...v1.44.4) (2026-12-10)
 
 
