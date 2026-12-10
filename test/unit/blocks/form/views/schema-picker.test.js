@@ -56,7 +56,7 @@ async function search(el, value) {
 const keydown = (target, key) => target.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, composed: true }));
 
 describe('ew-form-schema-picker', () => {
-  it('renders the schemas in a Browse-style table with its toolbar', async () => {
+  it('renders the schemas in a Browse-style list with its toolbar', async () => {
     const el = await mountPicker();
     const root = el.shadowRoot;
     const field = root.querySelector('.ew-form-schema-toolbar nx-search');
@@ -64,12 +64,13 @@ describe('ew-form-schema-picker', () => {
     expect(field.getAttribute('size')).to.equal('m');
     expect(root.querySelector('.ew-form-schema-heading').textContent).to.equal('Select schema');
     expect(optionIds(el)).to.deep.equal(['article', 'demo', 'product-card']);
-    expect([...root.querySelectorAll('thead th')].map((cell) => cell.textContent.trim()))
-      .to.deep.equal(['Select', 'Title', 'Name', 'Description']);
+    expect(root.querySelector('table, [data-column], select')).to.not.exist;
+    expect(root.querySelector('.ew-form-schema-list').getAttribute('role')).to.equal('radiogroup');
     const card = root.querySelector('[data-id="product-card"]');
-    expect(card.querySelector('.ew-form-schema-option-id').textContent).to.equal('product-card');
+    expect(card.querySelector('.ew-form-schema-option-id')).to.not.exist;
     expect(card.querySelector('.ew-form-schema-option-description').textContent.trim())
       .to.equal('A teaser for one product');
+    expect(card.getBoundingClientRect().height).to.equal(56);
     expect(continueButton(el).disabled).to.be.true;
   });
 
@@ -112,7 +113,7 @@ describe('ew-form-schema-picker', () => {
     expect(el.headerTarget.querySelector('.ew-form-schema-intro')).to.not.exist;
   });
 
-  it('sorts Title and Name naturally in both directions and keeps focus on the heading', async () => {
+  it('orders titles naturally', async () => {
     const el = await mountPicker({
       schemas: {
         schema10: { title: 'article 10' },
@@ -120,77 +121,16 @@ describe('ew-form-schema-picker', () => {
         alpha: { title: 'Zulu' },
       },
     });
-    const root = el.shadowRoot;
-    const title = root.querySelector('button[data-column="title"]');
-    const name = root.querySelector('button[data-column="id"]');
     expect(optionIds(el)).to.deep.equal(['schema2', 'schema10', 'alpha']);
-    title.focus();
-    await sendKeys({ press: 'Enter' });
-    await el.updateComplete;
-    expect(optionIds(el)).to.deep.equal(['alpha', 'schema10', 'schema2']);
-    expect(title.closest('th').getAttribute('aria-sort')).to.equal('descending');
-    expect(root.activeElement).to.equal(title);
-    await sendKeys({ press: 'Enter' });
-    await el.updateComplete;
-    expect(optionIds(el)).to.deep.equal(['schema2', 'schema10', 'alpha']);
-    expect(title.closest('th').getAttribute('aria-sort')).to.equal('ascending');
-    name.click();
-    await el.updateComplete;
-    expect(optionIds(el)).to.deep.equal(['alpha', 'schema2', 'schema10']);
-    expect(name.closest('th').getAttribute('aria-sort')).to.equal('ascending');
-    expect(title.closest('th').hasAttribute('aria-sort')).to.be.false;
-    name.click();
-    await el.updateComplete;
-    expect(optionIds(el)).to.deep.equal(['schema10', 'schema2', 'alpha']);
-    expect(root.querySelectorAll('th[aria-sort]')).to.have.lengthOf(1);
-    expect(name.closest('th').getAttribute('aria-sort')).to.equal('descending');
-  });
-
-  it('moves existing rows on sort without changing the selection, including after filtering', async () => {
-    const el = await mountPicker();
-    const root = el.shadowRoot;
-    const article = root.querySelector('[data-id="article"]');
-    article.click();
-    await el.updateComplete;
-    root.querySelector('button[data-column="id"]').click();
-    await el.updateComplete;
-    root.querySelector('button[data-column="id"]').click();
-    await el.updateComplete;
-    expect(root.querySelector('[data-id="article"]')).to.equal(article);
-    expect(article.querySelector('input').checked).to.be.true;
-    expect(optionIds(el)).to.deep.equal(['product-card', 'demo', 'article']);
-    await search(el, 'card');
-    expect(optionIds(el)).to.deep.equal(['product-card']);
-    expect(continueButton(el).disabled).to.be.false;
-    await search(el, '');
-    expect(optionIds(el)).to.deep.equal(['product-card', 'demo', 'article']);
-    expect(root.querySelector('[data-id="article"] input').checked).to.be.true;
-  });
-
-  it('offers the same sorting in narrow panes and announces the new order once', async () => {
-    const el = await mountPicker();
-    el.style.width = '360px';
-    const root = el.shadowRoot;
-    expect(getComputedStyle(root.querySelector('.ew-form-schema-sort')).display).to.equal('flex');
-    const select = root.querySelector('.ew-form-schema-sort select');
-    expect(getComputedStyle(select).fontSize).to.equal('14px');
-    select.value = 'id:descending';
-    select.dispatchEvent(new Event('change', { bubbles: true }));
-    await el.updateComplete;
-    expect(optionIds(el)).to.deep.equal(['product-card', 'demo', 'article']);
-    expect(root.querySelector('th[aria-sort]').getAttribute('aria-sort')).to.equal('descending');
-    expect(root.querySelector('.ew-form-schema-sort-status').textContent.trim())
-      .to.equal('Sorted by name, descending.');
-    expect(root.querySelector('table').hasAttribute('aria-live')).to.be.false;
   });
 
   it('distinguishes duplicate titles by file name even after filtering', async () => {
     const el = await mountPicker({ schemas: { article: { title: 'Article' }, 'article-v2': { title: 'Article' } } });
     const ids = () => [...el.shadowRoot.querySelectorAll('.ew-form-schema-option-id')]
       .map((node) => node.textContent);
-    expect(ids()).to.deep.equal(['article', 'article-v2']);
+    expect(ids()).to.deep.equal(['(article)', '(article-v2)']);
     await search(el, 'v2');
-    expect(ids()).to.deep.equal(['article-v2']);
+    expect(ids()).to.deep.equal(['(article-v2)']);
   });
 
   it('uses editor typography instead of inheriting the surrounding page size', async () => {
@@ -232,7 +172,7 @@ describe('ew-form-schema-picker', () => {
     expect(second.hidden).to.be.true;
   });
 
-  it('fills the available pane and scrolls the table without moving the actions', async () => {
+  it('fills the available pane and scrolls the list without moving the actions', async () => {
     const pane = track(document.createElement('div'));
     pane.style.cssText = 'width: 1000px; height: 500px;';
     document.body.append(pane);
@@ -246,7 +186,6 @@ describe('ew-form-schema-picker', () => {
     const browser = root.querySelector('.ew-form-schema-browser');
     const results = root.querySelector('.ew-form-schema-results');
     const action = root.querySelector('.ew-form-schema-start');
-    const header = root.querySelector('thead');
     const view = browser.getBoundingClientRect();
     expect(view.width).to.equal(1000);
     expect(view.height).to.equal(500);
@@ -260,10 +199,8 @@ describe('ew-form-schema-picker', () => {
     expect(first.height).to.equal(56);
     expect(rows[1].getBoundingClientRect().top - first.top).to.equal(55);
     const actionTop = action.getBoundingClientRect().top;
-    const headerTop = header.getBoundingClientRect().top;
     results.scrollTop = 500;
     expect(action.getBoundingClientRect().top).to.equal(actionTop);
-    expect(header.getBoundingClientRect().top).to.equal(headerTop);
     expect(results.getBoundingClientRect().bottom).to.equal(view.bottom);
   });
 
@@ -342,7 +279,7 @@ describe('ew-form-schema-picker', () => {
   it('clears an empty search and returns focus to the search field', async () => {
     const el = await mountPicker();
     await search(el, 'nothing like this');
-    expect(el.shadowRoot.querySelector('.ew-form-schema-table')).to.not.exist;
+    expect(el.shadowRoot.querySelector('.ew-form-schema-list')).to.not.exist;
     const empty = el.shadowRoot.querySelector('.ew-form-schema-empty');
     expect(empty.textContent).to.contain('No schemas match your search.');
     expect(empty.querySelector('a')).to.not.exist;
@@ -356,7 +293,6 @@ describe('ew-form-schema-picker', () => {
   it('starts over when it gets other schemas', async () => {
     const el = await mountPicker();
     el.shadowRoot.querySelector('[data-id="article"]').click();
-    el.shadowRoot.querySelector('button[data-column="id"]').click();
     await search(el, 'art');
     el.schemas = { ...SCHEMAS };
     await el.updateComplete;

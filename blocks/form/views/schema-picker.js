@@ -5,8 +5,7 @@ import '../fields/button.js';
 const { loadStyle } = await import(`${getNx2()}/utils/utils.js`);
 await import(`${getNx2()}/blocks/shared/search/search.js`);
 
-const [tableStyle, toolbarStyle, style] = await Promise.all([
-  loadStyle(new URL('./schema-table.css', import.meta.url).href),
+const [toolbarStyle, style] = await Promise.all([
   loadStyle(new URL('../schema-toolbar.css', import.meta.url).href),
   loadStyle(import.meta.url),
 ]);
@@ -16,26 +15,12 @@ const EL_NAME = 'ew-form-schema-picker';
 /** Sorts like Browse: case-insensitive, with numbers in natural order. */
 const COLLATOR = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
 
-/** Browsers without invoker commands sort from the header button's click instead. */
-const SUPPORTS_COMMANDS = 'commandForElement' in HTMLButtonElement.prototype;
-
-const DEFAULT_SORT = { column: 'title', direction: 'ascending' };
-
-const SORT_OPTIONS = [
-  ['title:ascending', 'Title (A to Z)'],
-  ['title:descending', 'Title (Z to A)'],
-  ['id:ascending', 'Name (A to Z)'],
-  ['id:descending', 'Name (Z to A)'],
-];
-
 /**
- * Lists schemas in the given order, marking duplicate titles so their file names show.
+ * Lists schemas by title, marking duplicate titles so their file names show.
  * @param {Record<string, object>} schemas The schemas by file name.
- * @param {{ column: 'title'|'id', direction: 'ascending'|'descending' }} sort The order.
  * @returns {{ id: string, title: string, description: string, showId: boolean }[]} The choices.
  */
-function toChoices(schemas, { column, direction }) {
-  const factor = direction === 'ascending' ? 1 : -1;
+function toChoices(schemas) {
   const choices = Object.entries(schemas ?? {}).map(([id, schema]) => ({
     id,
     title: schema?.title || id,
@@ -47,18 +32,16 @@ function toChoices(schemas, { column, direction }) {
     titleCounts.set(titleKey(choice), (titleCounts.get(titleKey(choice)) ?? 0) + 1);
   });
   return choices
-    .sort((a, b) => factor
-      * (COLLATOR.compare(a[column], b[column]) || COLLATOR.compare(a.id, b.id)))
+    .sort((a, b) => COLLATOR.compare(a.title, b.title) || COLLATOR.compare(a.id, b.id))
     .map((choice) => ({ ...choice, showId: titleCounts.get(titleKey(choice)) > 1 }));
 }
 
 /**
- * Picks the schema a new document starts with, in a Browse-style table with search and
- * sorting.
+ * Picks the schema a new document starts with, from a Browse-style list with search.
  * @property {Record<string, object>} schemas The site's schemas by file name.
  * @property {string} schemaEditorHref Where authors create a schema.
  * @property {HTMLElement} [headerTarget] Where the toolbar renders, in the workspace header.
- *   Without it, the toolbar renders above the table.
+ *   Without it, the toolbar renders above the list.
  * @fires schema-apply With `detail.id`, when the author continues with the selected schema.
  */
 class SchemaPicker extends LitElement {
@@ -68,16 +51,15 @@ class SchemaPicker extends LitElement {
     headerTarget: { attribute: false },
 
     _search: { state: true },
-    _sort: { state: true },
     _selectedId: { state: true },
   };
 
-  /** The schemas in display order, derived when the schemas or the order change. */
+  /** The schemas in display order, derived when the schemas change. */
   _choices = [];
 
   connectedCallback() {
     super.connectedCallback();
-    this.shadowRoot.adoptedStyleSheets = [tableStyle, toolbarStyle, style];
+    this.shadowRoot.adoptedStyleSheets = [toolbarStyle, style];
   }
 
   disconnectedCallback() {
@@ -88,11 +70,8 @@ class SchemaPicker extends LitElement {
   willUpdate(changed) {
     if (changed.has('schemas')) {
       this._search = '';
-      this._sort = undefined;
       this._selectedId = '';
-    }
-    if (changed.has('schemas') || changed.has('_sort')) {
-      this._choices = toChoices(this.schemas, this._sort ?? DEFAULT_SORT);
+      this._choices = toChoices(this.schemas);
     }
   }
 
@@ -112,30 +91,6 @@ class SchemaPicker extends LitElement {
     if (!target) return;
     render(nothing, target);
     target.hidden = true;
-  }
-
-  /**
-   * Sorts by a column, toggling its direction or starting a new column ascending.
-   * @param {'title'|'id'} column The displayed title or the schema file name.
-   * @param {'ascending'|'descending'} [direction] An explicit direction.
-   */
-  _sortBy(column, direction) {
-    const current = this._sort ?? DEFAULT_SORT;
-    const toggled = current.column === column && current.direction === 'ascending'
-      ? 'descending'
-      : 'ascending';
-    this._sort = { column, direction: direction ?? toggled };
-  }
-
-  /** @param {CommandEvent} event A command from a sortable column header. */
-  _onSortCommand(event) {
-    if (event.command === '--sort') this._sortBy(event.source.dataset.column);
-  }
-
-  /** @param {Event} event The narrow view's sort select `change`. */
-  _onSortSelectChange(event) {
-    const [column, direction] = event.currentTarget.value.split(':');
-    this._sortBy(column, direction);
   }
 
   /** @param {KeyboardEvent} event The search field's `keydown`. */
@@ -195,21 +150,6 @@ class SchemaPicker extends LitElement {
     `;
   }
 
-  _renderSortSelect() {
-    const { column, direction } = this._sort ?? DEFAULT_SORT;
-    return html`
-      <label class="ew-form-schema-sort">
-        Sort by
-        <select .value=${`${column}:${direction}`} @change=${this._onSortSelectChange}>
-          ${SORT_OPTIONS.map(([value, label]) => html`<option value=${value}>${label}</option>`)}
-        </select>
-      </label>
-      <p class="ew-form-visually-hidden ew-form-schema-sort-status" role="status">
-        ${this._sort ? `Sorted by ${column === 'id' ? 'name' : 'title'}, ${direction}.` : ''}
-      </p>
-    `;
-  }
-
   /**
    * Announces the selection, and shows it while the search hides its row.
    * @param {boolean} selectedVisible Whether the selected row is in the results.
@@ -228,101 +168,42 @@ class SchemaPicker extends LitElement {
     `;
   }
 
-  /**
-   * A sortable heading with the same button and icons as Browse.
-   * @param {'title'|'id'} column The sort column.
-   * @param {string} label The visible heading.
-   */
-  _renderColumnHeader(column, label) {
-    const { column: active, direction } = this._sort ?? DEFAULT_SORT;
-    return html`
-      <th
-        class="da-browse-header-cell"
-        scope="col"
-        role="columnheader"
-        aria-sort=${active === column ? direction : nothing}
-      >
-        <button
-          type="button"
-          class="da-browse-header-name"
-          data-column=${column}
-          aria-description="Sortable"
-          commandfor="schema-table"
-          command="--sort"
-          @click=${SUPPORTS_COMMANDS ? nothing : () => this._sortBy(column)}
-        >
-          ${label}
-          <svg class="da-browse-sort-icon" viewBox="0 0 20 20" aria-hidden="true">
-            <use class="ascending" href="/img/icons/s2-icon-sortup-20-n.svg#icon"></use>
-            <use class="descending" href="/img/icons/s2-icon-sortdown-20-n.svg#icon"></use>
-          </svg>
-        </button>
-      </th>
-    `;
-  }
-
   /** @param {{ id: string, title: string, description: string, showId: boolean }} choice */
-  _renderRow({ id, title, description, showId }) {
+  _renderOption({ id, title, description, showId }) {
     const selected = id === this._selectedId;
     return html`
-      <tr
-        class="da-item-list-item-inner ew-form-schema-option"
-        role="row"
+      <label
+        class="ew-form-schema-option"
         data-id=${id}
         data-selected=${selected}
         @click=${this._onRowClick}
       >
-        <td class="ew-form-schema-select-cell" role="cell">
-          <input
-            class="ew-form-schema-radio"
-            type="radio"
-            name="schema"
-            value=${id}
-            aria-label=${showId ? `Select ${title} (${id})` : `Select ${title}`}
-            .checked=${selected}
-            @change=${() => { this._selectedId = id; }}
-          >
-        </td>
-        <th class="ew-form-schema-title-cell" scope="row" role="rowheader">
-          <span class="da-item-list-item-name-text ew-form-schema-option-title"
-            title=${title}>${title}</span>
-        </th>
-        <td class="ew-form-schema-name-cell" role="cell">
-          <span class="da-item-list-item-name-text da-item-list-item-meta ew-form-schema-option-id"
-            title=${id}>${id}</span>
-        </td>
-        <td class="ew-form-schema-description-cell" role="cell">
-          <span class="da-item-list-item-name-text da-item-list-item-meta ew-form-schema-option-description"
-            title=${description}>${description}</span>
-        </td>
-      </tr>
+        <input
+          class="ew-form-schema-radio"
+          type="radio"
+          name="schema"
+          value=${id}
+          aria-label=${showId ? `${title} (${id})` : title}
+          .checked=${selected}
+          @change=${() => { this._selectedId = id; }}
+        >
+        <span class="ew-form-schema-option-text">
+          <span class="ew-form-schema-option-title" title=${title}>${title}${showId
+            ? html` <span class="ew-form-schema-option-id">(${id})</span>`
+            : nothing}</span>
+          ${description ? html`<span class="ew-form-schema-option-description"
+            title=${description}>${description}</span>` : nothing}
+        </span>
+      </label>
     `;
   }
 
   /** @param {object[]} choices The schemas matching the search. */
-  _renderTable(choices) {
+  _renderList(choices) {
     return html`
-      <table
-        id="schema-table"
-        class="ew-form-schema-table"
-        role="table"
-        aria-label="Schemas"
-        @command=${this._onSortCommand}
-      >
-        <thead role="rowgroup">
-          <tr class="da-browse-table-header" role="row">
-            <th class="da-browse-header-cell" scope="col" role="columnheader">
-              <span class="ew-form-visually-hidden">Select</span>
-            </th>
-            ${this._renderColumnHeader('title', 'Title')}
-            ${this._renderColumnHeader('id', 'Name')}
-            <th class="da-browse-header-cell" scope="col" role="columnheader">Description</th>
-          </tr>
-        </thead>
-        <tbody role="rowgroup">
-          ${repeat(choices, ({ id }) => id, (choice) => this._renderRow(choice))}
-        </tbody>
-      </table>
+      <div class="ew-form-schema-list" role="radiogroup" aria-label="Schemas">
+        ${repeat(choices, ({ id }) => id, (choice) => this._renderOption(choice))}
+      </div>
     `;
   }
 
@@ -355,10 +236,9 @@ class SchemaPicker extends LitElement {
             target="_blank" rel="noopener noreferrer"
           >Schema Editor<span class="ew-form-visually-hidden"> (opens in a new tab)</span></a>.
         </p>
-        ${this._renderSortSelect()}
         ${this._renderSelection(selectedVisible)}
         <div class="ew-form-schema-results" role="region" aria-label="Available schemas" tabindex="0">
-          ${results.length ? this._renderTable(results) : this._renderEmpty()}
+          ${results.length ? this._renderList(results) : this._renderEmpty()}
         </div>
       </section>
     `;

@@ -7,8 +7,6 @@
 .ew-form-schema-browser {
   --ew-form-schema-select-width: 56px;
   --ew-form-schema-gutter: 24px;
-  --da-list-columns: var(--ew-form-schema-select-width) minmax(0, 2fr) minmax(0, 1fr) minmax(0, 3fr);
-  --da-list-min-height: 56px;
 
   container: schema-browser / inline-size;
   box-sizing: border-box;
@@ -40,22 +38,6 @@
   white-space: nowrap;
 }
 
-.ew-form-schema-sort {
-  display: none;
-}
-
-.ew-form-schema-sort select {
-  min-width: 0;
-  min-height: 32px;
-  max-width: 100%;
-  padding: 4px 8px;
-  border: 1px solid var(--s2-gray-200);
-  border-radius: var(--s2-corner-radius-100, 4px);
-  background: var(--s2-gray-25);
-  color: var(--s2-gray-800);
-  font: inherit;
-}
-
 .ew-form-schema-selection {
   margin: 0;
   overflow-wrap: anywhere;
@@ -83,62 +65,21 @@
   outline-offset: -2px;
 }
 
-.ew-form-schema-table,
-.ew-form-schema-table thead,
-.ew-form-schema-table tbody {
-  display: block;
+.ew-form-schema-list {
+  border-top: 1px solid var(--s2-gray-100);
 }
 
-.ew-form-schema-table {
-  width: 100%;
-  border-collapse: separate;
-  border-spacing: 0;
-  font: inherit;
-}
-
-.ew-form-schema-table thead {
-  position: sticky;
-  top: 0;
-  z-index: 2;
-}
-
-.ew-form-schema-table :is(th, td) {
-  box-sizing: border-box;
-  min-width: 0;
-  padding: 0;
-  font-weight: inherit;
-  text-align: start;
-}
-
-.ew-form-schema-table .da-browse-table-header {
-  border-bottom: 1px solid var(--s2-gray-200);
-}
-
-.ew-form-schema-table thead th {
-  font-weight: var(--s2-component-m-medium-font-weight, 500);
-}
-
-.ew-form-schema-table th:has(> .da-browse-header-name) {
-  align-self: stretch;
-  padding: 0;
-}
-
-.ew-form-schema-table .da-browse-header-name {
-  box-sizing: border-box;
-  width: 100%;
-  height: 100%;
-  min-height: 24px;
-  padding: 0;
-}
-
-.ew-form-schema-table .da-browse-header-name:focus-visible,
-.ew-form-schema-sort select:focus-visible {
-  outline: 2px solid var(--s2-blue-800);
-  outline-offset: -2px;
-}
-
+/* Matches a Browse row: 56px tall, with separators that overlap like Browse's. */
 .ew-form-schema-option {
+  position: relative;
+  box-sizing: border-box;
+  display: grid;
+  grid-template-columns: var(--ew-form-schema-select-width) minmax(0, 1fr);
+  align-items: center;
+  min-height: 56px;
   margin-top: -1px;
+  padding-block: 8px;
+  padding-inline-end: var(--ew-form-schema-gutter);
   cursor: pointer;
 
   &:hover,
@@ -156,13 +97,8 @@
   pointer-events: none;
 }
 
-.ew-form-schema-select-cell {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
 .ew-form-schema-radio {
+  justify-self: center;
   width: 14px;
   height: 14px;
   margin: 0;
@@ -175,10 +111,22 @@
   outline-offset: 3px;
 }
 
+.ew-form-schema-option-text {
+  display: grid;
+  min-width: 0;
+  line-height: 20px;
+}
+
 .ew-form-schema-option-title,
+.ew-form-schema-option-description {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .ew-form-schema-option-id,
 .ew-form-schema-option-description {
-  display: block;
+  color: var(--s2-gray-700);
 }
 
 .ew-form-schema-empty {
@@ -202,68 +150,6 @@
   .ew-form-schema-browser > * {
     --ew-form-schema-select-width: 40px;
     --ew-form-schema-gutter: 16px;
-  }
-
-  .ew-form-schema-sort {
-    display: flex;
-    flex: none;
-    align-items: center;
-    gap: 8px;
-    padding: 8px 16px;
-  }
-
-  .ew-form-schema-table thead {
-    display: none;
-  }
-
-  .ew-form-schema-option {
-    box-sizing: border-box;
-    grid-template-columns: var(--ew-form-schema-select-width) minmax(0, 1fr);
-    align-content: center;
-    row-gap: 2px;
-    min-height: 72px;
-    padding-block: 8px;
-  }
-
-  .ew-form-schema-table :is(th, td) {
-    padding: 0 16px 0 0;
-  }
-
-  .ew-form-schema-table .ew-form-schema-select-cell {
-    grid-column: 1;
-    grid-row: 1 / span 3;
-    padding: 0;
-  }
-
-  .ew-form-schema-title-cell,
-  .ew-form-schema-name-cell,
-  .ew-form-schema-description-cell {
-    grid-column: 2;
-  }
-
-  .ew-form-schema-name-cell,
-  .ew-form-schema-description-cell {
-    display: flex;
-    gap: 4px;
-    color: var(--s2-gray-700);
-    font-size: var(--s2-component-m-regular-font-size, 14px);
-  }
-
-  .ew-form-schema-name-cell::before {
-    content: "Name: ";
-  }
-
-  .ew-form-schema-description-cell::before {
-    content: "Description: ";
-  }
-
-  .ew-form-schema-description-cell:has(.ew-form-schema-option-description:empty) {
-    display: none;
-  }
-
-  .ew-form-schema-option-title {
-    overflow-wrap: anywhere;
-    white-space: normal;
   }
 }
 
