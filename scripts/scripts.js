@@ -84,6 +84,8 @@ const CONFIG = {
   decorateArea,
   imsClientId: 'darkalley',
   imsScope: 'ab.manage,AdobeID,gnav,openid,org.read,read_organizations,session,aem.frontend.all,additional_info.ownerOrg,additional_info.projectedProductContext,account_cluster.read',
+  // nx2 sets <html lang> from the default locale; the legacy nexter hardcoded 'en'.
+  locales: { '': { lang: 'en' } },
 };
 
 export default async function loadPage() {

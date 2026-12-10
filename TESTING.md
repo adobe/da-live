@@ -1,12 +1,13 @@
 # Testing
 
-Run these checks in order before you open a pull request. CI runs the same three on every pull request.
+Run these checks in order before you open a pull request. CI runs the same checks on every pull request.
 
 | Stage | Command |
 | :--- | :--- |
 | [Linting](#1-linting) | `npm run lint` |
 | [Unit tests](#2-unit-tests) | `npm test` |
 | [End-to-end tests](#3-end-to-end-tests) | `npm run test:e2e` |
+| [Accessibility tests](#4-accessibility-tests) | `npm run test:accessibility` |
 
 ## 0. Setup
 
@@ -182,7 +183,31 @@ test('Create document', async ({ page }, workerInfo) => {
 - CI retries a failed test up to three times.
 - Use `npm run test:ui` to step through a spec and inspect the page.
 
-## 4. Continuous integration
+## 4. Accessibility tests
+
+A separate Playwright + axe suite in `test/accessibility/` checks WCAG 2.2 AA and
+best-practice rules, plus keyboard journeys in the canvas editor. Every page is
+scanned in light desktop, dark mode, and a 320 px viewport that also checks reflow.
+It only reads dedicated documents in `da-testautomation/ew-a11y-test` and never
+creates or cleans up content.
+
+```bash
+npm run test:accessibility:install   # dependencies and Chromium
+npm run test:accessibility           # offline tooling fixtures
+npm run test:accessibility:live      # audit da.live (needs TEST_PASSWORD)
+GITHUB_HEAD_REF=<branch> npm run test:accessibility:live   # audit a pushed branch's preview
+```
+
+The live audit needs `TEST_PASSWORD`. CI runs it on every pull request from this
+repository, so running it locally is optional. It can't audit `localhost`: local
+pages sign in through Adobe's stage IMS, where the test account doesn't exist.
+
+New violations fail. Violations the app already has are listed in
+`test/accessibility/known-issues.js`; remove an entry once it is fixed (the summary
+marks it `UNMATCHED`). See [the accessibility guide](test/accessibility/README.md)
+for targets, required test documents, coverage, and safety.
+
+## 5. Continuous integration
 
 | Workflow | Trigger | Runs |
 | :--- | :--- | :--- |
@@ -190,6 +215,7 @@ test('Create document', async ({ page }, workerInfo) => {
 | `pr-title.yaml` | Pull request opened or edited | Conventional Commits check on the title |
 | `playwright.yml` | Pull requests, push to `main`, manual | E2E against the da-admin backend |
 | `playwright-hlx.yml` | Pull requests, push to `main`, manual | E2E against the Helix backend |
+| `playwright-accessibility.yml` | Pull requests and push to `main` (except Markdown- or `test/e2e/`-only changes), nightly, manual | Accessibility tooling fixtures, then a non-blocking audit of the deployed branch, with results posted as a PR comment |
 | `cleanup.yml` | Every 6 hours, manual | Sweeper for stale E2E content |
 
 The E2E workflows upload the Playwright report as an artifact. Download it from the workflow run to inspect a failure.
