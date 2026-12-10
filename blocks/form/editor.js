@@ -52,8 +52,8 @@ const OUTDATED_SCHEMAS = {
 /** The da.live origin the form links back to. */
 const DA_ORIGIN = 'https://da.live';
 
-/** The da.live schema editor, which authors open to create or fix schemas. */
-const SCHEMA_EDITOR_URL = `${DA_ORIGIN}/apps/schema`;
+/** The schema editor app, which authors open to create or fix schemas on any site. */
+const SCHEMA_EDITOR_URL = `${DA_ORIGIN}/app/adobe-rnd/aem-apps/tools/apps/schema-editor/schema-editor`;
 
 /**
  * Converts the state `hashChange` emits, `{ org, site, path, fullpath }`, into the
@@ -377,7 +377,7 @@ class Form extends LitElement {
   }
 
   /**
-   * Links to the da.live schema editor of the site.
+   * Links to the schema editor of the site.
    * TODO(EW): cross-app nav to the da.live schema editor. Revisit if EW should own schema
    * authoring rather than linking out.
    * @returns {string} The schema editor URL, for the site when it is known.
