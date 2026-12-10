@@ -31,7 +31,7 @@ export async function resolveEditorDocSession(ctx) {
 
   let sourceUrl;
   try {
-    sourceUrl = await buildSourceUrl(ctx?.path);
+    sourceUrl = await buildSourceUrl(ctx?.path, ctx);
   } catch {
     return { ok: false, error: 'Could not reach the content store' };
   }
