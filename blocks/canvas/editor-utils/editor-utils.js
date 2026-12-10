@@ -3,7 +3,7 @@ import prose2aem from '../../shared/prose2aem.js';
 import { wrapTablesInWrappers } from '../../shared/version/compare.js';
 import { getNx, getNx2 } from '../../../scripts/utils.js';
 import { daFetch } from '../../shared/utils.js';
-import { getPreviewOrigin, fetchWysiwygBranch } from '../../shared/preview-url.js';
+import { getPreviewOrigin, fetchWysiwygBranch, normalizeBranch } from '../../shared/preview-url.js';
 import { toolbarController } from './toolbar-controller.js';
 import {
   diffTopLevel,
@@ -606,14 +606,27 @@ export async function fetchWysiwygCookie({ org, repo, token, branch = 'main' }) 
   }
   const previewUrl = `${getPreviewOrigin(org, repo, branch)}/gimme_cookie`;
   const contentUrl = `${DA_CONTENT}/${org}/${repo}/.gimme_cookie`;
+  const preview = new URL(previewUrl);
+  const content = new URL(contentUrl);
+  const expectedHost = `${normalizeBranch(branch)}--${repo}--${org}`.toLowerCase();
+  const approvedPreview = ['preview.da.live', 'stage-preview.da.live']
+    .some((domain) => preview.hostname === `${expectedHost}.${domain}`);
+  if (!approvedPreview || preview.protocol !== 'https:' || preview.port
+    || preview.username || preview.password || preview.pathname !== '/gimme_cookie'
+    || preview.search || preview.hash
+    || content.origin !== new URL(DA_CONTENT).origin
+    || content.pathname !== `/${org}/${repo}/.gimme_cookie`
+    || content.search || content.hash) {
+    throw new Error('Invalid site context');
+  }
 
-  const previewResp = await daFetch(previewUrl, { method: 'GET', credentials: 'include', headers: { Authorization: `Bearer ${token}` } });
+  const previewResp = await daFetch(preview.href, { method: 'GET', credentials: 'include', redirect: 'error', headers: { Authorization: `Bearer ${token}` } });
   if (!previewResp.ok) {
     throw new Error(`gimme_cookie preview failed: status ${previewResp.status}`);
   }
 
   try {
-    const contentResp = await fetch(contentUrl, { method: 'GET', credentials: 'include', headers: { Authorization: `Bearer ${token}` } });
+    const contentResp = await fetch(content.href, { method: 'GET', credentials: 'include', redirect: 'error', headers: { Authorization: `Bearer ${token}` } });
     if (!contentResp.ok) {
       // eslint-disable-next-line no-console
       console.warn('[canvas:wysiwyg] content gimme_cookie non-ok (non-fatal)', contentResp.status);
