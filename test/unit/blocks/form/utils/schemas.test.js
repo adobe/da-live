@@ -1,6 +1,9 @@
 import { expect } from '@esm-bundle/chai';
 import '../../../setup-nx.js';
+import { getNx2Api } from '../../../../../scripts/utils.js';
 import { loadSchemas } from '../../../../../blocks/form/utils/schemas.js';
+
+const { source } = await getNx2Api();
 
 // schemas.js has a module-level cache keyed by `${owner}/${repo}`. To keep
 // tests isolated without exposing a reset hook, each test uses a unique
@@ -364,6 +367,30 @@ describe('loadSchemas', () => {
       fetch: async () => ({ error: 'never called' }),
     });
     expect(result).to.deep.equal(noSchemas);
+  });
+
+  it('returns no schemas when the schema folder is missing (404 on a Helix 6 site)', async () => {
+    const { owner, repo } = uniqueOrgRepo();
+    const { list } = source;
+    source.list = async () => ({ ok: false, status: 404, items: [] });
+    try {
+      const result = await load({ owner, repo, hlx6: true });
+      expect(result).to.deep.equal(noSchemas);
+    } finally {
+      source.list = list;
+    }
+  });
+
+  it('returns the error when the schema folder cannot be listed for another reason', async () => {
+    const { owner, repo } = uniqueOrgRepo();
+    const { list } = source;
+    source.list = async () => ({ ok: false, status: 500, items: [] });
+    try {
+      const result = await load({ owner, repo, hlx6: true });
+      expect(result.error).to.be.a('string');
+    } finally {
+      source.list = list;
+    }
   });
 
   describe('caching', () => {

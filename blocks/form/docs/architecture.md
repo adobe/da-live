@@ -181,7 +181,7 @@ Note: a navigation away within the debounce window currently drops the last keys
 
 Schema discovery (`utils/schemas.js`) and DA storage (`utils/da-api.js`) live in the form block. The SDK only operates on a schema object.
 
-Schemas are keyed by their file name, which documents reference as `metadata.schemaName`. A top-level `id` in a schema does not change the key. The form checks one time for each site whether it is a Helix 6 site (`isHlx6` of the nx2 API), and uses one storage type, as the Schema Editor does. A legacy site stores a schema as a `.html` file, with the JSON in a `<code>` element, and the form uses only its `.html` files. A Helix 6 site stores a schema as a `.json` file, and the form uses only its `.json` files. On a Helix 6 site, the form opens a schema only when it is a document schema, with the shared Metadata and a Data group. Otherwise `loadSchemas` returns the name of the schema in `outdated`, and not in `schemas`. When the list of the schema folder or the site check fails, `loadSchemas` returns an `error`, and the form shows "Unable to load".
+Schemas are keyed by their file name, which documents reference as `metadata.schemaName`. A top-level `id` in a schema does not change the key. The form checks one time for each site whether it is a Helix 6 site (`isHlx6` of the nx2 API), and uses one storage type, as the Schema Editor does. A legacy site stores a schema as a `.html` file, with the JSON in a `<code>` element, and the form uses only its `.html` files. A Helix 6 site stores a schema as a `.json` file, and the form uses only its `.json` files. On a Helix 6 site, the form opens a schema only when it is a document schema, with the shared Metadata and a Data group. Otherwise `loadSchemas` returns the name of the schema in `outdated`, and not in `schemas`. When the list of the schema folder or the site check fails, `loadSchemas` returns an `error`, and the form shows "Unable to load". Documents follow the same rule: on a Helix 6 site, the form reads and saves a document as a `.json` file, `{ metadata, data }`, without an HTML conversion. It leaves out empty data values on save, as the HTML writer does (`serializeJson`), and a missing `.json` document is a new one. The site check, not the path, picks the format: on a Helix 6 site the form opens the `.json` document, never a legacy `.html` one, also when the path names `.html`.
 
 The editor shows a dialog only for schema issues that are errors. An issue without a `severity` is an error. Warnings, such as a schema that is not a document schema, are for the schema author, so the form does not show them.
 
@@ -208,7 +208,7 @@ this._persistence = attachPersistence(this._editor, { path: this._details?.fullp
 this._persistence?.detach();
 ```
 
-`persistence.js` is ~50 lines, self-contained: it imports `convertJsonToHtml` from the SDK and accepts a `save` function (default `saveSourceHtml` from `./da-api.js`). The form block's call site is one line — no callback factory needed. If a save-indicator UI is ever added, the persistence would gain a status callback at that time.
+`persistence.js` is ~50 lines, self-contained: it imports `convertJsonToHtml` from the SDK and accepts a `serialize` function (default `htmlSerializer()`, or `serializeJson` for a `.json` document) and a `save` function (default `saveSource` from `./da-api.js`). The form block's call site is one line — no callback factory needed. If a save-indicator UI is ever added, the persistence would gain a status callback at that time.
 
 For test details on the single-flight + re-queue contract, see [test/unit/blocks/form/utils/persistence.test.js](../../../test/unit/blocks/form/utils/persistence.test.js).
 
@@ -220,7 +220,7 @@ The form reads these keys from the Experience Workspace config sheet. Site confi
 
 | Key | Value | Effect |
 |---|---|---|
-| `editor.path` | `/<ORG>/<SITE>/<FOLDER>=https://da.live/form#` | Opens documents in that folder with the structured content editor. Read by da-live, not by this block. |
+| `editor.path` | `/<ORG>/<SITE>/<FOLDER>=https://da.live/form#` | Opens documents in that folder with the structured content editor. On a Helix 6 site, the `.json` files of that folder open in it, and Browse offers New → Structured content; elsewhere `.json` opens in the sheet editor. Read by da-live, not by this block. |
 | `editor.structuredContent.jsonPreview` | `false` | Removes the JSON preview panel, which is shown by default (`editor.js`, `utils/config.js`). |
 
 ---

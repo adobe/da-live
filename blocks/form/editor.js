@@ -4,8 +4,11 @@ import { createEngine } from '../../deps/da-sc-sdk/dist/index.js';
 import { getNx2 } from '../../scripts/utils.js';
 import { loadAssetSetup } from './assets/setup.js';
 import { loadFormContext } from './utils/context.js';
-import { attachPersistence } from './utils/persistence.js';
+import { checkHelix6 } from './utils/da-api.js';
+import { syncDeliveryUrlMetas } from './utils/delivery-metas.js';
+import { attachPersistence, htmlSerializer, serializeJson } from './utils/persistence.js';
 import { loadPreviewOrigin } from './utils/preview.js';
+import { detailsFromContext } from './utils/source.js';
 import { addRecentFile } from '../shared/recent-files.js';
 import { isJsonPreviewEnabled } from './utils/config.js';
 import { NAV_ORIGIN, formEvents } from './events.js';
@@ -25,12 +28,6 @@ const style = await loadStyle(import.meta.url);
 /** The tag name the form is registered as. */
 const ELEMENT_NAME = 'ew-form-editor';
 
-/** Matches the slashes a locator path starts with. */
-const LEADING_SLASHES = /^\/+/;
-
-/** The extension of the DA source document behind a form. */
-const HTML_EXTENSION = '.html';
-
 /** The pointer of the document's data, which is selected when a form starts. */
 const DATA_POINTER = '/data';
 
@@ -40,48 +37,23 @@ const ASSET_CONTEXT_STATUSES = new Set(['ready', 'select-schema']);
 /** Tells screen reader users that a link opens in a new tab. */
 const NEW_TAB_HINT = html`<span class="ew-form-visually-hidden"> (opens in a new tab)</span>`;
 
-/** The hint of the empty state when the site has no schemas. */
-const NO_SCHEMAS_HINT = 'This project has no schemas yet. Open the schema editor to add one, '
-  + 'then return here.';
+/** The empty state when the site has no schemas. */
+const NO_SCHEMAS = {
+  title: 'No schemas available',
+  reason: 'Structured content documents are based on a schema, and this site does not have one yet.',
+};
 
-/** The hint of the empty state when all schemas of the site are in an older format. */
-const OUTDATED_SCHEMAS_HINT = 'The schemas of this project are in an older format, which this '
-  + 'site does not support. Open the schema editor to add a schema with the shared Metadata and '
-  + 'a Data group, then return here.';
+/** The empty state when all schemas of the site are in an older format. */
+const OUTDATED_SCHEMAS = {
+  title: 'No supported schemas available',
+  reason: 'The schemas on this site use an older format that is no longer supported.',
+};
 
 /** The da.live origin the form links back to. */
 const DA_ORIGIN = 'https://da.live';
 
 /** The da.live schema editor, which authors open to create or fix schemas. */
 const SCHEMA_EDITOR_URL = `${DA_ORIGIN}/apps/schema`;
-
-/**
- * Derives the legacy `details` shape the form utils expect from the EW supplied `ctx`. The
- * DA source is the `.html` document at `ctx.path`. `parent` and `name` match the upload
- * context Canvas uses.
- * @param {{ org?: string, repo?: string, path?: string }} [context] The editor context,
- *   where `path` is the full `org/site/path` locator.
- * @returns {object|null} The document details, or null when the context is incomplete.
- */
-function detailsFromContext(context) {
-  if (!context?.org || !context?.repo || !context?.path) {
-    return null;
-  }
-
-  const absolutePath = `/${String(context.path).replace(LEADING_SLASHES, '')}`;
-  const fullpath = absolutePath.toLowerCase().endsWith(HTML_EXTENSION)
-    ? absolutePath
-    : `${absolutePath}${HTML_EXTENSION}`;
-  const separatorIndex = fullpath.lastIndexOf('/');
-  return {
-    owner: context.org,
-    repo: context.repo,
-    parent: fullpath.slice(0, separatorIndex),
-    name: fullpath.slice(separatorIndex + 1, -HTML_EXTENSION.length),
-    fullpath,
-    sourceUrl: fullpath,
-  };
-}
 
 /**
  * Converts the state `hashChange` emits, `{ org, site, path, fullpath }`, into the
@@ -193,6 +165,7 @@ class Form extends LitElement {
     this._unsubscribeJump = null;
     this._persistence?.detach();
     this._persistence = null;
+    syncDeliveryUrlMetas(false);
     formEvents.formState.emit(null);
     super.disconnectedCallback();
   }
@@ -246,7 +219,9 @@ class Form extends LitElement {
     // The writer config is read on every save, because it loads after the form starts.
     this._persistence = attachPersistence(this._editor, {
       path: this._details?.fullpath,
-      getConfig: () => this._writerConfig,
+      serialize: this._details?.hlx6
+        ? serializeJson
+        : htmlSerializer(() => this._writerConfig),
     });
     this._navigation = { pointer: DATA_POINTER, origin: null, seq: 0 };
   }
@@ -297,12 +272,25 @@ class Form extends LitElement {
     this._previewOrigin = undefined;
     this._writerConfig = undefined;
 
-    this._details = detailsFromContext(this.ctx);
-
-    if (!this._details) {
+    this._details = null;
+    if (!detailsFromContext(this.ctx)) {
+      syncDeliveryUrlMetas(false);
       this._context = undefined;
       return;
     }
+
+    this._context = { status: 'loading', schemas: {} };
+    const site = await checkHelix6({ owner: this.ctx.org, repo: this.ctx.repo });
+    if (version !== this._loadVersion) {
+      return;
+    }
+    // Without the site type the source format is unknown, so the form does not guess it.
+    if (site.error) {
+      this._context = { status: 'blocked', blocker: { type: 'load-failed' }, schemas: {} };
+      return;
+    }
+    this._details = detailsFromContext(this.ctx, { hlx6: site.hlx6 });
+    syncDeliveryUrlMetas(this._details.hlx6);
     addRecentFile(this._details.fullpath);
 
     this._context = { status: 'loading', schemas: {} };
@@ -454,12 +442,13 @@ class Form extends LitElement {
    * @param {object} [options] The message settings.
    * @param {boolean} [options.showHomeAction] Whether a button leads back to the da.live
    *   home.
+   * @param {string} [options.role] The ARIA role of the message.
    * @returns {import('da-lit').TemplateResult} The message.
    */
-  _renderMessage(title, body, { showHomeAction = false } = {}) {
+  _renderMessage(title, body, { showHomeAction = false, role = 'alert' } = {}) {
     return this._renderCentered(html`
       <div class="ew-form-schema-shell">
-        <section class="ew-form-message" role="alert">
+        <section class="ew-form-message" role=${role}>
           ${title ? html`<h2>${title}</h2>` : nothing}
           <p>${body}</p>
           ${showHomeAction ? html`
@@ -564,21 +553,17 @@ class Form extends LitElement {
   /**
    * Asks the author to create a schema first, because the site has no schemas that the form
    * can open.
-   * @param {string} hint Tells the author why the form cannot start a document.
+   * @param {{ title: string, reason: string }} message Tells the author why the form cannot
+   *   start a document.
    * @returns {import('da-lit').TemplateResult} The message.
    */
-  _renderNoSchemas(hint) {
-    return html`
-      <div class="ew-form-schema-shell">
-        <div class="ew-form-schema-card" role="status">
-          <p class="ew-form-title">Please create a schema</p>
-          <p class="ew-form-schema-hint">${hint}</p>
-          <div class="ew-form-schema-field ew-form-schema-field-link">
-            ${this._renderSchemaEditorLink({ className: 'ew-form-schema-cta' })}
-          </div>
-        </div>
-      </div>
-    `;
+  _renderNoSchemas({ title, reason }) {
+    return this._renderMessage(
+      title,
+      html`${reason} Create a schema in the
+        ${this._renderSchemaEditorLink({ label: 'Schema Editor' })}, then reopen this document.`,
+      { role: 'status' },
+    );
   }
 
   /**
@@ -640,10 +625,10 @@ class Form extends LitElement {
       return this._renderCentered(this._renderSchemaSelector());
     }
     if (status === 'no-schemas') {
-      return this._renderCentered(this._renderNoSchemas(NO_SCHEMAS_HINT));
+      return this._renderNoSchemas(NO_SCHEMAS);
     }
     if (status === 'outdated-schemas') {
-      return this._renderCentered(this._renderNoSchemas(OUTDATED_SCHEMAS_HINT));
+      return this._renderNoSchemas(OUTDATED_SCHEMAS);
     }
     if (status === 'ready') {
       return this._renderReady();

@@ -92,6 +92,68 @@ describe('ew-form-editor', () => {
     expect(writes.map((entry) => entry.path)).to.deep.equal(['/org/site/docs/first.html', '/org/site/docs/second.html']);
   });
 
+  describe('da-sc preview and live URLs', () => {
+    let metas;
+    let el;
+
+    beforeEach(() => {
+      // The admin ping of `hlx6site` reports a Helix 6 site; every other request is a 404.
+      sinon.stub(window, 'fetch').callsFake(async (input) => {
+        const url = String(input?.url ?? input);
+        const headers = url.includes('/ping/org/hlx6site') ? { 'x-api-upgrade-available': 'true' } : {};
+        return new Response('', { status: 404, headers });
+      });
+      metas = ['preview-url', 'live-url'].map((name) => {
+        const meta = document.createElement('meta');
+        meta.name = name;
+        meta.content = `https://da-sc.example/${name}/\${aemPath}`;
+        document.head.append(meta);
+        return meta;
+      });
+      el = document.createElement('ew-form-editor');
+      sinon.spy(el, '_loadContext');
+      mounted.push(el);
+      document.body.append(el);
+    });
+
+    // The form restores the tags when it leaves the page, so it leaves before they go.
+    afterEach(() => {
+      el.remove();
+      metas.forEach((meta) => meta.remove());
+    });
+
+    const open = async (path) => {
+      const [org, repo] = path.split('/');
+      el.ctx = { org, repo, path };
+      await el.updateComplete;
+      await el._loadContext.lastCall.returnValue;
+    };
+    const present = () => metas.map((meta) => meta.isConnected);
+
+    it('drops them while a Helix 6 document is open', async () => {
+      await open('org/hlx6site/docs/one');
+      expect(present()).to.deep.equal([false, false]);
+    });
+
+    it('restores them when a Helix 5 document opens', async () => {
+      await open('org/hlx6site/docs/one');
+      await open('org/site/docs/two');
+      expect(present()).to.deep.equal([true, true]);
+    });
+
+    it('keeps them for a Helix 5 document whose path names .json', async () => {
+      await open('org/site/docs/one.json');
+      expect(present()).to.deep.equal([true, true]);
+      expect(el._details.fullpath).to.equal('/org/site/docs/one.html');
+    });
+
+    it('restores them when the form leaves the page', async () => {
+      await open('org/hlx6site/docs/one');
+      el.remove();
+      expect(present()).to.deep.equal([true, true]);
+    });
+  });
+
   it('renders the editor and preview when ready', async () => {
     const el = await mountReady();
     expect(el.shadowRoot.querySelector('ew-form-fields')).to.exist;
@@ -195,10 +257,11 @@ describe('ew-form-editor', () => {
     el._context = { status: 'outdated-schemas', schemas: {} };
     el.ctx = { org: 'adobe', repo: 'demo', path: 'adobe/demo/page' };
     await el.updateComplete;
-    const hint = el.shadowRoot.querySelector('.ew-form-schema-hint').textContent;
-    expect(hint).to.contain('older format').and.not.contain('no schemas yet');
-    expect(el.shadowRoot.querySelector('.ew-form-schema-card').getAttribute('role')).to.equal('status');
-    expect(el.shadowRoot.querySelector('.ew-form-schema-cta').textContent).to.equal('Open Schema Editor (opens in a new tab)');
+    const message = el.shadowRoot.querySelector('.ew-form-message');
+    expect(message.querySelector('h2').textContent).to.equal('No supported schemas available');
+    expect(message.textContent).to.contain('older format');
+    expect(message.getAttribute('role')).to.equal('status');
+    expect(message.querySelector('a').textContent).to.equal('Schema Editor (opens in a new tab)');
   });
 
   it('renders the schema selector when asked to choose', async () => {
