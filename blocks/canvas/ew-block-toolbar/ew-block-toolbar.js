@@ -271,19 +271,29 @@ class EwBlockToolbar extends LitElement {
     window.addEventListener('focus', () => canvasBus.wysiwygRerenderRequest.emit(), { once: true });
   }
 
-  _renderEditFragment() {
+  get _fragmentPath() {
     const href = getFragmentHref(this._selectedNode);
-    const path = fragmentPath({ href, org: this.org, site: this.site });
+    return fragmentPath({ href, org: this.org, site: this.site });
+  }
+
+  _renderFragmentPath(path) {
     if (!path) return nothing;
+    return html`
+        <span class="toolbar-sep" aria-hidden="true"></span>
+        <span class="toolbar-label fragment-path">${path}</span>`;
+  }
+
+  _renderEditButton(fragment) {
+    if (!fragment && this._selectedNode?.type.name === 'paragraph') return nothing;
     return html`
         <span class="toolbar-sep" aria-hidden="true"></span>
         <button
           type="button"
-          class="toolbar-btn block-edit-fragment"
-          aria-label="Edit fragment ${path}"
-          title="Edit fragment in a new tab"
-          @click=${() => this._onEditFragment(path)}
-        >${this._icon('openin')}<span>${path}</span></button>`;
+          class="toolbar-btn block-edit icon-only"
+          aria-label=${fragment ? `Edit fragment ${fragment}` : 'Edit block'}
+          title=${fragment ? 'Edit fragment in a new tab' : 'Edit block'}
+          @click=${() => (fragment ? this._onEditFragment(fragment) : this._onEditBlock())}
+        >${this._icon('edit')}</button>`;
   }
 
   _onEditBlock() {
@@ -346,7 +356,7 @@ class EwBlockToolbar extends LitElement {
       </da-confirm-dialog>`;
   }
 
-  _renderEditActions() {
+  _renderEditActions(fragment) {
     const name = this._blockName || 'Block';
     const { options, values } = this._variantState();
     const hasVariants = options.length > 0;
@@ -384,15 +394,8 @@ class EwBlockToolbar extends LitElement {
             title="Add item"
             @click=${() => this._onAddItem()}
           >${this._icon('addcircle')}<span>Add item</span></button>` : nothing}
-        ${this._selectedNode?.type.name === 'paragraph' ? nothing : html`
-        <span class="toolbar-sep" aria-hidden="true"></span>
-        <button
-          type="button"
-          class="toolbar-btn block-edit icon-only"
-          aria-label="Edit block"
-          title="Edit block"
-          @click=${() => this._onEditBlock()}
-        >${this._icon('edit')}</button>`}
+        ${this._renderFragmentPath(fragment)}
+        ${this._renderEditButton(fragment)}
         <span class="toolbar-sep" aria-hidden="true"></span>
         <button
           type="button"
@@ -403,14 +406,16 @@ class EwBlockToolbar extends LitElement {
         >${this._icon('delete')}</button>`;
   }
 
-  _renderReadOnlyLabel() {
+  _renderReadOnlyLabel(fragment) {
     const label = blockLabel({ name: this._blockName || 'Block', variant: this._currentVariant });
     return html`
-        <span class="toolbar-label block-name">${label}</span>`;
+        <span class="toolbar-label block-name">${label}</span>
+        ${this._renderFragmentPath(fragment)}`;
   }
 
   render() {
     const readOnly = this.view?.editable === false;
+    const fragment = this._fragmentPath;
     return html`
       <div class="toolbar-wrap" role="toolbar" aria-label="Block actions"
         aria-orientation="horizontal"
@@ -419,8 +424,7 @@ class EwBlockToolbar extends LitElement {
         @focusin=${(e) => this._onToolbarFocusIn(e)}
         @keydown=${(e) => this._onToolbarKeydown(e)}
         @close=${(e) => returnFocusFromPopup(e, this._wrap)}>
-        ${readOnly ? this._renderReadOnlyLabel() : this._renderEditActions()}
-        ${this._renderEditFragment()}
+        ${readOnly ? this._renderReadOnlyLabel(fragment) : this._renderEditActions(fragment)}
         ${commentsDisabled() ? nothing : html`
         <span class="toolbar-sep" aria-hidden="true"></span>
         <button
