@@ -129,6 +129,68 @@
   color: var(--s2-gray-700);
 }
 
+/* A schema that is still loading: its file name, and a bar where its description goes. */
+.ew-form-schema-option[data-pending] {
+  --ew-form-schema-skeleton-tone: color-mix(in oklab, var(--s2-gray-25), var(--s2-gray-800) 10%);
+  --ew-form-schema-skeleton-highlight: color-mix(in oklab, var(--s2-gray-25), var(--s2-gray-800) 3%);
+
+  color: var(--s2-gray-700);
+  cursor: default;
+
+  &:hover {
+    background: none;
+  }
+
+  & .ew-form-schema-radio {
+    cursor: default;
+  }
+}
+
+.ew-form-schema-option-placeholder {
+  /* Same line box as a description, so the row keeps its height when the schema loads. */
+  display: flex;
+  align-items: center;
+  height: 1lh;
+
+  &::before {
+    width: min(60%, 240px);
+    height: 1.25cap;
+    border-radius: calc(1.25cap / 2);
+    background-color: var(--ew-form-schema-skeleton-tone);
+    content: "";
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .ew-form-schema-option-placeholder::before {
+    background-image: linear-gradient(
+      110deg,
+      transparent 40%,
+      var(--ew-form-schema-skeleton-highlight) 50%,
+      transparent 60%
+    );
+    background-attachment: fixed;
+    background-size: 200% 100%;
+    animation: ew-form-schema-shimmer 1.2s linear infinite;
+  }
+}
+
+@keyframes ew-form-schema-shimmer {
+  from { background-position: 100% 0; }
+  to { background-position: -100% 0; }
+}
+
+@media (forced-colors: active) {
+  .ew-form-schema-option[data-pending] {
+    --ew-form-schema-skeleton-tone: GrayText;
+    --ew-form-schema-skeleton-highlight: GrayText;
+  }
+
+  .ew-form-schema-option-placeholder::before {
+    forced-color-adjust: none;
+  }
+}
+
 .ew-form-schema-empty {
   box-sizing: border-box;
   display: grid;

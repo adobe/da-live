@@ -67,9 +67,10 @@ describe('ew-form-schema-picker', () => {
     expect(root.querySelector('table, [data-column], select')).to.not.exist;
     expect(root.querySelector('.ew-form-schema-list').getAttribute('role')).to.equal('radiogroup');
     const card = root.querySelector('[data-id="product-card"]');
-    expect(card.querySelector('.ew-form-schema-option-id')).to.not.exist;
     expect(card.querySelector('.ew-form-schema-option-description').textContent.trim())
       .to.equal('A teaser for one product');
+    expect(card.querySelector('.ew-form-schema-option-title').textContent)
+      .to.equal('Product Card (product-card)');
     expect(card.getBoundingClientRect().height).to.equal(56);
     expect(continueButton(el).disabled).to.be.true;
   });
@@ -124,7 +125,7 @@ describe('ew-form-schema-picker', () => {
     expect(optionIds(el)).to.deep.equal(['schema2', 'schema10', 'alpha']);
   });
 
-  it('distinguishes duplicate titles by file name even after filtering', async () => {
+  it('shows the file name of every schema, so duplicate titles stay apart', async () => {
     const el = await mountPicker({ schemas: { article: { title: 'Article' }, 'article-v2': { title: 'Article' } } });
     const ids = () => [...el.shadowRoot.querySelectorAll('.ew-form-schema-option-id')]
       .map((node) => node.textContent);
@@ -290,14 +291,47 @@ describe('ew-form-schema-picker', () => {
     expect(focus.calledOnce).to.be.true;
   });
 
-  it('starts over when it gets other schemas', async () => {
+  it('lists schemas that are still loading by file name, after the loaded ones', async () => {
+    const el = await mountPicker({ schemas: { demo: SCHEMAS.demo }, pending: ['zeta', 'article'] });
+    expect(optionIds(el)).to.deep.equal(['demo', 'article', 'zeta']);
+    const loading = el.shadowRoot.querySelector('[data-id="article"]');
+    expect(loading.hasAttribute('data-pending')).to.be.true;
+    expect(loading.querySelector('input').disabled).to.be.true;
+    expect(loading.querySelector('input').getAttribute('aria-label')).to.equal('article, loading');
+    expect(loading.querySelector('.ew-form-schema-option-placeholder')).to.exist;
+    expect(loading.querySelector('.ew-form-schema-option-title').textContent).to.equal('article');
+    expect(loading.getBoundingClientRect().height).to.equal(56);
+    expect(el.shadowRoot.querySelector('.ew-form-schema-results').getAttribute('aria-busy'))
+      .to.equal('true');
+    loading.click();
+    await el.updateComplete;
+    expect(el.shadowRoot.querySelector('input:checked')).to.not.exist;
+    expect(continueButton(el).disabled).to.be.true;
+    await search(el, 'zet');
+    expect(optionIds(el)).to.deep.equal(['zeta']);
+  });
+
+  it('keeps the search and the selection while the other schemas load', async () => {
+    const el = await mountPicker({ schemas: { demo: SCHEMAS.demo }, pending: ['article'] });
+    el.shadowRoot.querySelector('[data-id="demo"]').click();
+    await search(el, 'e');
+    el.schemas = { ...SCHEMAS };
+    el.pending = [];
+    await el.updateComplete;
+    expect(toolbarRoot(el).querySelector('nx-search').value).to.equal('e');
+    expect(el.shadowRoot.querySelector('input:checked').value).to.equal('demo');
+    expect(el.shadowRoot.querySelector('[data-id="article"]').hasAttribute('data-pending'))
+      .to.be.false;
+    expect(el.shadowRoot.querySelector('.ew-form-schema-results').getAttribute('aria-busy'))
+      .to.equal('false');
+    expect(continueButton(el).disabled).to.be.false;
+  });
+
+  it('drops a selection whose schema is gone', async () => {
     const el = await mountPicker();
     el.shadowRoot.querySelector('[data-id="article"]').click();
-    await search(el, 'art');
-    el.schemas = { ...SCHEMAS };
+    el.schemas = { demo: SCHEMAS.demo };
     await el.updateComplete;
-    expect(optionIds(el)).to.deep.equal(['article', 'demo', 'product-card']);
-    expect(toolbarRoot(el).querySelector('nx-search').value).to.equal('');
     expect(el.shadowRoot.querySelector('input:checked')).to.not.exist;
     expect(continueButton(el).disabled).to.be.true;
   });

@@ -16,29 +16,39 @@ const EL_NAME = 'ew-form-schema-picker';
 const COLLATOR = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
 
 /**
- * Lists schemas by title, marking duplicate titles so their file names show.
- * @param {Record<string, object>} schemas The schemas by file name.
- * @returns {{ id: string, title: string, description: string, showId: boolean }[]} The choices.
+ * @typedef {object} Choice
+ * @property {string} id The file name of the schema.
+ * @property {string} title The title of the schema, or its file name while it loads.
+ * @property {string} description The description of the schema.
+ * @property {boolean} [pending] Whether the schema is still loading.
  */
-function toChoices(schemas) {
+
+/**
+ * Lists schemas by title. The schemas that are still loading follow, by file name.
+ * @param {Record<string, object>} schemas The schemas by file name.
+ * @param {string[]} [pending] The file names of the schemas that are still loading.
+ * @returns {Choice[]} The choices.
+ */
+function toChoices(schemas, pending = []) {
   const choices = Object.entries(schemas ?? {}).map(([id, schema]) => ({
     id,
     title: schema?.title || id,
     description: typeof schema?.description === 'string' ? schema.description : '',
   }));
-  const titleKey = ({ title }) => title.trim().toLowerCase();
-  const titleCounts = new Map();
-  choices.forEach((choice) => {
-    titleCounts.set(titleKey(choice), (titleCounts.get(titleKey(choice)) ?? 0) + 1);
-  });
+  const loading = pending
+    .filter((id) => !schemas?.[id])
+    .sort(COLLATOR.compare)
+    .map((id) => ({ id, title: id, description: '', pending: true }));
   return choices
     .sort((a, b) => COLLATOR.compare(a.title, b.title) || COLLATOR.compare(a.id, b.id))
-    .map((choice) => ({ ...choice, showId: titleCounts.get(titleKey(choice)) > 1 }));
+    .concat(loading);
 }
 
 /**
  * Picks the schema a new document starts with, from a Browse-style list with search.
  * @property {Record<string, object>} schemas The site's schemas by file name.
+ * @property {string[]} [pending] The file names of the schemas that are still loading. They
+ *   show in the list, and can be selected once they load.
  * @property {string} schemaEditorHref Where authors create a schema.
  * @property {HTMLElement} [headerTarget] Where the toolbar renders, in the workspace header.
  *   Without it, the toolbar renders above the list.
@@ -47,6 +57,7 @@ function toChoices(schemas) {
 class SchemaPicker extends LitElement {
   static properties = {
     schemas: { attribute: false },
+    pending: { attribute: false },
     schemaEditorHref: { attribute: false },
     headerTarget: { attribute: false },
 
@@ -67,11 +78,11 @@ class SchemaPicker extends LitElement {
     super.disconnectedCallback();
   }
 
+  // The schemas change while they load, so the search and the selection stay.
   willUpdate(changed) {
-    if (changed.has('schemas')) {
-      this._search = '';
-      this._selectedId = '';
-      this._choices = toChoices(this.schemas);
+    if (changed.has('schemas') || changed.has('pending')) {
+      this._choices = toChoices(this.schemas, this.pending);
+      if (!this.schemas?.[this._selectedId]) this._selectedId = '';
     }
   }
 
@@ -96,7 +107,7 @@ class SchemaPicker extends LitElement {
   /** @param {KeyboardEvent} event The search field's `keydown`. */
   _onSearchKeydown(event) {
     if (event.key !== 'ArrowDown') return;
-    const radios = [...this.shadowRoot.querySelectorAll('.ew-form-schema-radio')];
+    const radios = [...this.shadowRoot.querySelectorAll('.ew-form-schema-radio:enabled')];
     if (!radios.length) return;
     event.preventDefault();
     (radios.find((radio) => radio.checked) ?? radios[0]).focus();
@@ -110,6 +121,7 @@ class SchemaPicker extends LitElement {
 
   /** @param {MouseEvent} event A click anywhere in a schema row. */
   _onRowClick(event) {
+    if (!this.schemas?.[event.currentTarget.dataset.id]) return;
     this._selectedId = event.currentTarget.dataset.id;
     event.currentTarget.querySelector('input').focus();
   }
@@ -160,22 +172,23 @@ class SchemaPicker extends LitElement {
     return html`
       <p class="ew-form-schema-selection ${hidden ? 'ew-form-visually-hidden' : ''}" role="status">
         ${selected ? html`
-          Selected: <strong>${selected.title}</strong>
-          ${selected.showId ? html`(${selected.id})` : nothing}
+          Selected: <strong>${selected.title}</strong> (${selected.id})
           ${selectedVisible ? nothing : html`<span>Not in current results.</span>`}
         ` : 'Select a schema to continue.'}
       </p>
     `;
   }
 
-  /** @param {{ id: string, title: string, description: string, showId: boolean }} choice */
-  _renderOption({ id, title, description, showId }) {
+  /** @param {Choice} choice */
+  _renderOption({ id, title, description, pending }) {
     const selected = id === this._selectedId;
+    const label = pending ? `${id}, loading` : `${title} (${id})`;
     return html`
       <label
         class="ew-form-schema-option"
         data-id=${id}
         data-selected=${selected}
+        ?data-pending=${pending}
         @click=${this._onRowClick}
       >
         <input
@@ -183,14 +196,17 @@ class SchemaPicker extends LitElement {
           type="radio"
           name="schema"
           value=${id}
-          aria-label=${showId ? `${title} (${id})` : title}
+          aria-label=${label}
+          ?disabled=${pending}
           .checked=${selected}
           @change=${() => { this._selectedId = id; }}
         >
         <span class="ew-form-schema-option-text">
-          <span class="ew-form-schema-option-title" title=${title}>${title}${showId
-            ? html` <span class="ew-form-schema-option-id">(${id})</span>`
-            : nothing}</span>
+          ${pending
+            ? html`<span class="ew-form-schema-option-title" title=${id}>${id}</span>
+              <span class="ew-form-schema-option-placeholder"></span>`
+            : html`<span class="ew-form-schema-option-title" title="${title} (${id})"
+              >${title} <span class="ew-form-schema-option-id">(${id})</span></span>`}
           ${description ? html`<span class="ew-form-schema-option-description"
             title=${description}>${description}</span>` : nothing}
         </span>
@@ -198,7 +214,7 @@ class SchemaPicker extends LitElement {
     `;
   }
 
-  /** @param {object[]} choices The schemas matching the search. */
+  /** @param {Choice[]} choices The schemas matching the search. */
   _renderList(choices) {
     return html`
       <div class="ew-form-schema-list" role="radiogroup" aria-label="Schemas">
@@ -237,7 +253,8 @@ class SchemaPicker extends LitElement {
           >Schema Editor<span class="ew-form-visually-hidden"> (opens in a new tab)</span></a>.
         </p>
         ${this._renderSelection(selectedVisible)}
-        <div class="ew-form-schema-results" role="region" aria-label="Available schemas" tabindex="0">
+        <div class="ew-form-schema-results" role="region" aria-label="Available schemas"
+          aria-busy=${this.pending?.length ? 'true' : 'false'} tabindex="0">
           ${results.length ? this._renderList(results) : this._renderEmpty()}
         </div>
       </section>
