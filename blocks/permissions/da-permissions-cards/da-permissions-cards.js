@@ -4,6 +4,7 @@ import getSheet from '../../shared/sheet.js';
 import { INHERITED_KEY, LEVEL_LABEL } from '../utils.js';
 
 await import(`${getNx()}/blocks/shared/pills/pills.js`);
+await import(`${getNx2()}/blocks/shared/popover/popover.js`);
 
 const { loadStyle } = await import(`${getNx()}/utils/utils.js`);
 
@@ -14,25 +15,28 @@ const [form, buttons, style] = await Promise.all([
 ]);
 
 const CLOSE_ICON_SRC = '/img/icons/s2-icon-close-20-n.svg';
+const DELETE_ICON_SRC = '/img/icons/s2-icon-delete-20-n.svg';
+const COMMENT_ICON_SRC = '/img/icons/s2-icon-commenttext-20-n.svg';
 
 const SECTION_LABEL = {
   config: (name) => `Configuration Permissions for: ${name}`,
   content: (name) => `Content Permissions for: ${name}`,
-  folders: () => 'Folder Permissions',
+  paths: () => 'Path Permissions',
 };
 
 // The section heading already names config/content scopes; only these need a card title.
-const TITLED_KINDS = ['folder', 'other'];
+const TITLED_KINDS = ['folder', 'page', 'other'];
 
 class DaPermissionsCards extends LitElement {
   static properties = {
     slots: { attribute: false },
     org: { type: String },
     scopeName: { type: String },
-    canAddFolder: { type: Boolean },
+    canAdd: { type: Boolean },
     editable: { type: Boolean },
     busy: { type: Boolean },
     adding: { attribute: false },
+    _comment: { state: true },
   };
 
   constructor() {
@@ -40,7 +44,7 @@ class DaPermissionsCards extends LitElement {
     this.slots = [];
     this.org = '';
     this.scopeName = '';
-    this.canAddFolder = false;
+    this.canAdd = false;
     this.editable = false;
     this.busy = false;
     this.adding = null;
@@ -49,6 +53,15 @@ class DaPermissionsCards extends LitElement {
   connectedCallback() {
     super.connectedCallback();
     this.shadowRoot.adoptedStyleSheets = [form, buttons, style];
+  }
+
+  disconnectedCallback() {
+    this._closeComment();
+    super.disconnectedCallback();
+  }
+
+  willUpdate(changed) {
+    if (['slots', 'org', 'scopeName'].some((key) => changed.has(key))) this._closeComment();
   }
 
   updated(changed) {
@@ -110,6 +123,88 @@ class DaPermissionsCards extends LitElement {
       >Add</button>`;
   }
 
+  get _commentPopover() {
+    return this.shadowRoot.querySelector('#permission-comment');
+  }
+
+  _closeComment(restoreFocus = false) {
+    const trigger = this._comment?.trigger;
+    this._comment = null;
+    this._commentPopover?.close();
+    if (restoreFocus && trigger?.isConnected) trigger.focus({ preventScroll: true });
+  }
+
+  async _toggleComment(e, slot, key, index) {
+    const trigger = e.currentTarget;
+    if (this._comment?.trigger === trigger) {
+      this._closeComment(true);
+      return;
+    }
+    const active = {
+      trigger,
+      path: slot.path,
+      key,
+      index,
+      label: slot[key][index],
+      text: slot.comments[key][index].trim(),
+    };
+    this._comment = active;
+    await this.updateComplete;
+    if (this._comment !== active || !this.isConnected) return;
+    const popover = this._commentPopover;
+    popover.show({ anchor: trigger, placement: 'auto' });
+    await popover.updateComplete;
+    await new Promise(requestAnimationFrame);
+    if (this._comment === active && popover.open) popover.focus({ preventScroll: true });
+  }
+
+  _onCommentKeydown(e) {
+    if (e.key === 'Escape' || (e.key === 'Tab' && e.shiftKey)) {
+      e.preventDefault();
+      e.stopPropagation();
+      this._closeComment(true);
+    }
+  }
+
+  _onCommentFocusOut(e) {
+    if (!e.currentTarget.contains(e.relatedTarget) && e.relatedTarget !== this._comment?.trigger) {
+      this._closeComment();
+    }
+  }
+
+  _renderComments(slot, key) {
+    return slot[key].map((who, index) => {
+      if (!slot.comments?.[key]?.[index]?.trim()) return nothing;
+      const expanded = this._comment?.path === slot.path && this._comment?.key === key
+        && this._comment?.index === index;
+      return html`<button
+        slot="item-${index}"
+        class="permission-comment"
+        type="button"
+        aria-label="Show comment for ${who}"
+        aria-haspopup="dialog"
+        aria-expanded=${expanded ? 'true' : 'false'}
+        aria-controls="permission-comment"
+        @click=${(e) => this._toggleComment(e, slot, key, index)}
+      ><svg viewBox="0 0 20 20" aria-hidden="true"><use href="${COMMENT_ICON_SRC}#icon"></use></svg></button>`;
+    });
+  }
+
+  _renderCommentPopover() {
+    return html`<nx-popover
+      id="permission-comment"
+      role="dialog"
+      tabindex="-1"
+      aria-label="Comment for ${this._comment?.label || ''}"
+      aria-describedby="permission-comment-text"
+      @close=${() => { this._comment = null; }}
+      @keydown=${this._onCommentKeydown}
+      @focusout=${this._onCommentFocusOut}
+    >
+      <p id="permission-comment-text">${this._comment?.text}</p>
+    </nx-popover>`;
+  }
+
   _renderLevelRow(slot, level) {
     const direct = slot[level];
     const inherited = slot[INHERITED_KEY[level]];
@@ -135,7 +230,7 @@ class DaPermissionsCards extends LitElement {
               .label=${directLabel}
               .items=${direct.map((who) => ({ id: who, label: who, removable }))}
               @nx-pill-remove=${(e) => this._emit('permissions-remove', { path: slot.path, level, who: e.detail.id })}
-            ></nx-pills>
+            >${this._renderComments(slot, level)}</nx-pills>
           ` : nothing}
           ${inherited.length ? html`
             <div class="inherited-group">
@@ -145,7 +240,7 @@ class DaPermissionsCards extends LitElement {
                 class="inherited-pills"
                 .label=${inheritedLabel}
                 .items=${inherited.map((who) => ({ id: who, label: who, removable: false }))}
-              ></nx-pills>
+              >${this._renderComments(slot, INHERITED_KEY[level])}</nx-pills>
             </div>
           ` : nothing}
           ${hidden ? html`<span class="row-hidden">+${hidden} hidden by filter</span>` : nothing}
@@ -155,12 +250,31 @@ class DaPermissionsCards extends LitElement {
       </div>`;
   }
 
+  _renderRemoveScope(slot) {
+    const label = `Remove all permissions for ${slot.label}`;
+    return html`
+      <button
+        type="button"
+        class="remove-scope nx-action-btn-icon nx-btn-sm"
+        aria-label=${label}
+        title=${label}
+        ?disabled=${this.busy}
+        @click=${() => this._emit('permissions-remove-scope', { path: slot.path })}
+      >
+        <svg aria-hidden="true" viewBox="0 0 20 20"><use href="${DELETE_ICON_SRC}#icon"></use></svg>
+      </button>`;
+  }
+
   _renderCard(slot) {
+    // A card the filter narrows hides members that removing all would remove too.
+    const removable = this.editable && !slot.hidden
+      && (slot.kind === 'folder' || slot.kind === 'page');
     return html`
       <article class="scope-card" data-path=${slot.path} aria-label=${slot.label}>
         ${TITLED_KINDS.includes(slot.kind) ? html`
           <div class="card-header">
             <h4 class="card-title">${slot.label}</h4>
+            ${removable ? this._renderRemoveScope(slot) : nothing}
           </div>
         ` : nothing}
         <div class="card-body">
@@ -172,22 +286,22 @@ class DaPermissionsCards extends LitElement {
   }
 
   _renderSection(kind, slots) {
-    const withAddFolder = kind === 'folders' && this.canAddFolder;
-    if (!slots.length && !withAddFolder) return nothing;
+    const withAdd = kind === 'paths' && this.canAdd;
+    if (!slots.length && !withAdd) return nothing;
     const body = slots.length
       ? slots.map((slot) => this._renderCard(slot))
-      : html`<p class="row-empty section-empty">No folder permissions yet.</p>`;
+      : html`<p class="row-empty section-empty">No folder or page permissions yet.</p>`;
     return html`
       <section class="scope-section" data-section=${kind}>
         <div class="scope-section-header">
           <h3>${SECTION_LABEL[kind](this.scopeName)}</h3>
-          ${withAddFolder ? html`
+          ${withAdd ? html`
             <button
               type="button"
-              class="add-folder nx-form-btn-secondary"
+              class="add-path nx-form-btn-secondary"
               ?disabled=${this.busy}
-              @click=${() => this._emit('permissions-add-folder')}
-            >Add folder</button>
+              @click=${() => this._emit('permissions-add-path')}
+            >Add folder or page</button>
           ` : nothing}
         </div>
         ${body}
@@ -196,13 +310,14 @@ class DaPermissionsCards extends LitElement {
 
   render() {
     const configSlots = this.slots.filter((slot) => slot.kind === 'config');
-    const folderSlots = this.slots.filter((slot) => slot.kind === 'folder');
-    const contentSlots = this.slots.filter((slot) => slot.kind !== 'config' && slot.kind !== 'folder');
+    const pathSlots = this.slots.filter((slot) => slot.kind === 'folder' || slot.kind === 'page');
+    const contentSlots = this.slots.filter((slot) => !['config', 'folder', 'page'].includes(slot.kind));
 
     return html`
       ${this._renderSection('config', configSlots)}
       ${this._renderSection('content', contentSlots)}
-      ${this._renderSection('folders', folderSlots)}
+      ${this._renderSection('paths', pathSlots)}
+      ${this._renderCommentPopover()}
     `;
   }
 }

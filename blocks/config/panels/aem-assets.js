@@ -84,6 +84,14 @@ export default {
       emptyLabel: 'Default (off)',
     },
     {
+      key: 'aem.assets.disableLocalUpload',
+      label: 'Local image uploads',
+      hint: 'Block dropping, pasting and uploading image files in the canvas, so every image comes from AEM Assets.',
+      // Only `true` blocks uploads, so `false` lets a site override an org `true`.
+      options: [{ value: 'false', label: 'Allowed' }, { value: 'true', label: 'Blocked' }],
+      emptyLabel: 'Default (allowed)',
+    },
+    {
       key: 'aem.asset.dm.delivery',
       label: 'Dynamic Media delivery',
       hint: 'Browse the author tier but build Dynamic Media delivery URLs.',

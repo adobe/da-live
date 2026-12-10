@@ -4,7 +4,7 @@ import { getNx, getNx2 } from '../../../scripts/utils.js';
 import getSheet from '../../shared/sheet.js';
 import { chatAvailability } from '../../shared/chat-panel.js';
 import { canvasBus } from '../utils/canvas-bus.js';
-import { getCommentsBridge, toggleComments, getCommentsVisible } from '../editor-utils/comments-bridge.js';
+import { getCommentsBridge, toggleComments, getCommentsVisible, commentsDisabled } from '../editor-utils/comments-bridge.js';
 
 const { loadStyle } = await import(`${getNx()}/utils/utils.js`);
 const { PANEL_EVENT, getSectionAtPosition } = await import(`${getNx()}/utils/panel.js`);
@@ -36,6 +36,7 @@ class EWCanvasHeader extends LitElement {
     _chatDisabled: { state: true },
     _commentsVisible: { state: true },
     _commentCount: { state: true },
+    _commentsDisabled: { state: true },
   };
 
   constructor() {
@@ -76,6 +77,7 @@ class EWCanvasHeader extends LitElement {
     };
     syncVisible();
     syncCount();
+    this._commentsDisabled = commentsDisabled();
     const { controller } = getCommentsBridge();
     if (!controller?.on) {
       this._unbindComments = null;
@@ -180,7 +182,7 @@ class EWCanvasHeader extends LitElement {
         </div>
 
         <div class="group group-end" part="group-end">
-          <button
+          ${this._commentsDisabled ? nothing : html`<button
             type="button"
             class="nx-action-btn-icon comments-toggle ${this._commentsVisible ? 'is-active' : ''}"
             part="btn comments-toggle"
@@ -191,7 +193,7 @@ class EWCanvasHeader extends LitElement {
           >
             ${this._renderIcon('comment')}
             ${this._commentCount > 0 && !this._commentsVisible ? html`<span class="comment-count-chip" aria-hidden="true">${this._commentCount}</span>` : nothing}
-          </button>
+          </button>`}
           <button type="button" class="nx-action-btn-icon" part="btn toggle-after" data-action="open-panel-after" aria-label="Open after panel" @click=${() => this._openPanel('after')}>
             ${this._renderIcon('splitRight')}
           </button>

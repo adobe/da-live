@@ -5,6 +5,7 @@ import { initIms as loadIms } from '../../shared/utils.js';
 import { toolbarController } from '../editor-utils/toolbar-controller.js';
 import { MESSAGE_TYPES } from '../utils/quick-edit-messages.js';
 import { canvasBus } from '../utils/canvas-bus.js';
+import { isLocalUploadDisabled } from '../utils/local-upload.js';
 
 const { loadStyle } = await import(`${getNx()}/utils/utils.js`);
 
@@ -15,13 +16,16 @@ const QUICK_EDIT_INIT_MAX_ATTEMPTS = 25;
 
 const WYSIWYG_PORT_READY_ATTR = 'data-nx-wysiwyg-port-ready';
 
-function buildQuickEditInitPayload({ org, repo, path, branch = 'main', canWrite = false }) {
+function buildQuickEditInitPayload({
+  org, repo, path, branch = 'main', canWrite = false, disableLocalUpload = false,
+}) {
   const pathWithoutOrgRepo = path.split('/').slice(2).join('/');
   const pathname = pathWithoutOrgRepo ? `/${pathWithoutOrgRepo}` : '/';
   return {
     config: {
       mountpoint: `${getPreviewOrigin(org, repo, branch)}/${org}/${repo}`,
       canWrite,
+      disableLocalUpload,
     },
     location: { pathname },
   };
@@ -123,6 +127,8 @@ export class EwEditorWysiwyg extends LitElement {
     const { org, repo, path, branchPromise } = ctx ?? {};
     if (!org || !repo || !path || !branchPromise) return;
 
+    // Fetched alongside the cookie, so it is known before the iframe renders and sends INIT.
+    const noUpload = isLocalUploadDisabled({ org, site: repo });
     branchPromise.then((branch) => {
       if (this.ctx !== ctx || !this.isConnected) return false;
       this._wysiwygBranch = branch;
@@ -133,8 +139,10 @@ export class EwEditorWysiwyg extends LitElement {
         branch,
         getCurrentCtx: () => this.ctx,
       });
-    }).then((ok) => {
+    }).then(async (ok) => {
+      const disableLocalUpload = await noUpload;
       if (!ok || this.ctx !== ctx || !this.isConnected) return;
+      this._disableLocalUpload = disableLocalUpload;
       this._cookieReady = true;
       this.requestUpdate();
     }).catch(() => {
@@ -205,6 +213,7 @@ export class EwEditorWysiwyg extends LitElement {
       path,
       branch: this._wysiwygBranch ?? 'main',
       canWrite: this.canWrite === true,
+      disableLocalUpload: this._disableLocalUpload === true,
     });
     const send = () => this._postQuickEditInitToIframe({
       iframe,

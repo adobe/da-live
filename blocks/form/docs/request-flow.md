@@ -20,15 +20,19 @@ decorate(block)                                  ← form.js (EW workspace wrapp
        ├─ hashChange emits → set `ctx`            sync
        ├─ updated(changed) sees `ctx`             sync
        └─ _loadContext()
-            ├─ _details = detailsFromCtx(ctx); bail if none
+            ├─ checkHelix6({ owner, repo })      ← every load (cached per site)
+            ├─ _details = detailsFromContext(ctx, { hlx6 }); bail if none
+            │    (`.json` on Helix 6, `.html` otherwise; a named extension is replaced)
             ├─ status = 'loading' → render nothing (no spinner, no message)
             ├─ loadFormContext({ details })      ← network
             │    ├─ loadSchemas({ owner, repo })     ← DA list + N source GETs
             │    └─ fetchSourceHtml({ sourceUrl })    ← single GET
+            │       (fetchSourceText({ path }) for a `.json` document)
             ├─ Route by status:
             │    ├─ 'blocked'        → inline message
             │    ├─ 'select-schema'  → schema picker
-            │    ├─ 'no-schemas'     → "Create a schema" CTA
+            │    ├─ 'no-schemas'     → "No schemas available" message
+            │    ├─ 'outdated-schemas' → "No supported schemas available" message
             │    └─ 'ready'          → _start({ schema, json })
             └─ _start({ schema, json })
                  ├─ createEngine({ schema, document, onChange })   ← synchronous
@@ -36,7 +40,7 @@ decorate(block)                                  ← form.js (EW workspace wrapp
                  │     onChange suppressed during init. See
                  │     [SDK lifecycle.md §1](https://github.com/adobe-rnd/da-sc-sdk/blob/main/docs/lifecycle.md#1-createengine-lifecycle)
                  │     for the full call flow.)
-                 └─ attachPersistence(engine, { path })             ← single-flight save layer
+                 └─ attachPersistence(engine, { path, serialize })  ← single-flight save layer
        → render editor + preview, publish state on formEvents
 ```
 
@@ -44,15 +48,30 @@ decorate(block)                                  ← form.js (EW workspace wrapp
 
 | Condition                         | Resulting status            | UI                     |
 | --------------------------------- | --------------------------- | ---------------------- |
-| `details` is not an HTML resource | `blocked: not-document`     | "Unsupported resource" |
+| No `details` (incomplete context) | `blocked: not-document` | "Unsupported resource" |
 | Source GET fails 401/403          | `blocked: no-access`        | "No access"            |
 | Source GET fails 404              | `blocked: not-document`     | "Unsupported resource" |
 | Source GET fails other            | `blocked: load-failed`      | "Couldn't open"        |
 | HTML is empty AND schemas exist   | `select-schema`             | Schema picker          |
-| HTML is empty AND no schemas      | `no-schemas`                | "Create a schema" CTA  |
+| HTML is empty AND no schemas      | `no-schemas`                | "No schemas available" message  |
+| HTML is empty AND only outdated schemas (Helix 6) | `outdated-schemas` | "No supported schemas available" message |
 | HTML is not structured content    | `blocked: not-form-content` | "Unsupported resource" |
 | HTML has unknown `schemaName`     | `blocked: missing-schema`   | "Schema not found"     |
+| HTML's schema is outdated (Helix 6) | `blocked: outdated-schema` | "Schema not supported" |
 | Otherwise                         | `ready`                     | Editor                 |
+
+A `.json` document (Helix 6) is read as is, without an HTML conversion:
+
+| Condition                                  | Resulting status            | UI                     |
+| ------------------------------------------ | --------------------------- | ---------------------- |
+| Source GET fails 401/403                   | `blocked: no-access`        | "No access"            |
+| Source GET fails other than 404            | `blocked: load-failed`      | "Couldn't open"        |
+| Schemas fail to load                       | `blocked: load-failed`      | "Couldn't open"        |
+| No `.da/forms/schemas` folder (404 list)   | Same as no schemas          | As for HTML            |
+| 404, empty text or `{}` (new document)     | `select-schema` / `no-schemas` / `outdated-schemas` | As for HTML |
+| Invalid JSON or no `metadata.schemaName`   | `blocked: not-form-content` | "Unsupported resource" |
+| Unknown or outdated `schemaName`           | `blocked: missing-schema` / `outdated-schema` | As for HTML |
+| Otherwise                                  | `ready`                     | Editor                 |
 
 **What's lazy.** `views/editor.js` dynamically imports `array-menu`, `reorder` and the nx2 dialog in `firstUpdated`, which Lit calls after the first render. While the status is `loading`, the editor renders nothing.
 
@@ -123,14 +142,14 @@ shell._onChange()
             └─ inFlight = true
                  └─ do {
                       pending = false
-                      const { html, error } = convertJsonToHtml({
-                        json: engine.getState().document,
-                      })
-                        ├─ prune(data)               ← strips empty/null
-                        └─ json2html({ ...json, data: pruned })
+                      const { body, error } = serialize(engine.getState())
+                        ├─ htmlSerializer: convertJsonToHtml({ json: document, model })
+                        │    (leaves out empty data values)
+                        └─ serializeJson (`.json`): JSON.stringify({ metadata, data })
+                             (no HTML; leaves out the same empty data values)
                       if error: return              ← do-while exits cleanly
                       try {
-                        await save({ path, html })  ← source.save({ body }) (nx2 api)
+                        await save({ path, body })  ← saveSource → source.save({ body }) (nx2 api)
                           └─ daFetch (auth + retry handled in the nx2 api)
                       } catch {
                         return                       ← do-while exits cleanly
@@ -186,7 +205,7 @@ context.status === 'select-schema'
                  └─ _start({ schema, json })   ← same entry as §1's _start
 ```
 
-Result: an empty doc loaded with the picked schema, defaults already materialized by the engine, ready to type. The materialization rule lives in the SDK — see [SDK architecture.md §10](https://github.com/adobe-rnd/da-sc-sdk/blob/main/docs/architecture.md).
+Nothing is saved until the first edit, which creates the document (a `.json` one on Helix 6). Result: an empty doc loaded with the picked schema, defaults already materialized by the engine, ready to type. The materialization rule lives in the SDK — see [SDK architecture.md §10](https://github.com/adobe-rnd/da-sc-sdk/blob/main/docs/architecture.md).
 
 ---
 
@@ -195,7 +214,7 @@ Result: an empty doc loaded with the picked schema, defaults already materialize
 ```txt
 window hash changes
   └─ hashChange emits new { org, site, path }   ← editor.js subscribed in startRouting()
-       └─ ctxFromHashState(state) → set `ctx`
+       └─ contextFromHashState(state) → set `ctx`
             └─ updated() sees `ctx` → _loadContext() → see §1
 ```
 

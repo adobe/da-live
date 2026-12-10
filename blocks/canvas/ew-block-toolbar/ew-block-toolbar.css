@@ -77,6 +77,10 @@
   overflow: hidden;
 }
 
+.toolbar-label {
+  padding: 0 8px;
+}
+
 .block-name {
   text-transform: capitalize;
   white-space: nowrap;
@@ -99,6 +103,7 @@
   --nx-picker-height: 24px;
   --nx-picker-padding: 0 6px;
   --nx-picker-radius: var(--s2-corner-radius-100);
+  --nx-picker-menu-max-height: 320px;
 
   font-weight: inherit;
 }

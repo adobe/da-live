@@ -1073,14 +1073,24 @@ describe('DA Admin library sources and preview proxy routing', () => {
       expect(calls.filter((c) => c.url.endsWith('/b.json'))).to.have.lengthOf(2);
     });
 
-    it('resolves inserted source images against the public content document', async () => {
+    it('keeps same-site media bus image paths in inserted source blocks', async () => {
       respond = () => new Response(
         '<body><div><div class="hero"><div><div><img src="./media_1.png"></div></div></div></div></body>',
         { status: 200 },
       );
       const [variant] = await getBlockVariants('https://main--proxysite--proxyorg.aem.page/blocks/hero', LIBRARY_CONTEXT);
       const img = variant.dom.querySelector('img');
-      expect(img.getAttribute('src')).to.equal('https://content.da.live/proxyorg/proxysite/blocks/media_1.png');
+      expect(img.getAttribute('src')).to.equal('./media_1.png');
+    });
+
+    it('points cross-site media bus images at the source site', async () => {
+      respond = () => new Response(
+        '<body><div><div class="hero"><div><div><img src="./media_1.png"></div></div></div></div></body>',
+        { status: 200 },
+      );
+      const [variant] = await getBlockVariants('https://main--proxysite--proxyorg.aem.page/blocks/hero', { org: 'proxyorg', site: 'othersite' });
+      const img = variant.dom.querySelector('img');
+      expect(img.getAttribute('src')).to.equal('https://main--proxysite--proxyorg.aem.page/media_1.png');
     });
 
     it('tries Admin before falling back to an AEM-only template', async () => {
@@ -1290,7 +1300,7 @@ describe('DA Admin library sources and preview proxy routing', () => {
           const [variant] = await getBlockVariants(`https://${host}/proxyorg/proxysite/library/hero${suffix}?foo=bar`, LIBRARY_CONTEXT);
           expect(calls[0].url).to.equal('https://admin.da.live/source/proxyorg/proxysite/library/hero.html?foo=bar');
           expect([...variant.dom.querySelectorAll('img')].map((img) => img.getAttribute('src'))).to.deep.equal([
-            `https://${host}/proxyorg/proxysite/library/media_abc.png?width=400#hero`,
+            './media_abc.png?width=400#hero',
             `https://${host}/proxyorg/proxysite/assets/logo.png`,
           ]);
         });
@@ -1496,6 +1506,15 @@ describe('createCommentsView', () => {
   it('getLabel() shows the active thread count when comments exist', () => {
     setCommentsController({ counts: { active: 20, resolved: 3 } });
     expect(createCommentsView().getLabel()).to.equal('Comments (20)');
+  });
+
+  it('isHidden() is true only when comments are disabled for the document', () => {
+    const view = createCommentsView();
+    expect(view.isHidden()).to.equal(false);
+    setCommentsController({ available: true });
+    expect(view.isHidden()).to.equal(false);
+    setCommentsController({ available: false });
+    expect(view.isHidden()).to.equal(true);
   });
 
   it('getLabel() omits the count when there are no active comments', () => {

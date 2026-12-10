@@ -1,10 +1,11 @@
 import { Plugin, TextSelection } from 'da-y-wrapper';
 import { getNx2Api } from '../../../../scripts/utils.js';
 import { getSourceUploadContext, getSourceOrgSite } from './sourceUploadContext.js';
-import { refuseOversizedImage } from '../../utils/image-upload.js';
+import { refuseOversizedImage } from '../../../shared/image-upload.js';
 import { SUPPORTED_IMAGE_TYPES as SUPPORTED_IMAGE_FILES } from '../../../shared/constants.js';
 import { fromDataTransfer } from '../../drop/payload.js';
 import { performDrop, notifyDropResult } from '../../drop/pipeline.js';
+import { isLocalUploadDisabled, LOCAL_UPLOAD_DISABLED_MESSAGE } from '../../utils/local-upload.js';
 
 export { SUPPORTED_IMAGE_FILES };
 
@@ -75,12 +76,11 @@ export default function imageDrop(schema, getSourceUrl) {
           if (!payload || !upload || !orgSite) return true;
           const coords = { left: event.clientX, top: event.clientY };
           const pos = view.posAtCoords(coords)?.pos ?? view.state.selection.from;
-          performDrop({
-            payload,
-            target: { editor: 'doc', pos, doc: view.state.doc, coords },
-            view,
-            context: { ...orgSite, ...upload },
-          }).then(notifyDropResult);
+          const target = { editor: 'doc', pos, doc: view.state.doc, coords };
+          isLocalUploadDisabled(orgSite).then((disabled) => (disabled
+            ? { ok: false, error: 'local-upload-disabled', message: LOCAL_UPLOAD_DISABLED_MESSAGE }
+            : performDrop({ payload, target, view, context: { ...orgSite, ...upload } })))
+            .then(notifyDropResult);
           return true;
         },
       },

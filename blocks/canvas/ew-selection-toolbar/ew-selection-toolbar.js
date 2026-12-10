@@ -63,6 +63,7 @@ class EwSelectionToolbar extends LitElement {
     _altDialogOpen: { state: true },
     _altText: { state: true },
     _hasAemAssets: { state: true },
+    _uploadDisabled: { state: true },
   };
 
   connectedCallback() {
@@ -281,19 +282,23 @@ class EwSelectionToolbar extends LitElement {
     const { org, site } = this;
     if (!org || !site) {
       this._hasAemAssets = false;
+      this._uploadDisabled = false;
       return;
     }
     const { getRepositoryConfig } = await import('../ew-panel-extensions/aem-assets.js');
     const config = await getRepositoryConfig(org, site);
     if (this.org !== org || this.site !== site) return;
     this._hasAemAssets = config !== null;
+    // Only set with AEM Assets configured, so authors can always add images somehow.
+    this._uploadDisabled = config?.disableLocalUpload === true;
   }
 
   /* ---- Add image ---- */
 
   triggerAddImage() {
     if (!this.view) return;
-    this._triggerUpload();
+    if (this._uploadDisabled) this._openAemAssets();
+    else this._triggerUpload();
   }
 
   _triggerUpload() {
@@ -352,11 +357,20 @@ class EwSelectionToolbar extends LitElement {
     `;
   }
 
+  _renderReadOnlyComment() {
+    const [{ id, label, icon }] = COMMENT_ITEMS;
+    return html`
+      <button type="button" class="toolbar-btn toolbar-btn-labeled" data-id=${id}>
+        ${this._icon(icon)}<span>${label}</span>
+      </button>`;
+  }
+
   _renderAddImageItem(item) {
     const imageItem = this.view && isImageNodeSelected(this.view.state)
       ? { ...item, label: 'Replace image', icon: 'image' }
       : item;
-    if (!this._hasAemAssets) return this._renderToolbarButton(imageItem);
+    // Uploads disabled: the button opens AEM Assets directly (see triggerAddImage).
+    if (!this._hasAemAssets || this._uploadDisabled) return this._renderToolbarButton(imageItem);
     const menuItems = [
       { id: 'upload', label: 'Upload' },
       { id: 'aem-assets', label: 'AEM Assets' },
@@ -441,6 +455,7 @@ class EwSelectionToolbar extends LitElement {
       { items: COMMENT_ITEMS, wysiwyg: true, render: () => renderButtons(COMMENT_ITEMS) },
     ];
 
+    if (this.view?.editable === false) return this._renderReadOnlyComment();
     const allowed = inWysiwyg ? sections.filter((s) => s.wysiwyg) : sections;
     const visible = allowed.filter(({ items }) => this._hasVisibleCommands(items));
     return visible.flatMap(({ render }, i) => {

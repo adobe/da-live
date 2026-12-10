@@ -1,4 +1,5 @@
-import { fetchSourceByPath, listPath } from './da-api.js';
+import { validateSchema } from '../../../deps/da-sc-sdk/dist/index.js';
+import { checkHelix6, fetchSourceByPath, listPath } from './da-api.js';
 
 const FORMS_BASE_PATH = '/.da/forms';
 const cache = new Map();
@@ -8,49 +9,131 @@ function cacheKey(owner, repo) {
   return `${owner}/${repo}`;
 }
 
-async function loadSchema(entry, fetch) {
-  const result = await fetch({ path: entry?.path });
-  if (result.error || !result.html) return null;
+/**
+ * @typedef {object} SiteSchemas
+ * @property {Record<string, object>} schemas The schemas the form can open, by file name.
+ * @property {Set<string>} outdated The names of the schemas in an older format.
+ * @property {string} [error] Why the schemas could not be loaded.
+ */
+
+/**
+ * @typedef {object} SchemaFormat
+ * @property {string} extension The extension of the schema files.
+ * @property {(source: string) => string|undefined} readJson Gets the schema JSON from a file.
+ * @property {(schema: object) => boolean} isOutdated Checks if the site does not support a schema.
+ */
+
+/**
+ * Checks if a schema is a document schema, with metadata and data.
+ * @param {object} schema The schema JSON.
+ * @returns {boolean} True for a document schema.
+ */
+function isDocumentSchema(schema) {
+  return !validateSchema({ schema }).schemaIssues
+    .some(({ reason }) => reason === 'missing-document-schema');
+}
+
+/**
+ * Gets the schema JSON from the `<code>` of a legacy schema file.
+ * @param {string} html The schema file.
+ * @returns {string|undefined} The schema JSON, or undefined when there is no `<code>`.
+ */
+function readHtmlSchemaJson(html) {
+  const doc = new DOMParser().parseFromString(html, 'text/html');
+  return doc.querySelector('code')?.textContent;
+}
+
+/**
+ * The schema files of each site type. A Helix 6 site stores the JSON as is, and the form opens
+ * only its document schemas.
+ * @type {{ helix6: SchemaFormat, legacy: SchemaFormat }}
+ */
+const SCHEMA_FORMATS = {
+  helix6: {
+    extension: 'json',
+    readJson: (source) => source,
+    isOutdated: (schema) => !isDocumentSchema(schema),
+  },
+  legacy: {
+    extension: 'html',
+    readJson: readHtmlSchemaJson,
+    isOutdated: () => false,
+  },
+};
+
+/**
+ * Loads one schema file. The form does not change the schema.
+ * @param {{ path: string }} entry The schema file.
+ * @param {SchemaFormat} format The schema format of the site.
+ * @param {Function} fetch Gets the source of the file.
+ * @returns {Promise<{ schema?: object, outdated?: true }|undefined>} The schema, or
+ *   `{ outdated: true }`. Undefined when the form cannot read the file.
+ */
+async function loadSchema(entry, format, fetch) {
+  const result = await fetch({ path: entry.path });
+  if (result.error || !result.html) return undefined;
 
   try {
-    const doc = new DOMParser().parseFromString(result.html, 'text/html');
-    const jsonStr = doc.querySelector('code')?.textContent;
-    if (!jsonStr) return null;
-    return { id: entry.name, ...JSON.parse(jsonStr) };
+    const schemaJson = format.readJson(result.html);
+    if (!schemaJson) return undefined;
+    const schema = JSON.parse(schemaJson);
+    if (!schema || typeof schema !== 'object' || Array.isArray(schema)) return undefined;
+    if (format.isOutdated(schema)) return { outdated: true };
+    return { schema };
   } catch {
-    return null;
+    return undefined;
   }
 }
 
-// `list` and `fetch` are injectable for testability; defaults are the
-// production network calls. Tests pass stubs and use unique (owner, repo)
-// pairs to bypass the module-level cache.
+const noSchemas = () => ({ schemas: {}, outdated: new Set() });
+
+/**
+ * Loads the schemas of a site one time and keeps them in the module cache, also after a failure.
+ * Like the Schema Editor, the form uses only the `.json` schemas of a Helix 6 site and only the
+ * `.html` schemas of a legacy site.
+ * `list`, `fetch` and `checkSite` are injectable for testability; defaults are the production
+ * network calls. Tests pass stubs and use unique (owner, repo) pairs to bypass the cache.
+ * @param {object} [options]
+ * @param {string} [options.owner] The org.
+ * @param {string} [options.repo] The site.
+ * @param {Function} [options.list] Lists the schema folder.
+ * @param {Function} [options.fetch] Gets the source of a schema file.
+ * @param {Function} [options.checkSite] Checks if the site is a Helix 6 site.
+ * @returns {Promise<SiteSchemas>} The schemas by file name. Documents use the file name as their
+ *   schema name, also when the schema has an `id`. An `error` when the list or the site check
+ *   fails.
+ */
 export async function loadSchemas({
   owner,
   repo,
   list = listPath,
   fetch = fetchSourceByPath,
+  checkSite = checkHelix6,
 } = {}) {
   const key = cacheKey(owner, repo);
-  if (!key) return {};
+  if (!key) return noSchemas();
 
   if (cache.has(key)) return cache.get(key);
 
   const path = `/${owner}/${repo}${FORMS_BASE_PATH}/schemas`;
-  const listed = await list({ path });
-  if (listed.error) {
-    cache.set(key, {});
-    return {};
+  const [listed, site] = await Promise.all([list({ path }), checkSite({ owner, repo })]);
+  if (listed.error || site.error) {
+    const failed = { ...noSchemas(), error: listed.error ?? site.error };
+    cache.set(key, failed);
+    return failed;
   }
 
-  const loaded = await Promise.all(listed.json.map((entry) => loadSchema(entry, fetch)));
+  const format = site.hlx6 ? SCHEMA_FORMATS.helix6 : SCHEMA_FORMATS.legacy;
+  const entries = listed.json.filter((entry) => entry.name && entry.ext === format.extension);
+  const loaded = await Promise.all(entries.map((entry) => loadSchema(entry, format, fetch)));
 
-  const schemas = loaded.reduce((acc, schema) => {
-    if (!schema?.id) return acc;
-    acc[schema.id] = schema;
-    return acc;
-  }, {});
+  const result = noSchemas();
+  loaded.forEach((item, i) => {
+    const { name } = entries[i];
+    if (item?.outdated) result.outdated.add(name);
+    else if (item?.schema) result.schemas[name] = item.schema;
+  });
 
-  cache.set(key, schemas);
-  return schemas;
+  cache.set(key, result);
+  return result;
 }

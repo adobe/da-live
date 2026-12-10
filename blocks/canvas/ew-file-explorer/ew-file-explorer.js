@@ -2,8 +2,8 @@ import { LitElement, html, nothing } from 'da-lit';
 import { getNx, getNx2, getNx2Api } from '../../../scripts/utils.js';
 import { listFolder, itemHashPath, getAemUrl } from '../../shared/daFiles.js';
 import { iconPathForExt } from '../../shared/icons.js';
-import { EMPTY_DOC } from '../../shared/utils.js';
-import getEditPath from '../../shared/da-file-item/edit-path.js';
+import { EMPTY_DOC, fetchDaConfigs, getEditorConfigs } from '../../shared/utils.js';
+import getEditPath, { EDITOR, getConfiguredEditor, toEditorName } from '../../shared/da-file-item/edit-path.js';
 import getSheet from '../../shared/sheet.js';
 import { chatTurnCompleted } from '../../shared/chat-panel.js';
 import '../../shared/da-name-dialog/da-name-dialog.js';
@@ -230,6 +230,7 @@ class EwFileExplorer extends LitElement {
     const gen = this._loadGen;
     this._loading = true;
     this._error = null;
+    const editorContext = this._loadEditorContext(org, site);
     const cache = {};
     const orgSite = `${org}/${site}`;
     const expanded = new Set();
@@ -261,6 +262,10 @@ class EwFileExplorer extends LitElement {
           break;
         }
       }
+      // File rows render only with the editor rules, so a click never routes without them.
+      const context = await editorContext;
+      if (gen !== this._loadGen) return;
+      this._editorContext = context;
       this._cache = cache;
       this._expanded = expanded;
       this._treeRoot = treeRoot;
@@ -337,17 +342,31 @@ class EwFileExplorer extends LitElement {
     this._expanded = next;
   }
 
+  // eslint-disable-next-line class-methods-use-this
+  async _loadEditorContext(org, site) {
+    try {
+      const configs = await Promise.all(fetchDaConfigs({ org, site }));
+      const { editorConfs } = getEditorConfigs(configs);
+      return { editorConfs };
+    } catch {
+      // Without configs, files open in their default editors.
+      return {};
+    }
+  }
+
   _onItemClick(item) {
     if (item.type === 'directory') {
       this._toggle(item.pathKey, item.path);
       return;
     }
-    if (item.ext === 'html') {
+    if (item.ext === 'link') return;
+    const { editorConfs } = this._editorContext ?? {};
+    const configured = getConfiguredEditor(item.path, editorConfs, '');
+    if (item.ext === 'html' && toEditorName(configured) !== EDITOR.FORM) {
       window.location.hash = `#/${itemHashPath(item)}`;
       return;
     }
-    if (item.ext === 'link') return;
-    const url = getEditPath({ path: item.path, ext: item.ext, editor: '' });
+    const url = getEditPath({ path: item.path, ext: item.ext, editor: configured });
     window.open(url, '_blank', 'noopener,noreferrer');
   }
 

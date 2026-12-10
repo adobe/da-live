@@ -15,6 +15,7 @@ import {
   getCommentsBridge,
   formatCommentsViewLabel,
   subscribeCommentCounts,
+  commentsDisabled,
 } from '../editor-utils/comments-bridge.js';
 
 const { hashChange } = await import(`${getNx()}/utils/utils.js`);
@@ -30,7 +31,7 @@ const librarySessions = new Map();
 const CONTENT_HOSTS = new Set(['content.da.live', 'stage-content.da.live']);
 
 export const LIBRARY_AUTH_MESSAGE = 'Library access was denied. Check that you are signed in '
-  + 'to DA and have access to the library site. For an AEM-only library, open '
+  + 'to Experience Workspace and have access to the library site. For an AEM-only library, open '
   + 'its preview and sign in with AEM Sidekick, then reopen the library.';
 
 // ---------------------------------------------------------------------------
@@ -188,6 +189,13 @@ function resolveLibraryImages(element, path, context, { variant = false, direct 
         const prefix = `/${details.org}/${details.site}`;
         const imagePath = src.startsWith(`${prefix}/`) ? src : `${prefix}${src}`;
         img.setAttribute('src', new URL(imagePath, base.origin).href);
+      } else if (contentRoot && src.startsWith('./media_')) {
+        // hlx6 media bus src is site-wide: keep it for same-site pastes, else use the source site
+        const sameSite = context?.org?.toLowerCase() === details.org.toLowerCase()
+          && context?.site?.toLowerCase() === details.site.toLowerCase();
+        if (!sameSite) {
+          img.setAttribute('src', `https://${details.branch}--${details.site}--${details.org}.aem.page/${src.slice(2)}`);
+        }
       } else {
         const rootMedia = !isDaSource && (isAemSource || proxied)
           && (variant ? src.startsWith('./') : /^\.\/media_[^/?#]+(?:[?#].*)?$/.test(src));
@@ -917,6 +925,7 @@ export function createCommentsView() {
       return formatCommentsViewLabel(getCommentsBridge().controller?.counts?.active);
     },
     subscribeLabel: subscribeCommentCounts,
+    isHidden: commentsDisabled,
     load: async () => {
       await import('../comments/comments-panel.js');
       return document.createElement('ew-comments');
@@ -957,10 +966,10 @@ export function extensionToPanelView(ext, section) {
       openModal: async () => {
         const { openBlockLibraryModal } = await import('../ew-block-library-modal/ew-block-library-modal.js');
         openBlockLibraryModal({
-          onInsert: (dom) => {
+          onInsert: getExtensionsBridge().view?.editable ? (dom) => {
             const { view } = getExtensionsBridge();
             if (view) insertLibraryBlock(view, dom);
-          },
+          } : undefined,
         });
       },
     };

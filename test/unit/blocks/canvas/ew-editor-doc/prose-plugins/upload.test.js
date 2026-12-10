@@ -1,5 +1,5 @@
 import { expect } from '@esm-bundle/chai';
-import { setNx } from '../../../../../../scripts/utils.js';
+import { getNx2, setNx } from '../../../../../../scripts/utils.js';
 import { createTestEditor, destroyEditor } from '../../../edit/prose/test-helpers.js';
 
 setNx('/test/fixtures/nx', { hostname: 'example.com' });
@@ -10,6 +10,7 @@ let uploadImageFile;
 let imageDrop;
 let HLX6_MAX_IMAGE_BYTES;
 let toasts;
+let setRepositoryConfig;
 
 const nextFrame = () => new Promise((resolve) => { setTimeout(resolve, 0); });
 
@@ -17,8 +18,9 @@ before(async () => {
   ({ getSourceUploadContext, getSourceOrgSite } = await import('../../../../../../blocks/canvas/ew-editor-doc/prose-plugins/sourceUploadContext.js'));
   ({ uploadImageFile } = await import('../../../../../../blocks/canvas/ew-editor-doc/prose-plugins/imageDrop.js'));
   ({ default: imageDrop } = await import('../../../../../../blocks/canvas/ew-editor-doc/prose-plugins/imageDrop.js'));
-  ({ HLX6_MAX_IMAGE_BYTES } = await import('../../../../../../blocks/canvas/utils/image-upload.js'));
+  ({ HLX6_MAX_IMAGE_BYTES } = await import('../../../../../../blocks/shared/image-upload.js'));
   ({ toasts } = await import('../../../../../fixtures/nx2/blocks/shared/toast/toast.js'));
+  ({ setRepositoryConfig } = await import(`${getNx2()}/utils/aem-assets/repository-config.js`));
 });
 
 // isHlx6 memoizes its answer per site, so each case needs its own org/site
@@ -139,6 +141,29 @@ describe('uploadImageFile', () => {
       expect(sources).to.deep.equal(['./media_extension.png']);
     } finally {
       view.posAtCoords = originalCoords;
+      restore();
+    }
+  });
+
+  it('refuses a native file drop and points to AEM Assets when local upload is disabled', async () => {
+    const { view } = editor;
+    const { calls, restore } = stubStore({ upgraded: false });
+    setRepositoryConfig({ tierType: 'author', disableLocalUpload: true });
+    toasts.length = 0;
+    try {
+      const plugin = imageDrop(view.state.schema, () => 'https://admin.da.live/source/noup/noup/doc.html');
+      const dataTransfer = new DataTransfer();
+      const event = { clientX: 10, clientY: 20, dataTransfer, preventDefault() {} };
+      event.dataTransfer.items.add(png());
+      expect(plugin.props.handleDOMEvents.drop(view, event)).to.equal(true);
+      for (let attempt = 0; attempt < 100 && !toasts.length; attempt += 1) {
+        // eslint-disable-next-line no-await-in-loop
+        await new Promise((resolve) => { setTimeout(resolve, 10); });
+      }
+      expect(toasts.at(-1).text).to.contain('AEM Assets');
+      expect(calls.some((call) => call.opts?.method === 'POST')).to.equal(false);
+    } finally {
+      setRepositoryConfig(null);
       restore();
     }
   });

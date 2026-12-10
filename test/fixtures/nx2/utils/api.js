@@ -3,7 +3,7 @@
 import { HLX_ADMIN, AEM_API, DA_ADMIN, ALLOWED_TOKEN, object2sheet } from './utils.js';
 import { loadIms, handleSignIn } from './ims.js';
 
-export { AEM_API };
+export { AEM_API, loadIms, handleSignIn };
 
 // ============================================================================
 // Public API
@@ -224,7 +224,10 @@ export const source = {
     }
     const nextToken = resp?.headers?.get?.('da-continuation-token') || null;
     const { permissions } = resp || {};
-    if (!resp?.ok) return { ok: false, items: [], continuationToken: nextToken, permissions };
+    if (!resp?.ok) {
+      const { status } = resp ?? {};
+      return { ok: false, items: [], continuationToken: nextToken, permissions, status };
+    }
     let raw;
     try {
       raw = await resp.json();

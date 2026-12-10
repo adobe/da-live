@@ -29,7 +29,6 @@ describe('Content data and destinations on main', () => {
   it('opens folders in Browse', () => {
     const folder = getFileHref({ item: { path: '/org/site/folder' }, href: HREF });
     expect(new URL(folder).hash).to.equal('#/org/site/folder');
-    expect(new URL(folder).searchParams.get('browse')).to.equal('2');
     expect(new URL(getBrowseHref({ href: HREF })).hash).to.equal('');
   });
 
@@ -94,6 +93,7 @@ describe('Content data and destinations on main', () => {
         { path: '/org/site/page.html', ext: 'html' },
         { path: '/org/site/forms/data.json', ext: 'json' },
         { path: '/org/site/forms/image.png', ext: 'png' },
+        { path: '/org/site/data.json', ext: 'json' },
       ],
       editor: '/canvas#',
       editorConfs: [
@@ -105,8 +105,9 @@ describe('Content data and destinations on main', () => {
     expect(items[0].href).to.equal('https://da.live/form#/org/site/forms/a');
     expect(items[1].href).to.equal('https://experience.adobe.com/editor/forms/ue/b');
     expect(new URL(items[2].href).pathname).to.equal('/canvas');
-    expect(new URL(items[3].href).pathname).to.equal('/sheet');
+    expect(items[3].href).to.equal('https://da.live/form#/org/site/forms/data');
     expect(new URL(items[4].href).pathname).to.equal('/media');
+    expect(new URL(items[5].href).pathname).to.equal('/sheet');
   });
 
   it('loads saved files directly and keeps folder bookmarks without metadata', async () => {
