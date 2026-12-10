@@ -63,6 +63,22 @@ describe('comparison plugin protocol', () => {
     expect(request.resolve).to.equal(undefined);
   });
 
+  it('routes explicit source operands while retaining host context and dropping unrelated details', async () => {
+    const received = new Promise((resolve) => {
+      unsubscribe = canvasBus.comparisonRequest.subscribe(resolve);
+    });
+    const candidate = '/other/site/.snapshots/change/page.html';
+    const baseline = '/other/site/page.html';
+    clientPort.postMessage({
+      action: 'openComparison',
+      details: { candidate, baseline, path: '/ignored', html: '<script>ignored</script>' },
+    });
+    const request = await received;
+    expect(request.context).to.deep.equal({ org: 'example', site: 'site', path: 'page' });
+    expect(request.details).to.deep.equal({ candidate, baseline });
+    expect(request.resolve).to.equal(undefined);
+  });
+
   it('ignores invalid comparison inputs before routing a valid fire-and-forget close', async () => {
     const requests = [];
     const closed = new Promise((resolve) => {
@@ -72,6 +88,8 @@ describe('comparison plugin protocol', () => {
       });
     });
     clientPort.postMessage({ action: 'openComparison', details: { candidate: 'url', baseline: 'live' } });
+    clientPort.postMessage({ action: 'openComparison', details: { candidate: '/org/site/../page', baseline: 'live' } });
+    clientPort.postMessage({ action: 'openComparison', details: { candidate: '/org/site/page', baseline: '/org/site/page?version=1' } });
     clientPort.postMessage({ action: 'closeComparison' });
     const request = await closed;
     expect(requests).to.have.length(1);

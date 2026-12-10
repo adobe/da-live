@@ -219,6 +219,14 @@ describe('browse search tools', () => {
     expect(panel.shadowRoot.querySelector('da-confirm-dialog')).to.be.null;
   });
 
+  it('says that files the search could not read are not changed', async () => {
+    panel.searchState = { ...panel.searchState, unread: { files: 2, folders: 1, busy: true } };
+    panel._replacement = 'new';
+    await review();
+    const dialog = panel.shadowRoot.querySelector('da-confirm-dialog');
+    expect(dialog.textContent).to.contain("The search couldn't read 2 files and 1 folder, so matches there won't be replaced.");
+  });
+
   it('does not replace when the confirmation is dismissed', async () => {
     const requested = spy();
     panel.addEventListener('replacerequest', requested);

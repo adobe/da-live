@@ -1,6 +1,7 @@
 import { LitElement, html, nothing } from 'da-lit';
 import { getNx, getNx2 } from '../../../../scripts/utils.js';
 import { closeToolsPanel } from '../search/panel.js';
+import { describeUnread } from '../shared/search.js';
 
 const { loadStyle } = await import(`${getNx()}/utils/utils.js`);
 const { PANEL_EVENT } = await import(`${getNx()}/utils/panel.js`);
@@ -175,6 +176,7 @@ class DaBrowseTools extends LitElement {
   }
 
   renderConfirm() {
+    const { unread } = this.searchState;
     const count = this.replaceCount;
     const fileWord = count === 1 ? 'file' : 'files';
     const action = { style: 'negative', label: 'Replace', click: () => this.confirmReplace() };
@@ -185,6 +187,7 @@ class DaBrowseTools extends LitElement {
         @close=${this.cancelReplace}>
         <p>Replace <mark>${this.searchState.term}</mark> with
           <mark>${this._replacement}</mark> across ${count} ${fileWord}?</p>
+        ${unread ? html`<p>The search couldn't read ${describeUnread(unread)}, so matches there won't be replaced.</p>` : nothing}
       </da-confirm-dialog>`;
   }
 

@@ -15,6 +15,7 @@ setNx('/test/fixtures/nx', { hostname: 'example.com' });
 
 let getPreviewOrigin;
 let fetchWysiwygBranch;
+let fetchWysiwygCookie;
 let parseSections;
 let updateDocument;
 let getEditor;
@@ -27,6 +28,7 @@ before(async () => {
   const mod = await import('../../../../../blocks/canvas/editor-utils/editor-utils.js');
   getPreviewOrigin = mod.getPreviewOrigin;
   fetchWysiwygBranch = mod.fetchWysiwygBranch;
+  fetchWysiwygCookie = mod.fetchWysiwygCookie;
   parseSections = mod.parseSections;
   updateDocument = mod.updateDocument;
   getEditor = mod.getEditor;
@@ -90,6 +92,13 @@ describe('getInstrumentedHTML media bus images', () => {
 });
 
 describe('getPreviewOrigin', () => {
+  it('requires valid organization and site identifiers', () => {
+    ['a\\b', 'a/b', '.', '..', '%2f', '%5c', '%2e', '%252f', 'a.b', 'a?b', 'a#b', ' a', 'a\n'].forEach((value) => {
+      expect(() => getPreviewOrigin(value, 'site')).to.throw('Invalid site context');
+      expect(() => getPreviewOrigin('org', value)).to.throw('Invalid site context');
+    });
+  });
+
   it('uses main branch by default', () => {
     const origin = getPreviewOrigin('myorg', 'myrepo');
     expect(origin).to.include('main--myrepo--myorg');
@@ -108,6 +117,56 @@ describe('getPreviewOrigin', () => {
   it('uses main when branch is explicitly main', () => {
     const origin = getPreviewOrigin('myorg', 'myrepo', 'main');
     expect(origin).to.include('main--myrepo--myorg');
+  });
+});
+
+describe('fetchWysiwygCookie', () => {
+  let fetchStub;
+
+  beforeEach(() => {
+    fetchStub = sinon.stub(window, 'fetch').resolves(new Response('', { status: 200 }));
+  });
+
+  afterEach(() => sinon.restore());
+
+  it('uses the selected preview service and matching content context', async () => {
+    await fetchWysiwygCookie({ org: 'my-org', repo: 'my-site', branch: 'Feat/My_Branch', token: 'test-token' });
+    expect(fetchStub.args.map(([url]) => url)).to.deep.equal([
+      'https://feat-my-branch--my-site--my-org.stage-preview.da.live/gimme_cookie',
+      'https://content.da.live/my-org/my-site/.gimme_cookie',
+    ]);
+    fetchStub.args.forEach(([, opts]) => {
+      expect(opts.headers.Authorization).to.equal('Bearer test-token');
+      expect(opts.credentials).to.equal('include');
+      expect(opts.redirect).to.equal('error');
+    });
+  });
+
+  it('does not request cookies for invalid contexts', async () => {
+    for (const value of ['a\\b', 'a/b', '.', '..', '%2f', '%5c', '%2e', '%252f', 'a.b', 'a?b', 'a#b']) {
+      for (const ctx of [{ org: value, repo: 'site' }, { org: 'org', repo: value }]) {
+        let error;
+        try {
+          await fetchWysiwygCookie({ ...ctx, token: 'test-token' });
+        } catch (e) {
+          error = e;
+        }
+        expect(error?.message).to.equal('Invalid site context');
+      }
+    }
+    expect(fetchStub.called).to.be.false;
+  });
+
+  it('does not request a content cookie when the preview request fails', async () => {
+    fetchStub.resolves(new Response('', { status: 403 }));
+    let error;
+    try {
+      await fetchWysiwygCookie({ org: 'org', repo: 'site', token: 'test-token' });
+    } catch (e) {
+      error = e;
+    }
+    expect(error?.message).to.equal('gimme_cookie preview failed: status 403');
+    expect(fetchStub.callCount).to.equal(1);
   });
 });
 

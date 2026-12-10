@@ -1,7 +1,14 @@
 import { LitElement, html, nothing } from 'da-lit';
 import { isFavorite, toggleFavorite } from '../../shared/favorites.js';
 import { isMediaExt } from '../../../shared/icons.js';
-import { getNx, getNx2Api, sanitizePathParts } from '../../../../scripts/utils.js';
+import {
+  getNx,
+  getNx2,
+  getNx2Api,
+  getPacedRetry,
+  getPathLimiter,
+  sanitizePathParts,
+} from '../../../../scripts/utils.js';
 import {
   aemAction,
   getExistingSchedule,
@@ -10,11 +17,18 @@ import {
   initIms,
 } from '../../../shared/utils.js';
 import { renderEmptyList, NOT_PERMITTED } from '../../../shared/empty-list.js';
+import { isBusy } from '../shared/search.js';
 import { createVersion } from '../../../shared/version/version-actions.js';
 
 export const MAX_DELETE_COUNT = 1000;
 export const DELETE_CONFIRM_THRESHOLD = 10;
 export const MAX_PREFLIGHT_COUNT = 200;
+const BUSY_MS = 60000;
+const BUSY_TRIES = 3;
+
+const COPY_ICON_SRC = '/img/icons/s2-icon-paste-20-n.svg';
+const CHECKMARK_ICON_SRC = '/img/icons/s2-icon-checkmark-20-n.svg';
+const COPIED_MS = 1500;
 
 /**
  * Browse list behaviour: listing and pagination,
@@ -51,6 +65,8 @@ export default class DaListBase extends LitElement {
     _canUnpublish: { state: true },
     _deleteCount: { state: true },
     _deleteCountLoading: { state: true },
+    _deleteCountIncomplete: { state: true },
+    _deleteCountBusy: { state: true },
     _continuationToken: { state: true },
     _isLoadingMore: { state: true },
     _bulkLoading: { state: true },
@@ -106,16 +122,22 @@ export default class DaListBase extends LitElement {
   disconnectedCallback() {
     if (this._observer) this._observer.disconnect();
     if (this._autoCheckTimer) clearTimeout(this._autoCheckTimer);
+    clearTimeout(this._busyTimer);
+    this._pageController?.abort();
     this._timers?.forEach(clearTimeout);
     this._timers?.clear();
     super.disconnectedCallback();
   }
 
   // Hooks for subclasses: loadDialog, renderDialog, renderUnpublishToggle, renderYesInput
-  upperCaseConfirm(e) {
-    const upper = e.target.value.toUpperCase();
-    if (e.target.value !== upper) e.target.value = upper;
-    this._confirmText = upper;
+  handleConfirmInput(e) {
+    this._confirmText = e.target.value;
+  }
+
+  get _confirmError() {
+    return this._confirmText?.length >= 3 && this._confirmText !== 'YES'
+      ? 'Type YES in uppercase.'
+      : '';
   }
 
   afterListChange() { }
@@ -176,22 +198,36 @@ export default class DaListBase extends LitElement {
   }
 
   async getList() {
+    clearTimeout(this._busyTimer);
+    this._pageController?.abort();
+    const path = this.fullpath;
+    let limit;
     try {
       this._directoryError = undefined;
       this._continuationToken = null;
       const { source, isHlx6 } = await getNx2Api();
-      const [org, site] = sanitizePathParts(this.fullpath);
+      const [org, site] = sanitizePathParts(path);
       this._isHlx6 = site ? await isHlx6(org, site) : false;
-      const { ok, items, continuationToken, permissions } = await source.list(this.fullpath);
+      limit = this._isHlx6 ? await getPathLimiter(path) : undefined;
+      if (this._busy?.path !== path) this._busy = undefined;
+      if (limit?.pausedFor()) return this.showBusy({ limit, path, tried: false });
+      const list = await source.list(path);
+      const { ok, items, continuationToken, permissions, status } = list;
       if (!ok) {
+        if (limit && status === 429) {
+          limit.pause(BUSY_MS);
+          return this.showBusy({ limit, path });
+        }
         this._directoryError = 'Not permitted to list filenames';
         this._emptyMessage = NOT_PERMITTED;
         this.resetListItemPaths([]);
         return [];
       }
       if (permissions) this.handlePermissions(permissions);
+      this._busy = undefined;
       this._continuationToken = continuationToken;
       this._allPagesLoaded = !continuationToken;
+      this._emptyMessage = 'Empty';
       this.resetListItemPaths(items);
       this.applyFavoritesToItems(items);
       const favorites = items.filter((i) => i.isFavorited);
@@ -200,10 +236,50 @@ export default class DaListBase extends LitElement {
       this.scheduleAutoCheck();
       return ordered;
     } catch (error) {
+      // A 429 on the preflight of a Helix 6 call reaches fetch as a TypeError.
+      if (limit && error instanceof TypeError) {
+        limit.pause(BUSY_MS);
+        return this.showBusy({ limit, path });
+      }
       this._directoryError = `Directory listing failed: ${error.message}`;
       this._emptyMessage = NOT_PERMITTED;
       this.resetListItemPaths([]);
       return [];
+    }
+  }
+
+  showBusy({ limit, path, tried = true }) {
+    if (path !== this.fullpath) return [];
+    const tries = (this._busy?.tries ?? 0) + (tried ? 1 : 0);
+    this._busy = { path, tries };
+    this._directoryError = 'Site busy';
+    this.resetListItemPaths([]);
+    if (tries >= BUSY_TRIES) {
+      this._emptyMessage = 'Site busy, try again later';
+    } else {
+      this.tickPause(limit, path);
+    }
+    return [];
+  }
+
+  tickPause(limit, path) {
+    if (path !== this.fullpath) return;
+    const pausedFor = limit.pausedFor();
+    if (pausedFor > 0) {
+      this._emptyMessage = `Site busy, trying again in ${Math.ceil(pausedFor / 1000)} s`;
+      this._busyTimer = setTimeout(() => this.tickPause(limit, path), Math.min(1000, pausedFor));
+      return;
+    }
+    this._busyTimer = undefined;
+    this.reloadList(path);
+  }
+
+  async reloadList(path) {
+    const items = await this.getList();
+    if (path !== this.fullpath) return;
+    this._listItems = items;
+    if (this.sort && this.sortPreference) {
+      await this.setSort(this.sortPreference.property, this.sortPreference.direction);
     }
   }
 
@@ -245,17 +321,28 @@ export default class DaListBase extends LitElement {
     if (this._isLoadingMore || !this._continuationToken || this._allPagesLoaded) {
       return { added: 0, token: this._continuationToken || null };
     }
+    const path = this.fullpath;
     const requestToken = this._continuationToken;
+    const controller = new AbortController();
+    this._pageController = controller;
     this._isLoadingMore = true;
+    let limit;
     try {
       const { source } = await getNx2Api();
+      limit = this._isHlx6 ? await getPathLimiter(path) : undefined;
+      const list = () => source.list(path, { continuationToken: requestToken });
+      const retry = limit && await getPacedRetry({ limit });
+      const page = retry ? await retry(list, { signal: controller.signal, cost: 2 }) : await list();
+      if (controller.signal.aborted) return { added: 0, token: null };
       const {
         ok,
         items: nextItems,
         continuationToken: nextToken,
         permissions,
-      } = await source.list(this.fullpath, { continuationToken: requestToken });
+        status,
+      } = page;
       if (!ok) {
+        if (limit && status === 429) return { added: 0, token: requestToken };
         this._emptyMessage = NOT_PERMITTED;
         return { added: 0, token: null };
       }
@@ -286,7 +373,8 @@ export default class DaListBase extends LitElement {
 
       if (!this._bulkLoading && !this._allPagesLoaded) this.scheduleAutoCheck();
       return { added: uniqueAdded, token: this._continuationToken };
-    } catch {
+    } catch (error) {
+      if (limit && error instanceof TypeError) return { added: 0, token: requestToken };
       // ignore load-more errors for now
     } finally {
       this._isLoadingMore = false;
@@ -372,6 +460,8 @@ export default class DaListBase extends LitElement {
     }
     this._deleteCount = null;
     this._deleteCountLoading = false;
+    this._deleteCountIncomplete = false;
+    this._deleteCountBusy = false;
   }
 
   get selectableItems() {
@@ -545,9 +635,25 @@ export default class DaListBase extends LitElement {
   }
 
   async handleDelete() {
+    const sites = this._selectedItems
+      .filter((item) => !item.ext && sanitizePathParts(item.path).length === 2);
+    if (sites.length) {
+      const { isHlx6 } = await getNx2Api();
+      const hlx6 = await Promise.all(sites
+        .map(({ path }) => isHlx6(...sanitizePathParts(path)).catch(() => false)));
+      const names = sites.filter((_, i) => hlx6[i]).map(({ name }) => name);
+      if (names.length) {
+        this.setStatus('Can\'t delete site', `Deleting a Helix 6 site isn't supported yet: ${names.join(', ')}`, 'error');
+        this.later(() => this.setStatus(), 5000);
+        return;
+      }
+    }
+
     this._confirm = { type: 'delete' };
     this._deleteCount = null;
     this._deleteCountLoading = false;
+    this._deleteCountIncomplete = false;
+    this._deleteCountBusy = false;
     this._canUnpublish = true;
 
     const folders = this._selectedItems.filter((item) => !item.ext);
@@ -558,17 +664,24 @@ export default class DaListBase extends LitElement {
     } else {
       this._deleteCountLoading = true;
       try {
-        const { crawl } = await import(`${getNx()}/public/utils/tree.js`);
+        const [{ crawl }, limit] = await Promise.all([
+          import(`${getNx()}/public/utils/tree.js`),
+          getPathLimiter(this.fullpath),
+        ]);
+        const onPause = () => { this._deleteCountBusy = true; };
         const crawlInstance = crawl({
           path: folders.map((folder) => folder.path),
           files,
           concurrent: 5,
+          limit: limit && await getPacedRetry({ limit, onPause }),
         });
         this._deleteCrawl = crawlInstance;
         const allFiles = await crawlInstance.results;
         // If the user cancelled/closed the dialog while we were crawling, bail out
         if (this._confirm?.type !== 'delete' || this._deleteCrawl !== crawlInstance) return;
         this._deleteCount = allFiles.length;
+        const listErrors = crawlInstance.getListErrors?.() ?? [];
+        this._deleteCountIncomplete = Boolean(limit && listErrors.some(isBusy));
       } finally {
         if (this._confirm?.type === 'delete') {
           this._deleteCountLoading = false;
@@ -1053,9 +1166,11 @@ export default class DaListBase extends LitElement {
     const count = this._deleteCount;
     const exceedsMax = !loading && count > MAX_DELETE_COUNT;
 
-    const title = loading
+    const incomplete = !loading && !!this._deleteCountIncomplete;
+    let title = loading
       ? 'Calculating items to delete…'
       : `Deleting ${count} ${this._itemString}`;
+    if (incomplete) title = "Couldn't count the items to delete";
 
     const hasRemaining = this._itemsRemaining !== 0;
     const requireTypedDelete = !loading
@@ -1069,7 +1184,9 @@ export default class DaListBase extends LitElement {
     if (hasRemaining) {
       message = `${this._itemsRemaining} remaining`;
     } else if (loading) {
-      message = 'Crawling selected folders…';
+      message = this._deleteCountBusy
+        ? 'Site busy, counting takes longer…'
+        : 'Crawling selected folders…';
     } else if (checkingUnpublish) {
       message = 'Checking publish status…';
     }
@@ -1078,12 +1195,15 @@ export default class DaListBase extends LitElement {
       style: 'negative',
       label: this._unpublish ? 'Unpublish & delete' : 'Delete',
       click: async () => this.handleConfirmDelete(),
-      disabled: yesUnconfirmed || hasRemaining || loading || checkingUnpublish || exceedsMax,
+      disabled: yesUnconfirmed || hasRemaining || loading || checkingUnpublish || exceedsMax
+        || incomplete,
     };
 
     let body;
     if (exceedsMax) {
       body = html`<p>This selection contains more than ${MAX_DELETE_COUNT} items. Bulk deletions of this size aren't supported here — please contact your administrator to proceed.</p>`;
+    } else if (incomplete) {
+      body = html`<p>Site busy, so some folders couldn't be listed. Close this and try again in a minute to see how many items will be deleted.</p>`;
     } else {
       body = this._confirmContent;
     }
@@ -1109,6 +1229,30 @@ export default class DaListBase extends LitElement {
     `);
   }
 
+  async _onCopyUrl(e, url) {
+    const btn = e.currentTarget;
+    try {
+      await navigator.clipboard.writeText(url);
+    } catch { return; }
+    clearTimeout(btn.copiedTimeoutId);
+    btn.classList.add('copied');
+    btn.copiedTimeoutId = setTimeout(() => btn.classList.remove('copied'), COPIED_MS);
+  }
+
+  async _onCopyResults(results) {
+    try {
+      await navigator.clipboard.writeText(results.map(({ url }) => url).filter(Boolean).join('\n'));
+    } catch { return; }
+    this._onCloseResults();
+    const { showToast } = await import(`${getNx2()}/blocks/shared/toast/toast.js`);
+    showToast({ text: 'URLs copied to clipboard.' });
+  }
+
+  _onCloseResults() {
+    this._confirm = null;
+    this._aemActionState = null;
+  }
+
   renderAemConfirm() {
     const { type, scheduled, checking } = this._confirm;
     const hasScheduled = scheduled?.length > 0;
@@ -1123,24 +1267,24 @@ export default class DaListBase extends LitElement {
     if (type === 'results') {
       const { verb, results } = this._aemActionState;
       title = `${verb} results`;
-      closeHandler = () => {
-        this._confirm = null;
-        this._aemActionState = null;
-      };
+      closeHandler = () => this._onCloseResults();
       action = {
         style: 'accent',
         label: 'Copy URLs',
-        click: async () => {
-          try {
-            await navigator.clipboard.writeText(results.map(({ url }) => url).filter(Boolean).join('\n'));
-            this.setStatus('Copied', 'URLs copied to clipboard.');
-            this.later(() => this.setStatus(), 3000);
-          } catch { /* clipboard not accessible */ }
-        },
+        click: () => this._onCopyResults(results),
       };
-      body = html`${results.map(({ name, url }) => html`
-        <p class="dialog-item-name"><a href="${url}" target="_blank">${name}</a></p>
-      `)}`;
+      body = html`<ul class="da-results-list">${results.map(({ name, url }) => html`
+        <li>
+          <a href="${url}" target="_blank">${name}</a>
+          ${url ? html`
+            <button type="button" class="nx-action-btn-icon nx-btn-sm da-results-copy"
+              title="Copy URL" aria-label="Copy URL for ${name}"
+              @click=${(e) => this._onCopyUrl(e, url)}>
+              <svg class="icon-paste" viewBox="0 0 20 20" aria-hidden="true"><use href="${COPY_ICON_SRC}#icon"></use></svg>
+              <svg class="icon-checkmark" viewBox="0 0 20 20" aria-hidden="true"><use href="${CHECKMARK_ICON_SRC}#icon"></use></svg>
+            </button>` : nothing}
+        </li>
+      `)}</ul>`;
     } else if (hasScheduled) {
       title = 'Scheduled content';
       closeHandler = this.handleConfirmClose;
@@ -1183,7 +1327,7 @@ export default class DaListBase extends LitElement {
       `;
     }
 
-    return this.renderDialog({ title, action, onClose: closeHandler }, body);
+    return this.renderDialog({ title, action, onClose: closeHandler, hideCancel: type === 'results' }, body);
   }
 
   renderErrors() {

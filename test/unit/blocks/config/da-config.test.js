@@ -492,7 +492,7 @@ describe('da-config', () => {
 
     it('renders every AEM Assets field with no save bar until something changes', async () => {
       await open({ org: 'aa1' });
-      expect(el.shadowRoot.querySelectorAll('.config-setting')).to.have.length(10);
+      expect(el.shadowRoot.querySelectorAll('.config-setting')).to.have.length(11);
       expect(field(REPO).value).to.equal('');
       expect(has('.config-savebar')).to.equal(false);
     });

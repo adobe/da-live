@@ -27,13 +27,13 @@ export default function tableSelectHandle() {
   let currentTable = null;
   let currentWrapper = null;
 
-  function showHandle(wrapper, editorRect) {
+  function showHandle(wrapper, containerRect) {
     if (!handle || !wrapper) {
       return;
     }
     const rect = wrapper.getBoundingClientRect();
-    handle.style.left = `${rect.left - editorRect.left + HANDLE_OFFSET}px`;
-    handle.style.top = `${rect.top - editorRect.top + HANDLE_OFFSET}px`;
+    handle.style.left = `${rect.left - containerRect.left + HANDLE_OFFSET}px`;
+    handle.style.top = `${rect.top - containerRect.top + HANDLE_OFFSET}px`;
     handle.classList.add('is-visible');
   }
 
@@ -94,8 +94,9 @@ export default function tableSelectHandle() {
 
         currentWrapper = wrapper;
         currentTable = wrapper.querySelector('table');
-        const editorRect = editorView.dom.getBoundingClientRect();
-        showHandle(wrapper, editorRect);
+        // The handle lives in the container, which can hold elements above
+        // .ProseMirror (e.g. the regional edits bar), so measure from it.
+        showHandle(wrapper, container.getBoundingClientRect());
       };
 
       const onMouseOut = (e) => {

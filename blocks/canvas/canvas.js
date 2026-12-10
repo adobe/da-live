@@ -1,8 +1,8 @@
 import { render } from 'da-lit';
-import { getNx, getNx2, getNx2Api, setPageTitle } from '../../scripts/utils.js';
+import { getNx, getNx2, getNx2Api, setPageTitle, isValidSiteIdentifier } from '../../scripts/utils.js';
 import { EMPTY_DOC } from '../shared/utils.js';
 import { renderEmptyList, EMPTY_LIST_CSS } from '../shared/empty-list.js';
-import { getCommentsBridge } from './editor-utils/comments-bridge.js';
+import { composeComment } from './editor-utils/comments-bridge.js';
 import { initPreflightResponder } from './editor-utils/preflight-responder.js';
 import {
   normalizeCanvasEditorView,
@@ -177,6 +177,15 @@ async function syncCanvasEditorsToHash({ mountRoot, header, state }) {
   const loadCount = editorLoadCount;
   header.undoAvailable = false;
   header.redoAvailable = false;
+  if ((state?.org && !isValidSiteIdentifier(state.org))
+    || (state?.site && !isValidSiteIdentifier(state.site))) {
+    resolveCanvasBranch();
+    removeCanvasEditors(mountRoot);
+    showNotPermitted(mountRoot, 'Invalid document path');
+    header.authorized = false;
+    header.canWrite = false;
+    return;
+  }
   const fullPath = buildCanvasDocPath(state);
   const name = state?.path?.split('/').pop();
   setPageTitle(name && `Edit ${name}`);
@@ -208,6 +217,9 @@ async function syncCanvasEditorsToHash({ mountRoot, header, state }) {
 
 function hashState() {
   const [org, site] = window.location.hash.slice(2).split('/');
+  if ((org && !isValidSiteIdentifier(org)) || (site && !isValidSiteIdentifier(site))) {
+    return {};
+  }
   return { org: org || undefined, site: site || undefined };
 }
 
@@ -324,10 +336,7 @@ document.addEventListener('keydown', (e) => {
 
 canvasBus.newVersionRequest.subscribe(openNewVersionRow);
 
-canvasBus.commentComposeRequest.subscribe(() => {
-  getCommentsBridge().controller?.requestCompose();
-  openPanelSection(TOOL_PANEL_SECTION, 'comments');
-});
+canvasBus.commentComposeRequest.subscribe(composeComment);
 
 export default async function decorate(block) {
   const { org, site } = hashState();
@@ -413,10 +422,12 @@ export default async function decorate(block) {
 
   initBranchBridge();
   hashChange.subscribe((state) => {
-    comparisonContext = state;
+    const valid = (!state?.org || isValidSiteIdentifier(state.org))
+      && (!state?.site || isValidSiteIdentifier(state.site));
+    comparisonContext = valid ? state : {};
     comparison.contextChanged();
     syncCanvasEditorsToHash({ mountRoot, header, state });
-    syncOpenToolPanel(state);
+    syncOpenToolPanel(comparisonContext);
   });
 
   if (wasPanelOpen(TOOL_PANEL_SECTION)) {

@@ -15,6 +15,7 @@ import {
   getCommentsBridge,
   formatCommentsViewLabel,
   subscribeCommentCounts,
+  commentsDisabled,
 } from '../editor-utils/comments-bridge.js';
 
 const { hashChange } = await import(`${getNx()}/utils/utils.js`);
@@ -188,6 +189,13 @@ function resolveLibraryImages(element, path, context, { variant = false, direct 
         const prefix = `/${details.org}/${details.site}`;
         const imagePath = src.startsWith(`${prefix}/`) ? src : `${prefix}${src}`;
         img.setAttribute('src', new URL(imagePath, base.origin).href);
+      } else if (contentRoot && src.startsWith('./media_')) {
+        // hlx6 media bus src is site-wide: keep it for same-site pastes, else use the source site
+        const sameSite = context?.org?.toLowerCase() === details.org.toLowerCase()
+          && context?.site?.toLowerCase() === details.site.toLowerCase();
+        if (!sameSite) {
+          img.setAttribute('src', `https://${details.branch}--${details.site}--${details.org}.aem.page/${src.slice(2)}`);
+        }
       } else {
         const rootMedia = !isDaSource && (isAemSource || proxied)
           && (variant ? src.startsWith('./') : /^\.\/media_[^/?#]+(?:[?#].*)?$/.test(src));
@@ -917,6 +925,7 @@ export function createCommentsView() {
       return formatCommentsViewLabel(getCommentsBridge().controller?.counts?.active);
     },
     subscribeLabel: subscribeCommentCounts,
+    isHidden: commentsDisabled,
     load: async () => {
       await import('../comments/comments-panel.js');
       return document.createElement('ew-comments');

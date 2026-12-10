@@ -9,6 +9,7 @@ const { hashChange } = await import(`${getNx()}/utils/utils.js`);
 const flush = () => new Promise((resolve) => { setTimeout(resolve, 0); });
 
 await import('../../../../../blocks/canvas/ew-canvas-header/ew-canvas-header.js');
+const { setCommentsController } = await import('../../../../../blocks/canvas/editor-utils/comments-bridge.js');
 
 function segmentByLabel(header, label) {
   return [...header.shadowRoot.querySelectorAll('.segment')]
@@ -178,5 +179,38 @@ describe('ew-canvas-header authorization', () => {
     header.authorized = true;
     await header.updateComplete;
     expect(header.shadowRoot.querySelectorAll('.bar').length).to.equal(1);
+  });
+});
+
+describe('ew-canvas-header comments toggle', () => {
+  let header;
+
+  beforeEach(async () => {
+    setChatAvailability(async () => false);
+    hashChange._set({});
+    header = document.createElement('ew-canvas-header');
+    document.body.append(header);
+    await header.updateComplete;
+  });
+
+  afterEach(() => {
+    header.remove();
+    setCommentsController(null);
+    hashChange._set({});
+  });
+
+  const hasToggle = () => header.shadowRoot.querySelector('.comments-toggle') !== null;
+
+  it('hides the comments toggle while comments are disabled for the document', async () => {
+    expect(hasToggle()).to.equal(true);
+
+    setCommentsController({ available: false });
+    await header.updateComplete;
+    expect(hasToggle()).to.equal(false);
+    expect(header.shadowRoot.querySelector('[data-action="preview"]')).not.to.equal(null);
+
+    setCommentsController({ available: true });
+    await header.updateComplete;
+    expect(hasToggle()).to.equal(true);
   });
 });

@@ -145,6 +145,29 @@ describe('da-permissions', () => {
     expect(!!el.shadowRoot.querySelector('nx-breadcrumb')).to.equal(false);
   });
 
+  it('renders permissions loaded with numeric direct and inherited comments', async () => {
+    mockFetch({
+      configFor: () => ({
+        permissions: {
+          data: [
+            { path: 'CONFIG', groups: 'org@example.com', actions: 'read', comments: 0 },
+            { path: '/s/CONFIG', groups: 'site@example.com', actions: 'read', comments: 12345 },
+          ],
+        },
+      }),
+    });
+    const el = await mount('myorg', 's');
+    const cards = el.shadowRoot.querySelector('da-permissions-cards');
+    await cards.updateComplete;
+    const row = cards.shadowRoot.querySelector('article[data-path="/s/CONFIG"] .level-row[data-level="read"]');
+    expect(row.querySelector('.direct-pills').items.map(({ label }) => label)).to.deep.equal(['site@example.com']);
+    expect(row.querySelector('.inherited-pills').items.map(({ label }) => label)).to.deep.equal(['org@example.com']);
+    expect(row.querySelector('.direct-pills .permission-comment').getAttribute('aria-label'))
+      .to.equal('Show comment for site@example.com');
+    expect(row.querySelector('.inherited-pills .permission-comment').getAttribute('aria-label'))
+      .to.equal('Show comment for org@example.com');
+  });
+
   it('site list keeps folders only', async () => {
     mockFetch({
       configFor: () => CONFIG_BODY,

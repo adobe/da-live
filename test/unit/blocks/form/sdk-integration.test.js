@@ -312,7 +312,7 @@ describe('SDK × attachPersistence (end-to-end)', () => {
   it('saves after a real mutation through createEngine', async () => {
     let p;
     const calls = [];
-    const save = async ({ path, html }) => { calls.push({ path, html }); };
+    const save = async ({ path, body }) => { calls.push({ path, body }); };
 
     const editor = createEngine({
       schema: demoSchema,
@@ -326,14 +326,14 @@ describe('SDK × attachPersistence (end-to-end)', () => {
 
     expect(calls).to.have.lengthOf(1);
     expect(calls[0].path).to.equal('/smoke');
-    expect(calls[0].html).to.include('Alice');
+    expect(calls[0].body).to.include('Alice');
     p.detach();
   });
 
   it('saves image fields as HTML images from the engine model', async () => {
     let p;
     const calls = [];
-    const save = async ({ html }) => { calls.push(html); };
+    const save = async ({ body }) => { calls.push(body); };
     const schema = {
       type: 'object',
       properties: { heroImage: { $ref: IMAGE_URL } },
@@ -352,7 +352,7 @@ describe('SDK × attachPersistence (end-to-end)', () => {
   it('does not save when no real mutation occurs', async () => {
     let p;
     const calls = [];
-    const save = async ({ path, html }) => { calls.push({ path, html }); };
+    const save = async ({ path, body }) => { calls.push({ path, body }); };
 
     const editor = createEngine({
       schema: demoSchema,

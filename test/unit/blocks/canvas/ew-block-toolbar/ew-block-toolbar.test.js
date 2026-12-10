@@ -411,6 +411,33 @@ describe('ew-block-toolbar', () => {
       setCommentsController(null);
     }
   });
+
+  it('shows only the block name in read-only mode when comments are disabled', async () => {
+    setCommentsController({ available: false });
+    try {
+      toolbar.view = { editable: false, state: { selection: { from: 7 } } };
+      toolbar.show('cards');
+      await toolbar.updateComplete;
+      const wrap = toolbar.shadowRoot.querySelector('.toolbar-wrap');
+      expect([...wrap.children].map((child) => child.className)).to.deep.equal(['toolbar-label block-name']);
+    } finally {
+      setCommentsController(null);
+    }
+  });
+
+  it('leaves out the comment button when comments are disabled', async () => {
+    setCommentsController({ available: false });
+    try {
+      toolbar.view = { state: { selection: { from: 7 } } };
+      toolbar.show('cards');
+      await toolbar.updateComplete;
+      const wrap = toolbar.shadowRoot.querySelector('.toolbar-wrap');
+      expect(toolbar.shadowRoot.querySelector('.block-comment') === null).to.equal(true);
+      expect(wrap.lastElementChild.classList.contains('toolbar-sep')).to.equal(false);
+    } finally {
+      setCommentsController(null);
+    }
+  });
 });
 
 describe('ew-block-toolbar with the toolbar controller', () => {

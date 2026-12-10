@@ -10,6 +10,7 @@ const { hashChange } = await import(`${getNx()}/utils/utils.js`);
 const { PANEL_EVENT, setPanelMocks } = await import(`${getNx()}/utils/panel.js`);
 const { setChatAvailability } = await getNxEWFlags();
 const { config: configApi } = await getNx2Api();
+const { setCommentsController } = await import('../../../../blocks/canvas/editor-utils/comments-bridge.js');
 
 async function waitFor(predicate) {
   for (let attempt = 0; attempt < 50; attempt += 1) {
@@ -404,6 +405,29 @@ describe('canvas editor view visibility', () => {
   });
 
   describe('canvas Recent files', () => {
+    it('does not mount editors or record a document with invalid context', async () => {
+      const wrapper = document.createElement('div');
+      const block = document.createElement('div');
+      wrapper.append(block);
+      document.body.append(wrapper);
+      const subscribe = sinon.spy(hashChange, 'subscribe');
+      const setItem = sinon.spy(Storage.prototype, 'setItem');
+      try {
+        await decorate(block);
+        hashChange._set({ org: 'invalid\\org', site: 'site', path: 'page' });
+        expect(block.querySelector('.nx-not-permitted').textContent).to.include('Invalid document path');
+        expect(block.querySelector('ew-editor-doc')).to.equal(null);
+        expect(block.querySelector('ew-editor-wysiwyg')).to.equal(null);
+        expect(wrapper.querySelector('ew-canvas-header').authorized).to.be.false;
+        expect(setItem.args.some(([key]) => key === 'da-recent-files')).to.be.false;
+      } finally {
+        subscribe.returnValues.forEach((unsubscribe) => unsubscribe());
+        hashChange._set({});
+        sinon.restore();
+        wrapper.remove();
+      }
+    });
+
     it('records opened documents in Recent', async () => {
       const wrapper = document.createElement('div');
       const block = document.createElement('div');
@@ -465,5 +489,21 @@ describe('canvas editor view visibility', () => {
     notifyCanvasEditorActive('split');
     expect(doc.hidden).to.be.false;
     expect(wysiwyg.hidden).to.be.false;
+  });
+});
+
+describe('canvas comment shortcut', () => {
+  afterEach(() => setCommentsController(null));
+
+  it('does not start a comment or open the panel when comments are disabled', async () => {
+    const requestCompose = sinon.spy();
+    const onOpen = sinon.spy();
+    document.addEventListener(PANEL_EVENT.OPEN, onOpen);
+    setCommentsController({ available: false, requestCompose });
+    canvasBus.commentComposeRequest.emit();
+    await new Promise((resolve) => { setTimeout(resolve, 50); });
+    document.removeEventListener(PANEL_EVENT.OPEN, onOpen);
+    expect(requestCompose.called).to.equal(false);
+    expect(onOpen.called).to.equal(false);
   });
 });

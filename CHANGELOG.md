@@ -1,3 +1,116 @@
+## [1.45.1](https://github.com/adobe/da-live/compare/v1.45.0...v1.45.1) (2026-12-10)
+
+
+### Bug Fixes
+
+* **form:** link the new schema editor from the form editor ([#1861](https://github.com/adobe/da-live/issues/1861)) ([4ab0af3](https://github.com/adobe/da-live/commit/4ab0af38d15bb72e502752818c4f19e9a9d71168))
+
+# [1.45.0](https://github.com/adobe/da-live/compare/v1.44.4...v1.45.0) (2026-12-10)
+
+
+### Features
+
+* **form:** support Helix 6 structured content stored as JSON ([#1842](https://github.com/adobe/da-live/issues/1842)) ([ec5898c](https://github.com/adobe/da-live/commit/ec5898c8287e1d18a41e6385464024bf00289e41))
+
+## [1.44.4](https://github.com/adobe/da-live/compare/v1.44.3...v1.44.4) (2026-12-10)
+
+
+### Bug Fixes
+
+* **browse:** pace content search on helix 6 sites and say when results are incomplete ([a5ab97f](https://github.com/adobe/da-live/commit/a5ab97fe25a03d78c72376ddec7665df50c6381e))
+
+## [1.44.3](https://github.com/adobe/da-live/compare/v1.44.2...v1.44.3) (2026-12-10)
+
+
+### Bug Fixes
+
+* keep hlx6 media bus image paths when inserting library content ([#1857](https://github.com/adobe/da-live/issues/1857)) ([79f926b](https://github.com/adobe/da-live/commit/79f926b639a3bf93d6ace97d7142939b5974426c))
+
+## [1.44.2](https://github.com/adobe/da-live/compare/v1.44.1...v1.44.2) (2026-12-09)
+
+
+### Bug Fixes
+
+* sites-58700 ([#1858](https://github.com/adobe/da-live/issues/1858)) ([c99525e](https://github.com/adobe/da-live/commit/c99525e4cfb027cc6e3cedc9977e28755aec8a09))
+
+## [1.44.1](https://github.com/adobe/da-live/compare/v1.44.0...v1.44.1) (2026-12-09)
+
+
+### Bug Fixes
+
+* **browse:** refuse to delete helix 6 sites and say why ([#1859](https://github.com/adobe/da-live/issues/1859)) ([a3b5701](https://github.com/adobe/da-live/commit/a3b5701ab479439e8a914547b355cbc9160820e5))
+
+# [1.44.0](https://github.com/adobe/da-live/compare/v1.43.0...v1.44.0) (2026-12-09)
+
+
+### Features
+
+* **canvas:** compare explicit DA source paths ([#1853](https://github.com/adobe/da-live/issues/1853)) ([55d8948](https://github.com/adobe/da-live/commit/55d8948a4fd1505569cf5d433fa31e8bdb59843f))
+
+# [1.43.0](https://github.com/adobe/da-live/compare/v1.42.6...v1.43.0) (2026-12-09)
+
+
+### Features
+
+* site config to disable local image uploads in the canvas ([#1848](https://github.com/adobe/da-live/issues/1848)) ([fe5b976](https://github.com/adobe/da-live/commit/fe5b97635fa2f75f1989d805dfa7ba05acd97608)), closes [#1395](https://github.com/adobe/da-live/issues/1395)
+
+## [1.42.6](https://github.com/adobe/da-live/compare/v1.42.5...v1.42.6) (2026-12-09)
+
+
+### Bug Fixes
+
+* hide file extensions in browse search suggestions ([#1854](https://github.com/adobe/da-live/issues/1854)) ([c413ab4](https://github.com/adobe/da-live/commit/c413ab498359e1a1982e3793b18fa43f208d9ca2))
+
+## [1.42.5](https://github.com/adobe/da-live/compare/v1.42.4...v1.42.5) (2026-12-08)
+
+
+### Bug Fixes
+
+* Limit toolbar picker menu height ([#1831](https://github.com/adobe/da-live/issues/1831)) ([a3a1b7b](https://github.com/adobe/da-live/commit/a3a1b7ba3c234ad3a3762a0b25dcc3ed53621741))
+
+## [1.42.4](https://github.com/adobe/da-live/compare/v1.42.3...v1.42.4) (2026-12-08)
+
+
+### Bug Fixes
+
+* keep the table select handle on its table during rollout diffs ([#1835](https://github.com/adobe/da-live/issues/1835)) ([675be34](https://github.com/adobe/da-live/commit/675be34f25d57142772f6d75401732c2d44dbed1))
+
+## [1.42.3](https://github.com/adobe/da-live/compare/v1.42.2...v1.42.3) (2026-12-08)
+
+
+### Bug Fixes
+
+* **browse:** close button, per-link copy and close on copy in results dialog ([#1820](https://github.com/adobe/da-live/issues/1820)) ([606f2c9](https://github.com/adobe/da-live/commit/606f2c9ba2341ae2feeb43bfaba0724599608638)), closes [#1779](https://github.com/adobe/da-live/issues/1779)
+
+## [1.42.2](https://github.com/adobe/da-live/compare/v1.42.1...v1.42.2) (2026-12-08)
+
+
+### Bug Fixes
+
+* show permission comments in accessible popovers ([#1826](https://github.com/adobe/da-live/issues/1826)) ([8119988](https://github.com/adobe/da-live/commit/81199889e596a86921f77a0e6b54d3632309f07a))
+
+## [1.42.1](https://github.com/adobe/da-live/compare/v1.42.0...v1.42.1) (2026-12-08)
+
+
+### Bug Fixes
+
+* **canvas:** hide comments when the document has no ID ([#1846](https://github.com/adobe/da-live/issues/1846)) ([6964a75](https://github.com/adobe/da-live/commit/6964a758574954d0c92bd1b0715bc1bc3a8693e1))
+
+# [1.42.0](https://github.com/adobe/da-live/compare/v1.41.0...v1.42.0) (2026-12-08)
+
+
+### Bug Fixes
+
+* **browse:** move the editor.path check to da-nx and apply it in the canvas ([#1841](https://github.com/adobe/da-live/issues/1841)) ([b50d8a0](https://github.com/adobe/da-live/commit/b50d8a06fba17ae2290f66d421461cd971b8608d))
+* hint for invalid unpub confirmation ([#1783](https://github.com/adobe/da-live/issues/1783)) ([5a7a52d](https://github.com/adobe/da-live/commit/5a7a52df3b7272b7b67713b4cc444031db6b0874))
+
+
+### Features
+
+* **form:** edit documents of data and document schemas ([#1834](https://github.com/adobe/da-live/issues/1834)) ([73d6d44](https://github.com/adobe/da-live/commit/73d6d4453b5862a6992853617005023c8e0fcd82))
+* recent list with site scope ([#1788](https://github.com/adobe/da-live/issues/1788)) ([e607c15](https://github.com/adobe/da-live/commit/e607c151ccca993980dc01184da5325a6b05c6d5))
+* **sc:** add asset picker for structured content ([#1520](https://github.com/adobe/da-live/issues/1520)) ([4263d8b](https://github.com/adobe/da-live/commit/4263d8b6bd876bae8d189d028a340fb81964d882)), closes [adobe/da-sc-sdk#18](https://github.com/adobe/da-sc-sdk/issues/18) [adobe/da-sc-sdk#18](https://github.com/adobe/da-sc-sdk/issues/18) [adobe/da-sc-sdk#18](https://github.com/adobe/da-sc-sdk/issues/18) [adobe/da-sc-sdk#18](https://github.com/adobe/da-sc-sdk/issues/18) [adobe/da-sc-sdk#18](https://github.com/adobe/da-sc-sdk/issues/18) [adobe/da-sc-sdk#18](https://github.com/adobe/da-sc-sdk/issues/18)
+
 # [1.41.0](https://github.com/adobe/da-live/compare/v1.40.2...v1.41.0) (2026-12-02)
 
 
