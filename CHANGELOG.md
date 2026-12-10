@@ -1,3 +1,10 @@
+## [1.45.1](https://github.com/adobe/da-live/compare/v1.45.0...v1.45.1) (2026-12-10)
+
+
+### Bug Fixes
+
+* **form:** link the new schema editor from the form editor ([#1861](https://github.com/adobe/da-live/issues/1861)) ([4ab0af3](https://github.com/adobe/da-live/commit/4ab0af38d15bb72e502752818c4f19e9a9d71168))
+
 # [1.45.0](https://github.com/adobe/da-live/compare/v1.44.4...v1.45.0) (2026-12-10)
 
 
