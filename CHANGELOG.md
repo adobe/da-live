@@ -1,3 +1,10 @@
+## [1.44.3](https://github.com/adobe/da-live/compare/v1.44.2...v1.44.3) (2026-12-10)
+
+
+### Bug Fixes
+
+* keep hlx6 media bus image paths when inserting library content ([#1857](https://github.com/adobe/da-live/issues/1857)) ([79f926b](https://github.com/adobe/da-live/commit/79f926b639a3bf93d6ace97d7142939b5974426c))
+
 ## [1.44.2](https://github.com/adobe/da-live/compare/v1.44.1...v1.44.2) (2026-12-09)
 
 
