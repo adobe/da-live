@@ -110,38 +110,42 @@ describe('ew-block-toolbar fragment actions', () => {
     sinon.restore();
   });
 
-  it('shows the fragment path and turns Edit into Edit fragment', async () => {
+  it('shows the fragment path as an Open fragment button for a fragment block', async () => {
     await showFor(table('fragment', link('/fragments/promo')));
-    expect(button('.fragment-path').textContent.trim()).to.equal('/fragments/promo');
-    expect(button('.block-edit').getAttribute('aria-label')).to.equal('Edit fragment /fragments/promo');
+    expect(button('.block-open-fragment').textContent.trim()).to.equal('/fragments/promo');
+    expect(button('.block-edit')).to.exist;
   });
 
-  it('offers Edit fragment for a fragment link paragraph', async () => {
-    await showFor(para(link('/fragments/promo')));
-    expect(button('.block-edit').getAttribute('aria-label')).to.equal('Edit fragment /fragments/promo');
-  });
-
-  it('keeps the block editor for a fragment block on another site', async () => {
-    await showFor(table('fragment', link('https://www.example.com/fragments/promo')));
-    expect(button('.fragment-path')).to.equal(null);
-    expect(button('.block-edit').getAttribute('aria-label')).to.equal('Edit block');
-  });
-
-  it('has no Edit button for a link paragraph to another site', async () => {
-    await showFor(para(link('https://www.example.com/fragments/promo')));
-    expect(button('.block-edit')).to.equal(null);
-  });
-
-  it('opens the fragment in a new tab instead of the block editor and re-renders on return', async () => {
-    const open = sinon.stub(window, 'open');
-    const rerenders = [];
+  it('keeps Edit block opening the block editor for a fragment block', async () => {
     const blockEdits = [];
-    const unsubscribe = canvasBus.wysiwygRerenderRequest.subscribe(() => rerenders.push(1));
-    const unsubscribeEdit = canvasBus.blockEditRequest.subscribe((d) => blockEdits.push(d));
+    const unsubscribe = canvasBus.blockEditRequest.subscribe((d) => blockEdits.push(d));
     try {
       await showFor(table('fragment', link('/fragments/promo')));
       button('.block-edit').click();
-      expect(blockEdits).to.deep.equal([]);
+      expect(blockEdits).to.have.length(1);
+    } finally {
+      unsubscribe();
+    }
+  });
+
+  it('hides Edit block for a fragment link paragraph', async () => {
+    await showFor(para(link('/fragments/promo')));
+    expect(button('.block-open-fragment')).to.exist;
+    expect(button('.block-edit')).to.equal(null);
+  });
+
+  it('has no Open fragment button for a fragment on another site', async () => {
+    await showFor(table('fragment', link('https://www.example.com/fragments/promo')));
+    expect(button('.block-open-fragment')).to.equal(null);
+  });
+
+  it('opens the fragment in a new tab and re-renders the layout on return', async () => {
+    const open = sinon.stub(window, 'open');
+    const rerenders = [];
+    const unsubscribe = canvasBus.wysiwygRerenderRequest.subscribe(() => rerenders.push(1));
+    try {
+      await showFor(table('fragment', link('/fragments/promo')));
+      button('.block-open-fragment').click();
       const { origin, pathname, search } = window.location;
       expect(open.calledOnceWith(`${origin}${pathname}${search}#/adobe/bacom/fragments/promo`, '_blank')).to.equal(true);
       window.dispatchEvent(new Event('focus'));
@@ -149,7 +153,6 @@ describe('ew-block-toolbar fragment actions', () => {
       expect(rerenders).to.have.length(1);
     } finally {
       unsubscribe();
-      unsubscribeEdit();
     }
   });
 });
