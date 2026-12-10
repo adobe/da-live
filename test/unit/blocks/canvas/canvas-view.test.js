@@ -193,7 +193,7 @@ describe('canvas editor view visibility', () => {
       expect(preview.shadowRoot.querySelector('.device-preview')).to.be.null;
     });
 
-    it('restores preview after Content with fresh HTML and respects explicit exit and cancellation', async () => {
+    it('restores preview after Content and Split with fresh HTML and respects explicit exit and cancellation', async () => {
       const wrapper = document.createElement('div');
       const block = document.createElement('div');
       wrapper.append(block);
@@ -279,6 +279,19 @@ describe('canvas editor view visibility', () => {
         expect(preview.hidden).to.be.false;
         expect(preview.previewActive).to.be.false;
         expect(preview.shadowRoot.querySelector('.device-preview')).to.be.null;
+        const splitBody = body.replace('Current document', 'Edited in Split');
+        snapshot.returns(splitBody);
+        header.setEditorView('layout');
+        await waitFor(() => preview.previewActive === true);
+        await preview.updateComplete;
+        expect(header.previewActive).to.be.true;
+        expect(preview.previewBody).to.equal(splitBody);
+        expect(preview.shadowRoot.querySelector('nx-segmented-btn').value).to.equal('mobile');
+        expect(preview.shadowRoot.querySelector('.device-preview-dimensions').textContent).to.equal('812px x 375px');
+
+        canvasBus.previewRequest.emit();
+        await Promise.all([header.updateComplete, preview.updateComplete]);
+        header.setEditorView('split');
         header.setEditorView('layout');
         await new Promise((resolve) => { setTimeout(resolve, 0); });
         expect(preview.previewActive).to.be.false;

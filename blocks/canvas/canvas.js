@@ -274,7 +274,6 @@ export async function installCanvasHeader(block, { org, site }) {
   canvasBus.previewRequest.subscribe(togglePreview);
   canvasBus.editorViewRequest.subscribe(({ view: rawView }) => {
     const view = normalizeCanvasEditorView(rawView);
-    if (view === 'split') restorePreview = false;
     if (view !== 'layout') {
       pendingPreview = undefined;
       header.previewBusy = false;
