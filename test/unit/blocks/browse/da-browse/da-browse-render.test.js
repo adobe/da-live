@@ -256,6 +256,35 @@ describe('da-browse render', () => {
     expect(el.browseCmp.preflightEnabled).to.be.true;
   });
 
+  it('says when a search waits for a busy site', async () => {
+    await fixture({ fullpath: '/org/site', org: 'org', site: 'site', path: '' });
+    el._searchEngine = { cancelSearch() {} };
+    el._search = { ...el._search, term: 'old', items: [], loading: true, pausedFor: 41200 };
+    await settle();
+    const notice = el.shadowRoot.querySelector('.da-search-notice');
+    expect(notice.textContent.trim()).to.equal('Site busy, search continues in 42 s.');
+  });
+
+  it('says when results are incomplete and resumes the search on Try again', async () => {
+    await fixture({ fullpath: '/org/site', org: 'org', site: 'site', path: '' });
+    const resume = stub().resolves();
+    el._searchEngine = { resume, cancelSearch() {} };
+    el._search = {
+      ...el._search,
+      term: 'old',
+      items: [],
+      loading: false,
+      unread: { files: 2, folders: 1, busy: true },
+    };
+    await settle();
+    const notice = el.shadowRoot.querySelector('.da-search-notice');
+    expect(notice.querySelector('p').textContent.trim())
+      .to.equal("Results are incomplete: couldn't read 2 files and 1 folder because the site was busy.");
+    notice.querySelector('button').click();
+    await settle();
+    expect(resume.calledOnce).to.be.true;
+  });
+
   it('keeps the browse list available when navigating to the organization root', async () => {
     await renderToolbar({ fullpath: '/org/site', org: 'org', site: 'site', path: '' });
     el.details = { fullpath: '/org', org: 'org', path: '' };
