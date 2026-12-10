@@ -1,3 +1,38 @@
+## [1.44.2](https://github.com/adobe/da-live/compare/v1.44.1...v1.44.2) (2026-12-09)
+
+
+### Bug Fixes
+
+* sites-58700 ([#1858](https://github.com/adobe/da-live/issues/1858)) ([c99525e](https://github.com/adobe/da-live/commit/c99525e4cfb027cc6e3cedc9977e28755aec8a09))
+
+## [1.44.1](https://github.com/adobe/da-live/compare/v1.44.0...v1.44.1) (2026-12-09)
+
+
+### Bug Fixes
+
+* **browse:** refuse to delete helix 6 sites and say why ([#1859](https://github.com/adobe/da-live/issues/1859)) ([a3b5701](https://github.com/adobe/da-live/commit/a3b5701ab479439e8a914547b355cbc9160820e5))
+
+# [1.44.0](https://github.com/adobe/da-live/compare/v1.43.0...v1.44.0) (2026-12-09)
+
+
+### Features
+
+* **canvas:** compare explicit DA source paths ([#1853](https://github.com/adobe/da-live/issues/1853)) ([55d8948](https://github.com/adobe/da-live/commit/55d8948a4fd1505569cf5d433fa31e8bdb59843f))
+
+# [1.43.0](https://github.com/adobe/da-live/compare/v1.42.6...v1.43.0) (2026-12-09)
+
+
+### Features
+
+* site config to disable local image uploads in the canvas ([#1848](https://github.com/adobe/da-live/issues/1848)) ([fe5b976](https://github.com/adobe/da-live/commit/fe5b97635fa2f75f1989d805dfa7ba05acd97608)), closes [#1395](https://github.com/adobe/da-live/issues/1395)
+
+## [1.42.6](https://github.com/adobe/da-live/compare/v1.42.5...v1.42.6) (2026-12-09)
+
+
+### Bug Fixes
+
+* hide file extensions in browse search suggestions ([#1854](https://github.com/adobe/da-live/issues/1854)) ([c413ab4](https://github.com/adobe/da-live/commit/c413ab498359e1a1982e3793b18fa43f208d9ca2))
+
 ## [1.42.5](https://github.com/adobe/da-live/compare/v1.42.4...v1.42.5) (2026-12-08)
 
 

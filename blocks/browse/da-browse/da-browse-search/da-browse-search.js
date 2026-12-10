@@ -129,7 +129,7 @@ export default class DaBrowseSearch extends LitElement {
     this._suggestions = [
       ...matches.slice(0, 5).map((item) => ({
         value: item.path,
-        label: item.ext ? `${item.name}.${item.ext}` : item.name,
+        label: item.name,
         description: getTypeLabel(item.ext),
         icon: `${iconPathForExt(item.ext)}#icon`,
         item,
