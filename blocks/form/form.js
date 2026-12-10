@@ -25,11 +25,12 @@ const [
 // The workspace layout and the panel toggles live in the light DOM, so their
 // styles are adopted on the document. The toggles reuse da-nx's icon buttons,
 // like the canvas header.
-const [buttonStyle, style] = await Promise.all([
+const [buttonStyle, toolbarStyle, style] = await Promise.all([
   loadStyle(`${nx2}/styles/buttons.css`),
+  loadStyle(new URL('./schema-toolbar.css', import.meta.url).href),
   loadStyle(import.meta.url),
 ]);
-document.adoptedStyleSheets = [...document.adoptedStyleSheets, buttonStyle, style];
+document.adoptedStyleSheets = [...document.adoptedStyleSheets, buttonStyle, toolbarStyle, style];
 
 const { codeBase } = getConfig();
 const s2IconHref = (name) => `${codeBase}/img/icons/s2-icon-${name}-20-n.svg#icon`;
@@ -78,10 +79,12 @@ function createHeader(block) {
   const header = document.createElement('header');
   header.className = 'form-header';
   const start = createGroup('form-header-start');
+  const content = createGroup('form-header-content');
+  content.hidden = true;
   const end = createGroup('form-header-end');
-  header.append(start, end);
+  header.append(start, content, end);
   block.before(header);
-  return { start, end };
+  return { start, content, end };
 }
 
 function installPanelToggle(toggleGroup, { section, label, icon }) {
@@ -144,10 +147,9 @@ export default async function decorate(block) {
   ensureAppFrame();
   ensureNavPath();
 
-  decorateEditor(block);
-
   const context = currentHashState();
   const header = createHeader(block);
+  decorateEditor(block, { headerTarget: header.content });
   setupTools(header.end, context);
   await setupChat(header.start, context);
 }

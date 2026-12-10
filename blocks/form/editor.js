@@ -15,10 +15,9 @@ import { NAV_ORIGIN, formEvents } from './events.js';
 
 import './views/editor.js';
 import './views/preview.js';
-// Fields the shell renders directly (schema selector + messages); the editor
-// imports the rest.
+import './views/schema-picker.js';
+// Fields the shell renders directly (messages); the editor imports the rest.
 import './fields/button.js';
-import './fields/picker.js';
 
 const { hashChange, loadStyle } = await import(`${getNx2()}/utils/utils.js`);
 
@@ -76,15 +75,16 @@ function contextFromHashState(state) {
  * @property {{ org: string, repo: string, path: string }} [ctx] The editor context, where
  *   `path` is the full `org/site/path` locator. The Experience Workspace host sets it, and
  *   `startRouting` derives it from the hash when the form runs standalone.
+ * @property {HTMLElement} [headerTarget] Where the workspace renders the schema toolbar.
  */
 class Form extends LitElement {
   static properties = {
     ctx: { attribute: false },
+    headerTarget: { attribute: false },
 
     _context: { state: true },
     _state: { state: true },
     _navigation: { state: true },
-    _pendingSchemaId: { state: true },
     _previewEnabled: { state: true },
 
     _assetSources: { state: true },
@@ -191,6 +191,14 @@ class Form extends LitElement {
    *   previous values.
    */
   updated(changedProperties) {
+    if (changedProperties.has('_context')) {
+      this.toggleAttribute('selecting-schema', this._context?.status === 'select-schema');
+      if (this._context?.status === 'loading') {
+        this.setAttribute('aria-busy', 'true');
+      } else {
+        this.removeAttribute('aria-busy');
+      }
+    }
     if (changedProperties.has('ctx')) {
       this._loadContext();
     }
@@ -262,7 +270,6 @@ class Form extends LitElement {
   async _loadContext() {
     this._loadVersion += 1;
     const version = this._loadVersion;
-    this._pendingSchemaId = '';
     this._state = null;
     this._editor = null;
     this._persistence?.detach();
@@ -339,19 +346,10 @@ class Form extends LitElement {
   }
 
   /**
-   * Remembers the schema the author picked, until they create the document with it.
-   * @param {Event} event The schema picker's `change` event.
-   */
-  _onPendingSchemaChange(event) {
-    this._pendingSchemaId = event.currentTarget?.value ?? '';
-  }
-
-  /**
    * Starts a new document with the picked schema, its title set to the document name.
-   * @returns {Promise<void>} Settles once the document is started.
+   * @param {string} schemaName The file name of the picked schema.
    */
-  async _applySelectedSchema() {
-    const schemaName = this._pendingSchemaId;
+  _applySelectedSchema(schemaName) {
     const schema = this._context?.schemas?.[schemaName];
     if (!schema || !schemaName) {
       return;
@@ -513,40 +511,14 @@ class Form extends LitElement {
    * Renders the picker that starts a new document with one of the site's schemas.
    * @returns {import('da-lit').TemplateResult} The schema picker.
    */
-  _renderSchemaSelector() {
-    const schemas = this._context?.schemas ?? {};
-
+  _renderSchemaPicker() {
     return html`
-      <div class="ew-form-schema-shell">
-        <h2 class="ew-form-schema-heading">Choose a schema</h2>
-        <div class="ew-form-schema-form">
-          <div class="ew-form-schema-select-group">
-            <ew-form-picker
-              hoist
-              class="ew-form-schema-select"
-              label="Schema"
-              placeholder="Select a schema"
-              .value=${this._pendingSchemaId ?? ''}
-              @change=${this._onPendingSchemaChange}
-            >
-              <option value="">Select a schema</option>
-              ${Object.entries(schemas).map(([id, schema]) => html`
-                <option value="${id}">${schema?.title ?? id}</option>
-              `)}
-            </ew-form-picker>
-            <p class="ew-form-schema-hint">
-              To create a new schema, open
-              ${this._renderSchemaEditorLink({ label: 'Schema Editor' })}.
-            </p>
-          </div>
-          <ew-form-button
-            variant="accent"
-            class="ew-form-schema-start"
-            ?disabled=${!this._pendingSchemaId}
-            @click=${this._applySelectedSchema}
-          >Create</ew-form-button>
-        </div>
-      </div>
+      <ew-form-schema-picker
+        .schemas=${this._context.schemas}
+        .schemaEditorHref=${this._schemaEditorHref()}
+        .headerTarget=${this.headerTarget}
+        @schema-apply=${(event) => this._applySelectedSchema(event.detail.id)}
+      ></ew-form-schema-picker>
     `;
   }
 
@@ -622,7 +594,7 @@ class Form extends LitElement {
       return this._renderBlocked();
     }
     if (status === 'select-schema') {
-      return this._renderCentered(this._renderSchemaSelector());
+      return this._renderSchemaPicker();
     }
     if (status === 'no-schemas') {
       return this._renderNoSchemas(NO_SCHEMAS);
@@ -646,9 +618,12 @@ if (!customElements.get(ELEMENT_NAME)) {
  * Mounts the ctx-driven `ew-form-editor` element and feeds it the hash. The wrapper,
  * form.js, calls this after setting up the surrounding workspace.
  * @param {HTMLElement} block The form block.
+ * @param {object} [options] The surrounding workspace.
+ * @param {HTMLElement} [options.headerTarget] The schema toolbar's header container.
  */
-export default function decorate(block) {
+export default function decorate(block, { headerTarget } = {}) {
   const formEditor = document.createElement(ELEMENT_NAME);
+  formEditor.headerTarget = headerTarget;
   block.append(formEditor);
   formEditor.startRouting();
 }
