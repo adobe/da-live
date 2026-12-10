@@ -9,7 +9,7 @@ const { setImsResult, handleSignInCalls } = await import(`${getNx()}/utils/ims.j
 const { setRepositoryConfig } = await import(`${getNx2()}/utils/aem-assets/repository-config.js`);
 const { selectorLoadCalls, setSelectorLoadResult } = await import(`${getNx2()}/utils/aem-assets/selector.js`);
 const { setSelection, resetSelections, selectionCalls } = await import(`${getNx2()}/utils/aem-assets/selection.js`);
-const { createExtensionsBridgePlugin } = await import('../../../../../blocks/canvas/editor-utils/extensions-bridge.js');
+const { createExtensionsBridgePlugin, getExtensionsBridge } = await import('../../../../../blocks/canvas/editor-utils/extensions-bridge.js');
 const { getImageDocumentVersion } = await import(`${getNx2()}/public/utils/quick-edit-images.js`);
 
 const { canvasBus } = await import('../../../../../blocks/canvas/utils/canvas-bus.js');
@@ -61,6 +61,7 @@ describe('renderAssetsRail', () => {
   afterEach(() => {
     destroyEditor(editor);
     editor = undefined;
+    getExtensionsBridge().view = null;
     nodes.forEach((node) => node.remove());
     sinon.restore();
     resetSelections();
@@ -81,6 +82,19 @@ describe('renderAssetsRail', () => {
     expect(props.acvConfig.dragOptions.iframe).to.equal(true);
     expect(props.imsToken).to.equal('test-token');
     expect(props).to.not.have.property('handleSelection');
+  });
+
+  it('passes a brief built from the editor doc', async () => {
+    getExtensionsBridge().view = { state: { doc: { textContent: 'Rail page' } } };
+    await renderAssetsRail({ container: document.createElement('div'), org: 'org', site: 'site' });
+    expect(renderCalls[0].props.externalBrief).to.equal('brief:Rail page');
+  });
+
+  it('renders without a brief before the editor view exists', async () => {
+    getExtensionsBridge().view = null;
+    await renderAssetsRail({ container: document.createElement('div'), org: 'org', site: 'site' });
+    expect(renderCalls).to.have.length(1);
+    expect(renderCalls[0].props.externalBrief).to.equal(undefined);
   });
 
   it('returns an error when the site has no repository', async () => {
