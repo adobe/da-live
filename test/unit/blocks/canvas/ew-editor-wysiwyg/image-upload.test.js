@@ -251,6 +251,21 @@ describe('handleImageReplace', () => {
     });
   });
 
+  it('refuses an upload and points to AEM Assets when local upload is disabled', async () => {
+    setRepositoryConfig({ tierType: 'author', disableLocalUpload: true });
+    const { calls, restore } = stubStore({ upgraded: true });
+    const { ctx, posted } = ctxFor('wysnoup', 'wysnoup');
+    try {
+      await handleImageReplace(request(), ctx);
+
+      expect(posted.at(-1).payload.error).to.contain('AEM Assets');
+      expect(calls.some((c) => c.opts?.method === 'POST')).to.equal(false);
+      expect(editor.view.state.doc.nodeAt(imagePos).attrs.src).to.equal('/old.png');
+    } finally {
+      restore();
+    }
+  });
+
   it('uploads to the source bus for a migrated site', async () => {
     const { calls, restore } = stubStore({ upgraded: true });
     const { ctx } = ctxFor('wysorg', 'wyssite');

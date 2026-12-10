@@ -22,6 +22,7 @@ describe('ew-selection-toolbar buttons', () => {
 
   afterEach(async () => {
     toolbar._hasAemAssets = false;
+    toolbar._uploadDisabled = false;
     await toolbar.updateComplete;
     toolbar.view = null;
     destroyEditor(editor);
@@ -176,6 +177,28 @@ describe('ew-selection-toolbar buttons', () => {
         options: { modal: true },
       });
     } finally {
+      document.removeEventListener('nx-panel-open', onOpen);
+    }
+  });
+
+  it('opens AEM Assets directly, without an upload option, when local upload is disabled', async () => {
+    toolbar.activeSurface = 'doc';
+    toolbar._hasAemAssets = true;
+    toolbar._uploadDisabled = true;
+    await toolbar.updateComplete;
+    expect(toolbar.shadowRoot.querySelector('nx-menu button[slot="trigger"][aria-label="Add image"]')).to.not.exist;
+    let detail;
+    const onOpen = (event) => { detail = event.detail; };
+    const savedClick = HTMLInputElement.prototype.click;
+    let picked = false;
+    HTMLInputElement.prototype.click = function click() { picked = true; };
+    document.addEventListener('nx-panel-open', onOpen);
+    try {
+      await clickToolbarButton('image-add');
+      expect(detail?.id).to.equal('aem-assets-panel');
+      expect(picked).to.equal(false);
+    } finally {
+      HTMLInputElement.prototype.click = savedClick;
       document.removeEventListener('nx-panel-open', onOpen);
     }
   });
