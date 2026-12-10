@@ -19,7 +19,7 @@ async function waitFor(predicate) {
   throw new Error('Document preview did not settle.');
 }
 
-it('waits for the new document after hash navigation instead of sending the previous snapshot', async () => {
+it('waits for synchronized content when navigating between documents and back', async () => {
   const wrapper = document.createElement('div');
   const block = document.createElement('div');
   wrapper.append(block);
@@ -36,13 +36,29 @@ it('waits for the new document after hash navigation instead of sending the prev
   setImsResult({ accessToken: { token: 'test-token' } });
   sinon.stub(window, 'fetch').callsFake(async () => new Response('{}', { status: 200 }));
   sinon.stub(config, 'get').callsFake(async () => new Response('{"data":[]}'));
+  sinon.stub(docProto, '_emitHtmlChange').callsFake(function emitHtml() {
+    const { dom } = this._proseContext?.view ?? {};
+    if (dom) canvasBus.editorHtmlState.emit(dom.innerHTML);
+  });
   sinon.stub(docProto, '_loadEditor').callsFake(function loadDocument() {
     const context = this.ctx;
-    loads.set(context.path, () => {
-      const dom = document.createElement('div');
-      dom.innerHTML = `<h1>${context.path}</h1>`;
-      this._proseContext = { context, view: { dom, destroy() {} } };
-      canvasBus.editorHtmlState.emit(dom.innerHTML);
+    const dom = document.createElement('div');
+    const listeners = new Set();
+    const wsProvider = {
+      synced: false,
+      on: (event, listener) => listeners.add(listener),
+      off: (event, listener) => listeners.delete(listener),
+      disconnect() {},
+    };
+    this._proseContext = { context, wsProvider, view: { dom, destroy() {} } };
+    this._observePreviewSync(wsProvider);
+    loads.set(context.path, (html = `<h1>${context.path}</h1>`, synced = true) => {
+      dom.innerHTML = html;
+      this._emitHtmlChange();
+      if (synced) {
+        wsProvider.synced = true;
+        listeners.forEach((listener) => listener(true));
+      }
       this.requestUpdate();
     });
   });
@@ -98,6 +114,22 @@ it('waits for the new document after hash navigation instead of sending the prev
     expect(new URL(source.call(frame)).pathname).to.equal('/document-b');
     expect(sent.filter(({ path }) => path.endsWith('document-b'))).to.have.lengthOf(1);
     expect(sent.at(-1).body).to.include('document-b').and.not.to.include('document-a');
+    expect(frame.shadowRoot.querySelector('nx-segmented-btn').value).to.equal('mobile');
+    expect(frame.shadowRoot.querySelector('.device-preview-dimensions').textContent).to.equal('812px x 375px');
+
+    const firstLoad = loads.get('org/site/document-a');
+    hashChange._set({ org: 'org', site: 'site', path: 'document-a' });
+    await waitFor(() => loads.get('org/site/document-a') !== firstLoad && frame._cookieReady);
+    loads.get('org/site/document-a')('<p></p>', false);
+    await frame.updateComplete;
+    expect(frame.previewBody).to.be.undefined;
+    expect(frame.shadowRoot.querySelector('iframe')).to.equal(null);
+    expect(sent).to.have.lengthOf(2);
+    loads.get('org/site/document-a')();
+    await waitFor(() => frame._devicePreviewReady);
+    expect(sent).to.have.lengthOf(3);
+    expect(sent.at(-1).path).to.equal('org/site/document-a');
+    expect(sent.at(-1).body).to.include('document-a').and.not.to.include('document-b');
     expect(frame.shadowRoot.querySelector('nx-segmented-btn').value).to.equal('mobile');
     expect(frame.shadowRoot.querySelector('.device-preview-dimensions').textContent).to.equal('812px x 375px');
   } finally {
