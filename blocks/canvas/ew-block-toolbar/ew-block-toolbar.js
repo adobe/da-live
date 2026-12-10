@@ -2,7 +2,7 @@ import { LitElement, html, nothing } from 'da-lit';
 import { NodeSelection } from 'da-y-wrapper';
 import { getNx } from '../../../scripts/utils.js';
 import { getBlocksExtension, loadBlockLibrary } from '../ew-panel-extensions/helpers.js';
-import { replaceBlockRange, setTableBlockVariant, appendBlockRow } from '../editor-utils/blocks.js';
+import { replaceBlockRange, setTableBlockVariant, appendBlockRow, getFragmentHref } from '../editor-utils/blocks.js';
 import { isMultiBlock, getMultiBlockTemplateRow } from '../editor-utils/multi-block.js';
 import { requestComment } from '../editor-utils/command-helpers.js';
 import { commentsDisabled } from '../editor-utils/comments-bridge.js';
@@ -58,6 +58,18 @@ export function nextVariants(current, { value, values, selected }) {
   return next.join(', ');
 }
 
+export function fragmentPath({ href, org, site }) {
+  if (!href || !org || !site) return null;
+  let url;
+  try {
+    url = new URL(href, `https://main--${site}--${org}.aem.page`);
+  } catch {
+    return null;
+  }
+  if (!url.hostname.includes(`--${site}--${org}.`)) return null;
+  return url.pathname.replace(/(\.plain)?\.html$/, '');
+}
+
 class EwBlockToolbar extends LitElement {
   static properties = {
     view: { attribute: false },
@@ -92,6 +104,7 @@ class EwBlockToolbar extends LitElement {
    * handler, so close it when the user's selection leaves this block instead.
    * Our own toggles keep the same block selected, so they don't close it. */
   _onSelectionState({ surface, block }) {
+    this.requestUpdate();
     if (surface !== 'wysiwyg') return;
     const pos = this._selectedBlockPos();
     const moved = !block || pos === null || pos !== this._blockPos;
@@ -247,6 +260,32 @@ class EwBlockToolbar extends LitElement {
     return html`<svg aria-hidden="true" class="icon" viewBox="0 0 20 20"><use href="/img/icons/s2-icon-${name}-20-n.svg#icon"></use></svg>`;
   }
 
+  get _selectedNode() {
+    const selection = this.view?.state.selection;
+    return selection instanceof NodeSelection ? selection.node : null;
+  }
+
+  _onEditFragment(path) {
+    const { origin, pathname, search } = window.location;
+    window.open(`${origin}${pathname}${search}#/${this.org}/${this.site}${path}`, '_blank');
+    window.addEventListener('focus', () => canvasBus.wysiwygRerenderRequest.emit(), { once: true });
+  }
+
+  _renderEditFragment() {
+    const href = getFragmentHref(this._selectedNode);
+    const path = fragmentPath({ href, org: this.org, site: this.site });
+    if (!path) return nothing;
+    return html`
+        <span class="toolbar-sep" aria-hidden="true"></span>
+        <button
+          type="button"
+          class="toolbar-btn block-edit-fragment"
+          aria-label="Edit fragment ${path}"
+          title="Edit fragment in a new tab"
+          @click=${() => this._onEditFragment(path)}
+        >${this._icon('openin')}<span>${path}</span></button>`;
+  }
+
   _onEditBlock() {
     const pos = this.view?.state.selection.from;
     if (pos == null) return;
@@ -345,6 +384,7 @@ class EwBlockToolbar extends LitElement {
             title="Add item"
             @click=${() => this._onAddItem()}
           >${this._icon('addcircle')}<span>Add item</span></button>` : nothing}
+        ${this._selectedNode?.type.name === 'paragraph' ? nothing : html`
         <span class="toolbar-sep" aria-hidden="true"></span>
         <button
           type="button"
@@ -352,7 +392,7 @@ class EwBlockToolbar extends LitElement {
           aria-label="Edit block"
           title="Edit block"
           @click=${() => this._onEditBlock()}
-        >${this._icon('edit')}</button>
+        >${this._icon('edit')}</button>`}
         <span class="toolbar-sep" aria-hidden="true"></span>
         <button
           type="button"
@@ -380,6 +420,7 @@ class EwBlockToolbar extends LitElement {
         @keydown=${(e) => this._onToolbarKeydown(e)}
         @close=${(e) => returnFocusFromPopup(e, this._wrap)}>
         ${readOnly ? this._renderReadOnlyLabel() : this._renderEditActions()}
+        ${this._renderEditFragment()}
         ${commentsDisabled() ? nothing : html`
         <span class="toolbar-sep" aria-hidden="true"></span>
         <button

@@ -5,6 +5,7 @@ import {
   selectedBlockDescriptor,
 } from '../../editor-utils/selection-toolbar.js';
 import { dispatchMirror } from '../../editor-utils/editor-utils.js';
+import { getFragmentHref } from '../../editor-utils/blocks.js';
 import { canvasBus } from '../../utils/canvas-bus.js';
 import { toolbarController } from '../../editor-utils/toolbar-controller.js';
 
@@ -201,7 +202,8 @@ export function resolveNodeSelectPos(node, doc) {
   if (node.anchorType === 'table') {
     const pos = node.proseIndex - 1;
     if (pos < 0 || pos > doc.content.size) return null;
-    return doc.nodeAt(pos)?.type.name === 'table' ? pos : null;
+    const block = doc.nodeAt(pos);
+    return block?.type.name === 'table' || getFragmentHref(block) ? pos : null;
   }
   if (node.anchorType === 'image') {
     const pos = node.proseIndex;

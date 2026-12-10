@@ -500,6 +500,8 @@ export class EwEditorDoc extends LitElement {
       .subscribe(({ pos } = {}) => this.enterBlockEdit(pos));
     this._unsubscribeWysiwygFocus = canvasBus.wysiwygFocusRequest
       .subscribe(() => this._focusWysiwygEditor());
+    this._unsubscribeWysiwygRerender = canvasBus.wysiwygRerenderRequest
+      .subscribe(() => { if (this._controllerCtx) updateDocument(this._controllerCtx); });
     this._onCanvasHighlight = (e) => this._applyHighlight(e.detail);
     document.addEventListener(CHAT_EVENT.HIGHLIGHT_SELECTION, this._onCanvasHighlight);
   }
@@ -598,6 +600,7 @@ export class EwEditorDoc extends LitElement {
     this._unsubscribeProseSelect?.();
     this._unsubscribeBlockEditRequest?.();
     this._unsubscribeWysiwygFocus?.();
+    this._unsubscribeWysiwygRerender?.();
     this._teardown();
     setSelectionToolbarCtx();
     toolbarController.reset();
