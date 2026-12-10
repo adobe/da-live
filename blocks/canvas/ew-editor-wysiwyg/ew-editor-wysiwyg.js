@@ -64,6 +64,7 @@ export class EwEditorWysiwyg extends LitElement {
     _previewError: { state: true },
     _devicePreviewReady: { state: true },
     previewActive: { type: Boolean },
+    previewBody: { attribute: false },
     _device: { state: true },
     _rotated: { state: true },
   };
@@ -124,6 +125,7 @@ export class EwEditorWysiwyg extends LitElement {
   _resetCookieStateForCtxChange() {
     this._clearQuickEditRetry();
     this._cookieReady = false;
+    this._devicePreviewReady = false;
     this._previewError = false;
   }
 
@@ -326,7 +328,7 @@ export class EwEditorWysiwyg extends LitElement {
           <div class="device-preview-stage">
             <div class="ew-editor-wysiwyg-surface device-preview-viewport"
               style="width: ${width}px; height: ${height}px;">
-              ${this._cookieReady && !this._devicePreviewReady && !this._previewError
+              ${this._cookieReady && this.previewBody && !this._devicePreviewReady && !this._previewError
     ? html`<div class="ew-editor-wysiwyg-placeholder device-preview-loading">Loading preview…</div>` : nothing}
               ${body}
             </div>
@@ -346,7 +348,7 @@ export class EwEditorWysiwyg extends LitElement {
       `;
     } else if (this._previewError) {
       body = html`<div class="ew-editor-wysiwyg-placeholder">Unable to load preview. Reload the editor to retry.</div>`;
-    } else if (!this._cookieReady) {
+    } else if (!this._cookieReady || (this.previewActive && !this.previewBody)) {
       body = html`<div class="ew-editor-wysiwyg-placeholder">Loading preview…</div>`;
     } else {
       const src = this._iframeSrc;

@@ -61,6 +61,7 @@ describe('canvas editor view visibility', () => {
       sinon.stub(preview, '_iframeSrc').get(() => 'about:blank');
       sinon.stub(preview, '_onIframeLoad');
       preview.ctx = { org: 'org', repo: 'site', path: 'org/site/page' };
+      preview.previewBody = '<body><main>Preview content</main></body>';
       preview.previewActive = true;
       preview.style.cssText = 'width: 1000px; height: 400px;';
       await preview.updateComplete;

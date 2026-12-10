@@ -130,6 +130,7 @@ function mountCanvasEditors({ mountRoot, header, session, ctx }) {
   // Must be set before `ctx`: the ctx change reloads the iframe, and the quick-edit
   // INIT payload sent on load reads `canWrite` to decide contenteditable.
   wysiwygEl.canWrite = canWrite;
+  wysiwygEl.previewBody = undefined;
   wysiwygEl.ctx = ctx;
   finalizeSplitEditorMountOrder(mountRoot);
   notifyCanvasEditorActive(header.editorView);
@@ -272,6 +273,14 @@ export async function installCanvasHeader(block, { org, site }) {
     }
   };
   canvasBus.previewRequest.subscribe(togglePreview);
+  canvasBus.editorHtmlState.subscribe((html) => {
+    if (!html || !header.previewActive) return;
+    const mountRoot = canvasEditorMountRoot(block);
+    const frame = mountRoot.querySelector('ew-editor-wysiwyg');
+    const doc = mountRoot.querySelector('ew-editor-doc');
+    if (!frame?.previewActive || frame.previewBody || doc?.ctx !== frame.ctx) return;
+    frame.previewBody = doc.getPreviewHTML();
+  });
   canvasBus.editorViewRequest.subscribe(({ view: rawView }) => {
     const view = normalizeCanvasEditorView(rawView);
     if (view !== 'layout') {

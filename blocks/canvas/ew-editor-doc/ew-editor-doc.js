@@ -265,8 +265,8 @@ export class EwEditorDoc extends LitElement {
   }
 
   getPreviewHTML() {
-    const { view, previewOptions } = this._proseContext ?? {};
-    return view ? getPreviewHTML(view, previewOptions) : undefined;
+    const { view, previewOptions, context } = this._proseContext ?? {};
+    return view && context === this.ctx ? getPreviewHTML(view, previewOptions) : undefined;
   }
 
   getComparisonSession({ org, site, path } = {}) {

@@ -1,0 +1,112 @@
+import { expect } from '@esm-bundle/chai';
+import sinon from 'sinon';
+import { setNx, getNx, getNx2Api } from '../../../../../scripts/utils.js';
+import { canvasBus } from '../../../../../blocks/canvas/utils/canvas-bus.js';
+
+setNx('/test/fixtures/nx', { hostname: 'example.com' });
+
+const { setImsResult } = await import(`${getNx()}/utils/ims.js`);
+const { hashChange } = await import(`${getNx()}/utils/utils.js`);
+const { default: decorate } = await import('../../../../../blocks/canvas/canvas.js');
+const { config } = await getNx2Api();
+
+async function waitFor(predicate) {
+  for (let attempt = 0; attempt < 50; attempt += 1) {
+    if (predicate()) return;
+    // eslint-disable-next-line no-await-in-loop
+    await new Promise((resolve) => { setTimeout(resolve, 10); });
+  }
+  throw new Error('Document preview did not settle.');
+}
+
+it('waits for the new document after hash navigation instead of sending the previous snapshot', async () => {
+  const wrapper = document.createElement('div');
+  const block = document.createElement('div');
+  wrapper.append(block);
+  document.body.append(wrapper);
+  const subscriptions = Object.values(canvasBus).map((channel) => sinon.spy(channel, 'subscribe'));
+  const hashSubscribe = sinon.spy(hashChange, 'subscribe');
+  const loads = new Map();
+  const sent = [];
+  const ports = [];
+  const docProto = customElements.get('ew-editor-doc').prototype;
+  const frameProto = customElements.get('ew-editor-wysiwyg').prototype;
+  const source = Object.getOwnPropertyDescriptor(frameProto, '_iframeSrc').get;
+  const onLoad = frameProto._onIframeLoad;
+  setImsResult({ accessToken: { token: 'test-token' } });
+  sinon.stub(window, 'fetch').callsFake(async () => new Response('{}', { status: 200 }));
+  sinon.stub(config, 'get').callsFake(async () => new Response('{"data":[]}'));
+  sinon.stub(docProto, '_loadEditor').callsFake(function loadDocument() {
+    const context = this.ctx;
+    loads.set(context.path, () => {
+      const dom = document.createElement('div');
+      dom.innerHTML = `<h1>${context.path}</h1>`;
+      this._proseContext = { context, view: { dom, destroy() {} } };
+      canvasBus.editorHtmlState.emit(dom.innerHTML);
+      this.requestUpdate();
+    });
+  });
+  sinon.stub(frameProto, '_iframeSrc').get(function iframeSource() {
+    return this._cookieReady ? 'about:blank' : null;
+  });
+  sinon.stub(frameProto, '_onIframeLoad').callsFake(function iframeLoad(event) {
+    if (!this.previewActive) return;
+    const { path } = this.ctx;
+    sinon.stub(event.target.contentWindow, 'postMessage').callsFake((message, origin, [port]) => {
+      ports.push(port);
+      port.onmessage = ({ data }) => {
+        sent.push({ path, body: data.body });
+        port.postMessage({ updated: true });
+      };
+      port.postMessage({ ready: true });
+    });
+    onLoad.call(this, event);
+  });
+  try {
+    await decorate(block);
+    hashChange._set({ org: 'org', site: 'site', path: 'document-a' });
+    await waitFor(() => loads.has('org/site/document-a'));
+    loads.get('org/site/document-a')();
+    const doc = block.querySelector('ew-editor-doc');
+    const frame = block.querySelector('ew-editor-wysiwyg');
+    const header = wrapper.querySelector('ew-canvas-header');
+    header.setEditorView('layout');
+    canvasBus.previewRequest.emit();
+    await waitFor(() => frame._devicePreviewReady);
+    frame.shadowRoot.querySelector('nx-segmented-btn').dispatchEvent(new CustomEvent('change', { detail: { value: 'mobile' } }));
+    await frame.updateComplete;
+    frame.shadowRoot.querySelector('[aria-label="Rotate device"]').click();
+    await frame.updateComplete;
+    expect(sent[0].body).to.include('document-a');
+
+    hashChange._set({ org: 'org', site: 'site', path: 'document-b' });
+    await waitFor(() => loads.has('org/site/document-b') && frame._cookieReady);
+    await frame.updateComplete;
+    expect(block.querySelector('ew-editor-doc')).to.equal(doc);
+    expect(block.querySelector('ew-editor-wysiwyg')).to.equal(frame);
+    expect(frame.previewActive).to.be.true;
+    expect(frame.previewBody).to.be.undefined;
+    expect(frame._devicePreviewReady).to.be.false;
+    expect(frame.shadowRoot.querySelector('iframe')).to.equal(null);
+    canvasBus.editorHtmlState.emit('<h1>Stale document notification</h1>');
+    await frame.updateComplete;
+    expect(frame.previewBody).to.be.undefined;
+    expect(sent.some(({ path }) => path.endsWith('document-b'))).to.be.false;
+
+    loads.get('org/site/document-b')();
+    await waitFor(() => frame._devicePreviewReady);
+    expect(new URL(source.call(frame)).pathname).to.equal('/document-b');
+    expect(sent.filter(({ path }) => path.endsWith('document-b'))).to.have.lengthOf(1);
+    expect(sent.at(-1).body).to.include('document-b').and.not.to.include('document-a');
+    expect(frame.shadowRoot.querySelector('nx-segmented-btn').value).to.equal('mobile');
+    expect(frame.shadowRoot.querySelector('.device-preview-dimensions').textContent).to.equal('812px x 375px');
+  } finally {
+    hashSubscribe.returnValues.forEach((unsubscribe) => unsubscribe());
+    subscriptions.forEach((spy) => spy.returnValues.forEach((unsubscribe) => unsubscribe()));
+    ports.forEach((port) => port.close());
+    wrapper.remove();
+    hashChange._set({});
+    setImsResult(undefined);
+    sinon.restore();
+  }
+});
