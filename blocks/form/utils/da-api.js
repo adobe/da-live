@@ -9,6 +9,8 @@ const { source, asText, isHlx6 } = await import(`${getNx2()}/utils/api.js`);
 // on failure.
 
 const SITE_BUSY_STATUS = 429;
+// How long the API blocks a site that goes over its limit.
+const SITE_BUSY_PAUSE_MS = 60000;
 
 /**
  * Checks if a read failed because the Helix 6 site is rate limited.
@@ -18,15 +20,42 @@ const SITE_BUSY_STATUS = 429;
 export const isSiteBusy = (result) => result?.status === SITE_BUSY_STATUS;
 
 /**
+ * Runs a read right away, outside the pacer, unless the pacer is paused.
+ * @param {Function} limit The request pacer of the site.
+ * @param {() => Promise<object>} read The read.
+ * @returns {Promise<object|undefined>} The response, or undefined when the read must go
+ *   through the pacer.
+ */
+async function burstRead(limit, read) {
+  if (limit.pausedFor() > 0) return undefined;
+  try {
+    const resp = await read();
+    if (!isSiteBusy(resp)) return resp;
+  } catch (error) {
+    // A 429 on the preflight reaches fetch as a TypeError.
+    if (!(error instanceof TypeError)) throw error;
+  }
+  limit.pause(SITE_BUSY_PAUSE_MS);
+  return undefined;
+}
+
+/**
  * Runs a read on the request pacer of a Helix 6 site, which every view of the site shares and
  * which waits out a 429. Legacy DA sites are not paced.
  * @param {string} locator The DA locator of the read.
  * @param {() => Promise<object>} read The read.
+ * @param {{ burst?: boolean }} [options] With `burst`, the read runs right away, and goes
+ *   through the pacer only when the site is busy. The caller caps its burst reads, so they
+ *   fit in the share of the site limit that the pacer leaves free.
  * @returns {Promise<object>} The response of the read; a 429 response when the site stays busy.
  */
-async function paced(locator, read) {
+async function paced(locator, read, { burst = false } = {}) {
   const limit = await getPathLimiter(locator);
   if (!limit) return read();
+  if (burst) {
+    const resp = await burstRead(limit, read);
+    if (resp) return resp;
+  }
   const retry = await getPacedRetry({ limit });
   try {
     // A call to the API costs two requests: the preflight and the call.
@@ -41,16 +70,17 @@ async function paced(locator, read) {
 /**
  * Reads the text of a DA source document.
  * @param {string} locator The DA locator of the document.
- * @param {{ missingError: string, failedError: string }} errors The error messages for a
- *   missing locator and a failed read.
+ * @param {{ missingError: string, failedError: string, burst?: boolean }} options The error
+ *   messages for a missing locator and a failed read, and whether the read may skip the pacer.
  * @returns {Promise<{ text: string }|{ error: string, status?: number, cause?: string }>}
  *   The text, or the error.
  */
-async function fetchSource(locator, { missingError, failedError }) {
+async function fetchSource(locator, { missingError, failedError, burst }) {
   if (!locator) return { error: missingError };
 
   try {
-    const { ok, data, status } = await asText(paced(locator, () => source.get(locator)));
+    const read = () => source.get(locator);
+    const { ok, data, status } = await asText(paced(locator, read, { burst }));
     if (!ok) return { error: failedError, status };
     return { text: data };
   } catch (error) {
@@ -74,10 +104,11 @@ export async function fetchSourceHtml({ sourceUrl }) {
   }));
 }
 
-export async function fetchSourceByPath({ path }) {
+export async function fetchSourceByPath({ path, burst }) {
   return asHtmlResult(await fetchSource(path, {
     missingError: 'Missing source path.',
     failedError: 'Could not load source path.',
+    burst,
   }));
 }
 

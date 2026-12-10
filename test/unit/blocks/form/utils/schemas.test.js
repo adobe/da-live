@@ -118,6 +118,55 @@ describe('loadSchemas', () => {
     expect(schemas.article).to.deep.equal({ type: 'object', title: 'Article' });
   });
 
+  it('reports each schema as it loads, starting from the listed file names', async () => {
+    const { owner, repo } = uniqueOrgRepo();
+    const reports = [];
+    let releaseArticle;
+    const articleRead = new Promise((resolve) => { releaseArticle = resolve; });
+    const loading = load({
+      owner,
+      repo,
+      list: listOk([
+        { name: 'project', ext: 'html', path: '/project.html' },
+        { name: 'article', ext: 'html', path: '/article.html' },
+      ]),
+      fetch: async ({ path }) => {
+        if (path === '/article.html') await articleRead;
+        return { html: buildSchemaHtml({ type: 'object', title: path }) };
+      },
+      onProgress: (progress) => reports.push(progress),
+    });
+    await new Promise((resolve) => { setTimeout(resolve); });
+    releaseArticle();
+    await loading;
+
+    expect(reports.map(({ schemas, pending }) => [Object.keys(schemas), pending])).to.deep.equal([
+      [[], ['project', 'article']],
+      [['project'], ['article']],
+      [['project', 'article'], []],
+    ]);
+    reports.length = 0;
+    await load({ owner, repo, onProgress: (progress) => reports.push(progress) });
+    expect(reports).to.deep.equal([]);
+  });
+
+  it('reads the first 20 schemas at once, and paces the rest', async () => {
+    const { owner, repo } = uniqueOrgRepo();
+    const entries = Array.from({ length: 22 }, (_, i) => ({ name: `s${i}`, ext: 'html', path: `/s${i}.html` }));
+    const bursts = {};
+    await load({
+      owner,
+      repo,
+      list: listOk(entries),
+      fetch: async ({ path, burst }) => {
+        bursts[path] = burst;
+        return { html: buildSchemaHtml({ type: 'object' }) };
+      },
+    });
+    expect(entries.filter(({ path }) => bursts[path]).map(({ name }) => name))
+      .to.deep.equal(entries.slice(0, 20).map(({ name }) => name));
+  });
+
   it('uses only the .json schemas of a Helix 6 site', async () => {
     const { owner, repo } = uniqueOrgRepo();
     const { schemas } = await load({

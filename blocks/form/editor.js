@@ -302,8 +302,13 @@ class Form extends LitElement {
 
     this._context = { status: 'loading', schemas: {} };
 
+    const isSelecting = () => ['loading', 'select-schema'].includes(this._context?.status);
+    // The list of a new document shows while its schemas load.
+    const onUpdate = (partial) => {
+      if (version === this._loadVersion && isSelecting()) this._context = partial;
+    };
     const [context, previewEnabled] = await Promise.all([
-      loadFormContext({ details: this._details }),
+      loadFormContext({ details: this._details, onUpdate }),
       isJsonPreviewEnabled({ org: this.ctx.org, site: this.ctx.repo }),
     ]);
     if (version !== this._loadVersion) {
@@ -311,12 +316,15 @@ class Form extends LitElement {
     }
 
     this._previewEnabled = previewEnabled;
-    this._context = context;
-    if (context.status === 'ready') {
-      this._start({ schema: context.schema, json: context.json });
+    // The author may start the document before the last schemas load.
+    if (isSelecting()) {
+      this._context = context;
+      if (context.status === 'ready') {
+        this._start({ schema: context.schema, json: context.json });
+      }
     }
 
-    if (ASSET_CONTEXT_STATUSES.has(context.status)) {
+    if (ASSET_CONTEXT_STATUSES.has(this._context.status)) {
       await this._loadAssetContext(version);
     }
   }
@@ -518,6 +526,7 @@ class Form extends LitElement {
     return html`
       <ew-form-schema-picker
         .schemas=${this._context.schemas}
+        .pending=${this._context.pending ?? []}
         .schemaEditorHref=${this._schemaEditorHref()}
         .headerTarget=${this.headerTarget}
         @schema-apply=${(event) => this._applySelectedSchema(event.detail.id)}
