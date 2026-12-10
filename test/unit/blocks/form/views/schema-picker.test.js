@@ -67,22 +67,21 @@ describe('ew-form-schema-picker', () => {
     expect(root.querySelector('table, [data-column], select')).to.not.exist;
     expect(root.querySelector('.ew-form-schema-list').getAttribute('role')).to.equal('radiogroup');
     const card = root.querySelector('[data-id="product-card"]');
-    expect(card.querySelector('.ew-form-schema-option-description').textContent.trim())
-      .to.equal('A teaser for one product');
-    expect(card.querySelector('.ew-form-schema-option-title').textContent)
+    expect(card.querySelector('.ew-form-schema-option-text').textContent.replace(/\s+/g, ' ').trim())
       .to.equal('Product Card (product-card)');
+    expect(card.textContent).to.not.include('A teaser for one product');
     expect(card.getBoundingClientRect().height).to.equal(56);
     expect(continueButton(el).disabled).to.be.true;
   });
 
-  it('filters schemas by title, file name and description', async () => {
+  it('filters schemas by title and file name', async () => {
     const el = await mountPicker();
     await search(el, 'ARTI');
     expect(optionIds(el)).to.deep.equal(['article']);
     await search(el, 'product-');
     expect(optionIds(el)).to.deep.equal(['product-card']);
     await search(el, 'teaser');
-    expect(optionIds(el)).to.deep.equal(['product-card']);
+    expect(optionIds(el)).to.deep.equal([]);
   });
 
   it('links to the schema editor below the toolbar, aligned with the Title column', async () => {
@@ -102,7 +101,7 @@ describe('ew-form-schema-picker', () => {
       el.style.width = `${width}px`;
       const textStart = intro.getBoundingClientRect().left
         + parseFloat(getComputedStyle(intro).paddingInlineStart);
-      const titleStart = root.querySelector('.ew-form-schema-option-title').getBoundingClientRect().left;
+      const titleStart = root.querySelector('.ew-form-schema-option-text').getBoundingClientRect().left;
       expect(textStart).to.equal(titleStart);
       expect(intro.scrollWidth).to.be.at.most(intro.clientWidth);
       expect(link.getClientRects()).to.have.lengthOf(1);
@@ -141,7 +140,7 @@ describe('ew-form-schema-picker', () => {
     expect(getComputedStyle(root.querySelector('.ew-form-schema-heading')).fontSize)
       .to.equal(el.clientWidth < 640 ? '14px' : '16px');
     expect(getComputedStyle(root.querySelector('.ew-form-schema-option')).fontSize).to.equal('14px');
-    expect(getComputedStyle(root.querySelector('.ew-form-schema-option-description')).fontSize)
+    expect(getComputedStyle(root.querySelector('.ew-form-schema-option-id')).fontSize)
       .to.equal('14px');
   });
 
@@ -210,9 +209,10 @@ describe('ew-form-schema-picker', () => {
     const el = await mountPicker({ schemas: { [id]: { title: 'A very long schema title '.repeat(5) } } });
     el.style.width = '280px';
     const option = el.shadowRoot.querySelector('.ew-form-schema-option');
-    const title = option.querySelector('.ew-form-schema-option-title');
+    const title = option.querySelector('.ew-form-schema-option-text');
     const before = title.getBoundingClientRect();
     expect(option.scrollWidth).to.be.at.most(option.clientWidth);
+    expect(option.getBoundingClientRect().height).to.equal(56);
     option.click();
     await el.updateComplete;
     const after = title.getBoundingClientRect();
@@ -299,7 +299,7 @@ describe('ew-form-schema-picker', () => {
     expect(loading.querySelector('input').disabled).to.be.true;
     expect(loading.querySelector('input').getAttribute('aria-label')).to.equal('article, loading');
     expect(loading.querySelector('.ew-form-schema-option-placeholder')).to.exist;
-    expect(loading.querySelector('.ew-form-schema-option-title').textContent).to.equal('article');
+    expect(loading.querySelector('.ew-form-schema-option-text').textContent.trim()).to.equal('(article)');
     expect(loading.getBoundingClientRect().height).to.equal(56);
     expect(el.shadowRoot.querySelector('.ew-form-schema-results').getAttribute('aria-busy'))
       .to.equal('true');

@@ -76,9 +76,8 @@
   display: grid;
   grid-template-columns: var(--ew-form-schema-select-width) minmax(0, 1fr);
   align-items: center;
-  min-height: 56px;
+  height: 56px;
   margin-top: -1px;
-  padding-block: 8px;
   padding-inline-end: var(--ew-form-schema-gutter);
   cursor: pointer;
 
@@ -112,24 +111,18 @@
 }
 
 .ew-form-schema-option-text {
-  display: grid;
   min-width: 0;
-  line-height: 20px;
-}
-
-.ew-form-schema-option-title,
-.ew-form-schema-option-description {
   overflow: hidden;
+  line-height: 20px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.ew-form-schema-option-id,
-.ew-form-schema-option-description {
+.ew-form-schema-option-id {
   color: var(--s2-gray-700);
 }
 
-/* A schema that is still loading: its file name, and a bar where its description goes. */
+/* A schema that is still loading: a bar where its title goes, then its file name. */
 .ew-form-schema-option[data-pending] {
   --ew-form-schema-skeleton-tone: color-mix(in oklab, var(--s2-gray-25), var(--s2-gray-800) 10%);
   --ew-form-schema-skeleton-highlight: color-mix(in oklab, var(--s2-gray-25), var(--s2-gray-800) 3%);
@@ -147,13 +140,13 @@
 }
 
 .ew-form-schema-option-placeholder {
-  /* Same line box as a description, so the row keeps its height when the schema loads. */
-  display: flex;
-  align-items: center;
-  height: 1lh;
+  display: inline-block;
+  margin-inline-end: 0.5ch;
+  vertical-align: middle;
 
   &::before {
-    width: min(60%, 240px);
+    display: block;
+    width: 120px;
     height: 1.25cap;
     border-radius: calc(1.25cap / 2);
     background-color: var(--ew-form-schema-skeleton-tone);

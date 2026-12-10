@@ -19,7 +19,6 @@ const COLLATOR = new Intl.Collator(undefined, { numeric: true, sensitivity: 'bas
  * @typedef {object} Choice
  * @property {string} id The file name of the schema.
  * @property {string} title The title of the schema, or its file name while it loads.
- * @property {string} description The description of the schema.
  * @property {boolean} [pending] Whether the schema is still loading.
  */
 
@@ -33,12 +32,11 @@ function toChoices(schemas, pending = []) {
   const choices = Object.entries(schemas ?? {}).map(([id, schema]) => ({
     id,
     title: schema?.title || id,
-    description: typeof schema?.description === 'string' ? schema.description : '',
   }));
   const loading = pending
     .filter((id) => !schemas?.[id])
     .sort(COLLATOR.compare)
-    .map((id) => ({ id, title: id, description: '', pending: true }));
+    .map((id) => ({ id, title: id, pending: true }));
   return choices
     .sort((a, b) => COLLATOR.compare(a.title, b.title) || COLLATOR.compare(a.id, b.id))
     .concat(loading);
@@ -180,7 +178,7 @@ class SchemaPicker extends LitElement {
   }
 
   /** @param {Choice} choice */
-  _renderOption({ id, title, description, pending }) {
+  _renderOption({ id, title, pending }) {
     const selected = id === this._selectedId;
     const label = pending ? `${id}, loading` : `${title} (${id})`;
     return html`
@@ -201,14 +199,10 @@ class SchemaPicker extends LitElement {
           .checked=${selected}
           @change=${() => { this._selectedId = id; }}
         >
-        <span class="ew-form-schema-option-text">
+        <span class="ew-form-schema-option-text" title=${pending ? id : `${title} (${id})`}>
           ${pending
-            ? html`<span class="ew-form-schema-option-title" title=${id}>${id}</span>
-              <span class="ew-form-schema-option-placeholder"></span>`
-            : html`<span class="ew-form-schema-option-title" title="${title} (${id})"
-              >${title} <span class="ew-form-schema-option-id">(${id})</span></span>`}
-          ${description ? html`<span class="ew-form-schema-option-description"
-            title=${description}>${description}</span>` : nothing}
+            ? html`<span class="ew-form-schema-option-placeholder"></span>`
+            : html`${title} `}<span class="ew-form-schema-option-id">(${id})</span>
         </span>
       </label>
     `;
@@ -239,7 +233,7 @@ class SchemaPicker extends LitElement {
   render() {
     const query = (this._search ?? '').trim().toLowerCase();
     const results = query
-      ? this._choices.filter(({ id, title, description }) => [id, title, description]
+      ? this._choices.filter(({ id, title }) => [id, title]
         .some((text) => text.toLowerCase().includes(query)))
       : this._choices;
     const selectedVisible = results.some(({ id }) => id === this._selectedId);
