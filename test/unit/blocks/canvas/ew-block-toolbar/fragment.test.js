@@ -110,9 +110,10 @@ describe('ew-block-toolbar fragment actions', () => {
     sinon.restore();
   });
 
-  it('shows the fragment path as an Open fragment button for a fragment block', async () => {
+  it('shows an icon-only Open fragment button for a fragment block', async () => {
     await showFor(table('fragment', link('/fragments/promo')));
-    expect(button('.block-open-fragment').textContent.trim()).to.equal('/fragments/promo');
+    expect(button('.block-open-fragment').textContent.trim()).to.equal('');
+    expect(button('.block-open-fragment').getAttribute('aria-label')).to.equal('Open fragment /fragments/promo');
     expect(button('.block-edit')).to.exist;
   });
 

@@ -279,11 +279,11 @@ class EwBlockToolbar extends LitElement {
         <span class="toolbar-sep" aria-hidden="true"></span>
         <button
           type="button"
-          class="toolbar-btn block-open-fragment"
+          class="toolbar-btn block-open-fragment icon-only"
           aria-label="Open fragment ${path}"
           title="Open fragment in a new tab"
           @click=${() => this._onOpenFragment(path)}
-        >${this._icon('openin')}<span>${path}</span></button>`;
+        >${this._icon('openin')}</button>`;
   }
 
   _onEditBlock() {
