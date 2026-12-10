@@ -499,6 +499,9 @@ class Form extends LitElement {
       body = html`
         You do not have access to this resource${displayPath ? html` at <strong>${displayPath}</strong>` : nothing}.
       `;
+    } else if (blocker.type === 'site-busy') {
+      title = 'Site busy';
+      body = html`The site is busy. Try again in a minute.`;
     } else if (blocker.type === 'load-failed') {
       title = 'Unable to load';
       body = html`This resource could not be loaded. Try again later.`;

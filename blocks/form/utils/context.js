@@ -1,5 +1,5 @@
 import { convertHtmlToJson } from '../../../deps/da-sc-sdk/dist/index.js';
-import { fetchSourceHtml, fetchSourceText } from './da-api.js';
+import { fetchSourceHtml, fetchSourceText, isSiteBusy } from './da-api.js';
 import { loadSchemas } from './schemas.js';
 import { HTML_EXTENSION, JSON_EXTENSION } from './source.js';
 
@@ -50,6 +50,7 @@ function loadErrorToBlocker(result) {
   const status = result?.status;
   if (status === 401 || status === 403) return { type: 'no-access' };
   if (status === 404) return { type: 'not-document' };
+  if (isSiteBusy(result)) return { type: 'site-busy' };
   if (typeof status === 'number') return { type: 'load-failed', status };
   return { type: 'load-failed' };
 }
@@ -194,7 +195,7 @@ export async function loadFormContext({
   if (siteSchemas.error) {
     return {
       status: 'blocked',
-      blocker: { type: 'load-failed' },
+      blocker: { type: siteSchemas.busy ? 'site-busy' : 'load-failed' },
       ...withBase(details, schemas),
     };
   }

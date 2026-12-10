@@ -1,4 +1,4 @@
-import { getNx2 } from '../../../scripts/utils.js';
+import { getNx2, getPathLimiter, getPacedRetry } from '../../../scripts/utils.js';
 
 const { source, asText, isHlx6 } = await import(`${getNx2()}/utils/api.js`);
 
@@ -7,6 +7,36 @@ const { source, asText, isHlx6 } = await import(`${getNx2()}/utils/api.js`);
 // `source.*` methods accept that string form directly. They return
 // `{ html }` / `{ text }` / `{ json }` / `{ ok }` on success, `{ error, status }`
 // on failure.
+
+const SITE_BUSY_STATUS = 429;
+
+/**
+ * Checks if a read failed because the Helix 6 site is rate limited.
+ * @param {{ status?: number }} result The result of a read.
+ * @returns {boolean} True when the site is busy.
+ */
+export const isSiteBusy = (result) => result?.status === SITE_BUSY_STATUS;
+
+/**
+ * Runs a read on the request pacer of a Helix 6 site, which every view of the site shares and
+ * which waits out a 429. Legacy DA sites are not paced.
+ * @param {string} locator The DA locator of the read.
+ * @param {() => Promise<object>} read The read.
+ * @returns {Promise<object>} The response of the read; a 429 response when the site stays busy.
+ */
+async function paced(locator, read) {
+  const limit = await getPathLimiter(locator);
+  if (!limit) return read();
+  const retry = await getPacedRetry({ limit });
+  try {
+    // A call to the API costs two requests: the preflight and the call.
+    return await retry(read, { cost: 2 });
+  } catch (error) {
+    // A 429 on the preflight reaches fetch as a TypeError.
+    if (error instanceof TypeError) return new Response(null, { status: SITE_BUSY_STATUS });
+    throw error;
+  }
+}
 
 /**
  * Reads the text of a DA source document.
@@ -20,7 +50,7 @@ async function fetchSource(locator, { missingError, failedError }) {
   if (!locator) return { error: missingError };
 
   try {
-    const { ok, data, status } = await asText(source.get(locator));
+    const { ok, data, status } = await asText(paced(locator, () => source.get(locator)));
     if (!ok) return { error: failedError, status };
     return { text: data };
   } catch (error) {
@@ -62,10 +92,10 @@ export async function listPath({ path }) {
   if (!path) return { error: 'Missing list path.' };
 
   try {
-    const { ok, items, status } = await source.list(path);
+    const { ok, items, status } = await paced(path, () => source.list(path));
     // A Helix 6 site has no empty folders: a missing folder lists with a 404.
     if (status === 404) return { json: [] };
-    if (!ok) return { error: 'Could not list path.' };
+    if (!ok) return { error: 'Could not list path.', status };
     return { json: items };
   } catch (error) {
     return { error: 'Could not list path.', cause: error?.message ?? String(error) };

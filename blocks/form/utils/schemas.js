@@ -1,5 +1,5 @@
 import { validateSchema } from '../../../deps/da-sc-sdk/dist/index.js';
-import { checkHelix6, fetchSourceByPath, listPath } from './da-api.js';
+import { checkHelix6, fetchSourceByPath, isSiteBusy, listPath } from './da-api.js';
 
 const FORMS_BASE_PATH = '/.da/forms';
 const cache = new Map();
@@ -14,6 +14,7 @@ function cacheKey(owner, repo) {
  * @property {Record<string, object>} schemas The schemas the form can open, by file name.
  * @property {Set<string>} outdated The names of the schemas in an older format.
  * @property {string} [error] Why the schemas could not be loaded.
+ * @property {true} [busy] The site is rate limited. The load is not cached, so it can be retried.
  */
 
 /**
@@ -66,11 +67,13 @@ const SCHEMA_FORMATS = {
  * @param {{ path: string }} entry The schema file.
  * @param {SchemaFormat} format The schema format of the site.
  * @param {Function} fetch Gets the source of the file.
- * @returns {Promise<{ schema?: object, outdated?: true }|undefined>} The schema, or
- *   `{ outdated: true }`. Undefined when the form cannot read the file.
+ * @returns {Promise<{ schema?: object, outdated?: true, busy?: true }|undefined>} The schema,
+ *   `{ outdated: true }`, or `{ busy: true }` when the site is rate limited. Undefined when the
+ *   form cannot read the file.
  */
 async function loadSchema(entry, format, fetch) {
   const result = await fetch({ path: entry.path });
+  if (isSiteBusy(result)) return { busy: true };
   if (result.error || !result.html) return undefined;
 
   try {
@@ -87,8 +90,12 @@ async function loadSchema(entry, format, fetch) {
 
 const noSchemas = () => ({ schemas: {}, outdated: new Set() });
 
+const SITE_BUSY = 'The site is busy.';
+const siteBusy = () => ({ ...noSchemas(), error: SITE_BUSY, busy: true });
+
 /**
  * Loads the schemas of a site one time and keeps them in the module cache, also after a failure.
+ * A rate limited site is not cached, because a partial list would hide schemas.
  * Like the Schema Editor, the form uses only the `.json` schemas of a Helix 6 site and only the
  * `.html` schemas of a legacy site.
  * `list`, `fetch` and `checkSite` are injectable for testability; defaults are the production
@@ -101,7 +108,7 @@ const noSchemas = () => ({ schemas: {}, outdated: new Set() });
  * @param {Function} [options.checkSite] Checks if the site is a Helix 6 site.
  * @returns {Promise<SiteSchemas>} The schemas by file name. Documents use the file name as their
  *   schema name, also when the schema has an `id`. An `error` when the list or the site check
- *   fails.
+ *   fails, and also `busy` when the site is rate limited.
  */
 export async function loadSchemas({
   owner,
@@ -117,6 +124,7 @@ export async function loadSchemas({
 
   const path = `/${owner}/${repo}${FORMS_BASE_PATH}/schemas`;
   const [listed, site] = await Promise.all([list({ path }), checkSite({ owner, repo })]);
+  if (isSiteBusy(listed)) return siteBusy();
   if (listed.error || site.error) {
     const failed = { ...noSchemas(), error: listed.error ?? site.error };
     cache.set(key, failed);
@@ -126,6 +134,7 @@ export async function loadSchemas({
   const format = site.hlx6 ? SCHEMA_FORMATS.helix6 : SCHEMA_FORMATS.legacy;
   const entries = listed.json.filter((entry) => entry.name && entry.ext === format.extension);
   const loaded = await Promise.all(entries.map((entry) => loadSchema(entry, format, fetch)));
+  if (loaded.some((item) => item?.busy)) return siteBusy();
 
   const result = noSchemas();
   loaded.forEach((item, i) => {

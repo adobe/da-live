@@ -198,6 +198,22 @@ describe('loadFormContext', () => {
       expect(existing.blocker).to.deep.equal({ type: 'load-failed' });
     });
 
+    it('blocks with site-busy when the source or the schemas are rate limited', async () => {
+      const source = await loadFormContext({
+        details: validDetails,
+        fetchHtml: htmlFail(429),
+        fetchSchemas: schemasOk(),
+      });
+      expect(source.blocker).to.deep.equal({ type: 'site-busy' });
+
+      const schemas = await loadFormContext({
+        details: validDetails,
+        fetchHtml: htmlOk(emptyDocHtml),
+        fetchSchemas: async () => ({ ...await schemasFailed()(), busy: true }),
+      });
+      expect(schemas.blocker).to.deep.equal({ type: 'site-busy' });
+    });
+
     it('blocks with the error of the document before the error of the schemas', async () => {
       const result = await loadFormContext({
         details: validDetails,
