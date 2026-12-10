@@ -1132,6 +1132,7 @@ describe('DaList helpers', () => {
 
     it('Refuses to delete a Helix 6 site and says why', async () => {
       const el = makeList();
+      el.fullpath = '/del-org';
       el._selectedItems = [{ name: 'hlx6-site', path: '/del-org/hlx6-site' }];
       await el.handleDelete();
       expect(el._confirm).to.not.be.ok;
@@ -1142,6 +1143,7 @@ describe('DaList helpers', () => {
 
     it('Opens the delete confirm for a legacy site', async () => {
       const el = makeList();
+      el.fullpath = '/del-org';
       el._selectedItems = [{ name: 'legacy-site', path: '/del-org/legacy-site' }];
       await el.handleDelete();
       expect(el._confirm).to.deep.equal({ type: 'delete' });
@@ -1150,6 +1152,7 @@ describe('DaList helpers', () => {
 
     it('Opens the delete confirm when the Helix 6 check fails', async () => {
       const el = makeList();
+      el.fullpath = '/del-org';
       el._selectedItems = [{ name: 'offline-site', path: '/del-org/offline-site' }];
       await el.handleDelete();
       expect(el._confirm).to.deep.equal({ type: 'delete' });
