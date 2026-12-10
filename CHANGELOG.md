@@ -1,3 +1,10 @@
+## [1.44.4](https://github.com/adobe/da-live/compare/v1.44.3...v1.44.4) (2026-12-10)
+
+
+### Bug Fixes
+
+* **browse:** pace content search on helix 6 sites and say when results are incomplete ([a5ab97f](https://github.com/adobe/da-live/commit/a5ab97fe25a03d78c72376ddec7665df50c6381e))
+
 ## [1.44.3](https://github.com/adobe/da-live/compare/v1.44.2...v1.44.3) (2026-12-10)
 
 
