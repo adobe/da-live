@@ -271,6 +271,7 @@ describe('ew-form-editor', () => {
       schemas: { demo: demoSchema },
     };
     el.ctx = { org: 'adobe', repo: 'demo', path: 'adobe/demo/page' };
+    el._details = { owner: 'adobe', repo: 'demo' };
     await el.updateComplete;
     expect(el.shadowRoot.querySelector('.ew-form-schema-heading')).to.exist;
     expect(el.shadowRoot.querySelector('ew-form-picker')).to.exist;
@@ -279,6 +280,7 @@ describe('ew-form-editor', () => {
     const link = el.shadowRoot.querySelector('.ew-form-schema-hint .ew-form-schema-text-link');
     expect(link, 'schema editor link').to.exist;
     expect(link.textContent).to.equal('Schema Editor (opens in a new tab)');
+    expect(link.getAttribute('href')).to.equal('https://da.live/app/adobe-rnd/aem-apps/tools/apps/schema-editor/schema-editor#/adobe/demo');
   });
 
   it('seeds empty rows for a required array up to minItems on load', async () => {
