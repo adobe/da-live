@@ -49,7 +49,8 @@ export async function renderAssetsRail({ container, org, site, isLive = () => tr
   if (error) return { error };
   if (!isLive()) return { skipped: true };
 
-  // shortcut: brief is captured once at first render, refresh on panel show if it proves stale.
+  // shortcut: brief is captured once at first render (none if the editor is not up yet),
+  // refresh on panel show if it proves stale.
   const doc = getExtensionsBridge().view?.state.doc;
   const props = buildAssetSelectorProps({
     imsToken: token,
