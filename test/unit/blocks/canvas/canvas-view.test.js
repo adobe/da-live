@@ -400,8 +400,8 @@ describe('canvas editor view visibility', () => {
     });
 
     [
-      ['initialization', 59000, 12000],
-      ['rendering', 0, 12000],
+      ['initialization', 29000, 29000],
+      ['rendering', 0, 29000],
     ].forEach(([phase, connectionDelay, renderingDelay]) => {
       it(`loads successfully after slow preview ${phase}`, async () => {
         const clock = sinon.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'setTimeout', 'clearTimeout'] });
@@ -463,7 +463,9 @@ describe('canvas editor view visibility', () => {
               port.postMessage({ ready: true });
             });
           }
-          clock.tick(60000);
+          clock.tick(29999);
+          expect(preview._previewError).to.be.false;
+          clock.tick(1);
           await preview.updateComplete;
           expect(preview._quickEditInitRetryId).to.be.null;
           expect(preview._quickEditLocalPort).to.be.null;

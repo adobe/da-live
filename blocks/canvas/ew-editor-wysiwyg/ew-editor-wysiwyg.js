@@ -18,7 +18,7 @@ const [style, buttons] = await Promise.all([
 
 const QUICK_EDIT_INIT_INTERVAL_MS = 400;
 const QUICK_EDIT_INIT_MAX_ATTEMPTS = 25;
-const DEVICE_PREVIEW_TIMEOUT_MS = 60000;
+const DEVICE_PREVIEW_TIMEOUT_MS = 30000;
 
 const WYSIWYG_PORT_READY_ATTR = 'data-nx-wysiwyg-port-ready';
 
