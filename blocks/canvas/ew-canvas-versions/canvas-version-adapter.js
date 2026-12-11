@@ -50,18 +50,15 @@ export const canvasVersionAdapter = {
     });
   },
 
-  canRestore() {
-    return !!getExtensionsBridge().view;
-  },
-
   restore(versionBody) {
     const { view } = getExtensionsBridge();
-    if (!view) return;
+    if (!view) return false;
     const newDoc = PMDOMParser.fromSchema(view.state.schema).parse(versionBody);
     const { doc } = view.state;
     const tr = view.state.tr
       .replaceWith(0, doc.content.size, newDoc.content)
       .setMeta(trackingPluginKey, true);
     view.dispatch(tr);
+    return true;
   },
 };

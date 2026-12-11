@@ -47,8 +47,8 @@ async function showError(text) {
  * @property {(path: string, entry: object) => Promise<*>} loadVersion Null when it fails.
  * @property {(snapshot: *) => Node} previewDom
  * @property {(snapshot: *) => Promise<{ dom: Node, cleanup: () => void }|null>} buildDiff
- * @property {() => boolean} canRestore
- * @property {(snapshot: *) => (void|Promise<void>)} restore
+ * @property {(snapshot: *) => (boolean|Promise<boolean>)} restore False when it could not
+ *   apply the version, for example when no editor is open.
  * @property {string} [shortcutHint]
  * @property {() => Element[]} [compareAnchors] `[section, chat]` the compare popover covers.
  */
@@ -209,7 +209,6 @@ class EwCanvasVersions extends LitElement {
   async handleRestoreConfirm() {
     const entry = this._restoreEntry;
     this._restoreEntry = null;
-    if (!this.adapter.canRestore()) return;
     const { path } = this;
     const snapshot = await this.adapter.loadVersion(path, entry);
     if (path !== this.path) return;
@@ -217,7 +216,10 @@ class EwCanvasVersions extends LitElement {
       showError('Could not load the selected version.');
       return;
     }
-    await this.adapter.restore(snapshot);
+    if (!await this.adapter.restore(snapshot)) {
+      showError('Could not restore the selected version.');
+      return;
+    }
     this.handleCloseCompare();
   }
 
