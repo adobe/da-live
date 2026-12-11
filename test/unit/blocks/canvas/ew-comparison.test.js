@@ -35,6 +35,44 @@ describe('comparison renderer ownership', () => {
   });
 });
 
+describe('compare popover anchors', () => {
+  let element;
+  let anchors;
+  let popoverPrototype;
+  let originalShow;
+
+  beforeEach(() => {
+    popoverPrototype = customElements.get('nx-popover').prototype;
+    originalShow = popoverPrototype.show;
+    popoverPrototype.show = () => {};
+  });
+
+  afterEach(() => {
+    element?.remove();
+    anchors?.forEach((anchor) => anchor.remove());
+    if (originalShow) popoverPrototype.show = originalShow;
+    else delete popoverPrototype.show;
+  });
+
+  it('covers the section and chat the host passes', async () => {
+    anchors = ['left: 10px; top: 20px; width: 100px; height: 50px', 'left: 200px; top: 5px; width: 40px; height: 30px']
+      .map((css) => {
+        const anchor = document.createElement('div');
+        anchor.style.cssText = `position: fixed; ${css}`;
+        document.body.append(anchor);
+        return anchor;
+      });
+    element = document.createElement('ew-canvas-compare');
+    element.anchors = () => anchors;
+    element.dom = document.createElement('div');
+    document.body.append(element);
+    await element.updateComplete;
+    const { style } = element.shadowRoot.querySelector('nx-popover');
+    expect([style.left, style.top, style.width, style.height])
+      .to.deep.equal(['10px', '5px', '230px', '65px']);
+  });
+});
+
 describe('version-history comparison consumer', () => {
   let versions;
   let popoverPrototype;
