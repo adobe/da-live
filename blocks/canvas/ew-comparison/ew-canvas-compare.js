@@ -28,7 +28,13 @@ class EwCanvasCompare extends LitElement {
     split: { type: Boolean },
     embedded: { type: Boolean, reflect: true },
     currentLabel: { type: String },
+    // Optional `() => [section, chat]`, the elements the popover covers. Defaults to canvas's.
+    anchors: { attribute: false },
   };
+
+  _getAnchors() {
+    return this.anchors?.() ?? [getCanvasSection(), getChatPanel()];
+  }
 
   connectedCallback() {
     super.connectedCallback();
@@ -53,7 +59,7 @@ class EwCanvasCompare extends LitElement {
     popover.show();
     this._reposition();
 
-    const section = getCanvasSection();
+    const [section] = this._getAnchors();
     if (section) {
       this._resizeObserver = new ResizeObserver(() => this._reposition());
       this._resizeObserver.observe(section);
@@ -85,11 +91,11 @@ class EwCanvasCompare extends LitElement {
   }
 
   _reposition() {
-    const section = getCanvasSection();
+    const [section, chat] = this._getAnchors();
     const popover = this._popover;
     if (!section || !popover) return;
     const sectionRect = section.getBoundingClientRect();
-    const chatRect = getChatPanel()?.getBoundingClientRect();
+    const chatRect = chat?.getBoundingClientRect();
     const left = Math.min(sectionRect.left, chatRect?.left ?? Infinity);
     const top = Math.min(sectionRect.top, chatRect?.top ?? Infinity);
     const right = Math.max(sectionRect.right, chatRect?.right ?? -Infinity);
