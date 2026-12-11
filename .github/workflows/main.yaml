@@ -31,6 +31,8 @@ jobs:
         run: npm test
       - name: Run the CI script tests
         run: node --test '.github/scripts/*.test.mjs'
+      - name: Run the GitHub Action tests
+        run: node --test '.github/actions/**/*.test.mjs'
 
   release-dry-run:
     name: Semantic Release (Dry Run)
