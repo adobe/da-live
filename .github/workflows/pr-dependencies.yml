@@ -1,0 +1,29 @@
+name: PR Dependencies
+
+on:
+  pull_request:
+    types: [opened, edited, reopened, synchronize, ready_for_review]
+
+permissions:
+  contents: read
+  pull-requests: read
+
+concurrency:
+  group: pr-dependencies-${{ github.repository }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  dependencies:
+    name: PR Dependencies
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout PR dependencies action
+        uses: actions/checkout@v6
+        with:
+          sparse-checkout: .github/actions/pr-dependencies
+      - name: Check PR dependencies
+        uses: ./.github/actions/pr-dependencies
+        with:
+          allowed-repositories: |
+            adobe/da-nx
+            adobe/da-collab
