@@ -108,7 +108,7 @@ describe('ew-canvas-header segments', () => {
     expect(redo.disabled).to.be.false;
   });
 
-  it('disables the preview button while saving before entry', async () => {
+  it('disables the preview button while preparing preview', async () => {
     header.previewBusy = true;
     await header.updateComplete;
     expect(header.shadowRoot.querySelector('[data-action="preview"]').disabled).to.be.true;

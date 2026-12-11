@@ -18,6 +18,7 @@ const [style, buttons] = await Promise.all([
 
 const QUICK_EDIT_INIT_INTERVAL_MS = 400;
 const QUICK_EDIT_INIT_MAX_ATTEMPTS = 25;
+const DEVICE_PREVIEW_TIMEOUT_MS = 60000;
 
 const WYSIWYG_PORT_READY_ATTR = 'data-nx-wysiwyg-port-ready';
 
@@ -117,6 +118,8 @@ export class EwEditorWysiwyg extends LitElement {
       clearInterval(this._quickEditInitRetryId);
       this._quickEditInitRetryId = null;
     }
+    clearTimeout(this._devicePreviewTimeoutId);
+    this._devicePreviewTimeoutId = null;
     this._disposeQuickEditLocalPort();
   }
 
@@ -186,13 +189,12 @@ export class EwEditorWysiwyg extends LitElement {
     canvasBus.wysiwygPortReady.emit({ port, iframe });
   }
 
-  _scheduleQuickEditInitRetries(send, onTimeout) {
+  _scheduleQuickEditInitRetries(send) {
     let attempts = 0;
     this._quickEditInitRetryId = setInterval(() => {
       attempts += 1;
       if (attempts >= QUICK_EDIT_INIT_MAX_ATTEMPTS) {
         this._clearQuickEditRetry();
-        onTimeout?.();
         return;
       }
       send();
@@ -228,6 +230,13 @@ export class EwEditorWysiwyg extends LitElement {
 
   _loadDevicePreview(iframe) {
     let ready = false;
+    const resetTimeout = () => {
+      clearTimeout(this._devicePreviewTimeoutId);
+      this._devicePreviewTimeoutId = setTimeout(() => {
+        this._clearQuickEditRetry();
+        this._previewError = true;
+      }, DEVICE_PREVIEW_TIMEOUT_MS);
+    };
     const send = () => {
       if (ready) return;
       this._disposeQuickEditLocalPort();
@@ -236,6 +245,9 @@ export class EwEditorWysiwyg extends LitElement {
       port1.onmessage = ({ data }) => {
         if (data.ready && !ready) {
           ready = true;
+          clearInterval(this._quickEditInitRetryId);
+          this._quickEditInitRetryId = null;
+          resetTimeout();
           port1.postMessage({ set: 'body', body: this.previewBody });
         }
         if (data.updated && ready) {
@@ -246,7 +258,8 @@ export class EwEditorWysiwyg extends LitElement {
       iframe.contentWindow.postMessage({ ready: true }, new URL(iframe.src).origin, [port2]);
     };
     send();
-    this._scheduleQuickEditInitRetries(send, () => { this._previewError = true; });
+    this._quickEditInitRetryId = setInterval(send, QUICK_EDIT_INIT_INTERVAL_MS);
+    resetTimeout();
   }
 
   _onIframeLoad(e) {

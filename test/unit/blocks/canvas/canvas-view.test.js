@@ -399,18 +399,67 @@ describe('canvas editor view visibility', () => {
       }
     });
 
+    [
+      ['initialization', 59000, 12000],
+      ['rendering', 0, 12000],
+    ].forEach(([phase, connectionDelay, renderingDelay]) => {
+      it(`loads successfully after slow preview ${phase}`, async () => {
+        const clock = sinon.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'setTimeout', 'clearTimeout'] });
+        const ports = [];
+        let bodyReceived;
+        const received = new Promise((resolve) => { bodyReceived = resolve; });
+        const target = {
+          src: iframeSource.call(preview),
+          contentWindow: {
+            postMessage: (message, origin, [port]) => {
+              ports.push(port);
+              port.onmessage = ({ data }) => bodyReceived(data);
+            },
+          },
+        };
+        try {
+          preview._loadDevicePreview(target);
+          clock.tick(connectionDelay);
+          expect(preview._previewError).to.be.false;
+          const port = ports.at(-1);
+          port.postMessage({ ready: true });
+          expect(await received).to.deep.equal({ set: 'body', body: preview.previewBody });
+          clock.tick(renderingDelay);
+          expect(preview._previewError).to.be.false;
+          expect(preview._devicePreviewReady).to.be.false;
+          const revealed = new Promise((resolve) => {
+            const observer = new MutationObserver(() => {
+              if (iframe.style.visibility === 'hidden') return;
+              observer.disconnect();
+              resolve();
+            });
+            observer.observe(iframe, { attributes: true, attributeFilter: ['style'] });
+          });
+          port.postMessage({ updated: true });
+          await revealed;
+          expect(preview._devicePreviewReady).to.be.true;
+          expect(preview._quickEditInitRetryId).to.be.null;
+          expect(preview._quickEditLocalPort).to.be.null;
+          expect(preview._devicePreviewTimeoutId).to.be.null;
+        } finally {
+          ports.forEach((port) => port.close());
+        }
+      });
+    });
+
     it('closes the port and shows an error on a preview timeout', async () => {
-      const clock = sinon.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+      const clock = sinon.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'setTimeout', 'clearTimeout'] });
       const target = {
         src: iframeSource.call(preview),
         contentWindow: { postMessage: sinon.spy() },
       };
       preview._loadDevicePreview(target);
-      clock.tick(10000);
+      clock.tick(60000);
       await preview.updateComplete;
       expect(preview._previewError).to.be.true;
       expect(preview._quickEditInitRetryId).to.be.null;
       expect(preview._quickEditLocalPort).to.be.null;
+      expect(preview._devicePreviewTimeoutId).to.be.null;
       expect(preview.shadowRoot.querySelector('iframe')).to.be.null;
       expect(preview.shadowRoot.textContent).to.include('Unable to load preview.');
     });
