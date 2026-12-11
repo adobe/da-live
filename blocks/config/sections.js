@@ -14,6 +14,7 @@ import experienceWorkspace from './panels/experience-workspace.js';
 import { blocks, templates, icons, placeholders } from './panels/library.js';
 import plugins from './panels/plugins.js';
 import prepare from './panels/prepare.js';
+import sheetEditor from './panels/sheet-editor.js';
 import translation from './panels/translation.js';
 
 export const ORG = 'org';
@@ -100,6 +101,14 @@ export const TABS = [
         store: config(SHEETS.flags),
         docs: 'https://www.aem.live/docs/ew/da-is-ew',
         panel: experienceWorkspace,
+      },
+      {
+        id: 'sheet-editor',
+        label: 'Sheet editor',
+        scopes: BOTH,
+        store: config(SHEETS.data),
+        docs: 'https://www.aem.live/docs/sheet-rich-text',
+        panel: sheetEditor,
       },
     ],
   },

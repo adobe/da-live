@@ -349,6 +349,10 @@ describe('da-config', () => {
 
     q('.config-tabs-primary').dispatchEvent(new CustomEvent('change', { detail: { value: 'workspace' } }));
     await el.updateComplete;
+    expect(values('.config-tabs-secondary')).to.deep.equal(['experience-workspace', 'sheet-editor']);
+
+    q('.config-tabs-primary').dispatchEvent(new CustomEvent('change', { detail: { value: 'integrations' } }));
+    await el.updateComplete;
     // Compare to a boolean: a failing expect() on a live element hangs while chai formats it.
     expect(has('.config-tabs-secondary')).to.equal(false);
   });
