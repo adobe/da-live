@@ -1,7 +1,7 @@
 /* eslint-disable no-underscore-dangle */
 import { expect } from '@esm-bundle/chai';
 import { sendKeys } from '@web/test-runner-commands';
-import { setNx, getNx, getNx2Api } from '../../../../../scripts/utils.js';
+import { setNx, getNx, getNx2, getNx2Api } from '../../../../../scripts/utils.js';
 
 setNx('/test/fixtures/nx', { hostname: 'example.com' });
 
@@ -340,7 +340,7 @@ describe('version history refresh', () => {
   let initIms;
 
   before(async () => {
-    ({ toasts } = await import(`${getNx()}/blocks/shared/toast/toast.js`));
+    ({ toasts } = await import(`${getNx2()}/blocks/shared/toast/toast.js`));
     ({ hashChange } = await import(`${getNx()}/utils/utils.js`));
     ({ initIms } = await import('../../../../../blocks/shared/utils.js'));
     await initIms();
@@ -1046,7 +1046,7 @@ describe('ew-canvas-versions with another editor adapter', () => {
   });
 
   it('reports a failed restore and keeps the compare open', async () => {
-    const { toasts } = await import(`${getNx()}/blocks/shared/toast/toast.js`);
+    const { toasts } = await import(`${getNx2()}/blocks/shared/toast/toast.js`);
     toasts.length = 0;
     const broken = { ...entry, label: 'broken' };
     await inst.handlePreview(new Event('click'), broken);
