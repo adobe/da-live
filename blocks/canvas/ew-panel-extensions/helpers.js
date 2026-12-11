@@ -896,8 +896,13 @@ function createVersioningView() {
     section: 'Editor',
     firstParty: true,
     load: async () => {
-      await import('../ew-canvas-versions/ew-canvas-versions.js');
-      return document.createElement('ew-canvas-versions');
+      const [{ canvasVersionAdapter }] = await Promise.all([
+        import('../ew-canvas-versions/canvas-version-adapter.js'),
+        import('../../shared/version/ew-canvas-versions.js'),
+      ]);
+      const versions = document.createElement('ew-canvas-versions');
+      versions.adapter = canvasVersionAdapter;
+      return versions;
     },
   };
 }

@@ -8,12 +8,14 @@ setNx('/test/fixtures/nx', { hostname: 'example.com' });
 const nextFrame = () => new Promise((r) => { setTimeout(r, 0); });
 
 let buildDocPath;
+let canvasVersionAdapter;
 let getExtensionsBridge;
 let canvasBus;
 let popoverShow;
 
 before(async () => {
-  ({ buildDocPath } = await import('../../../../../blocks/canvas/ew-canvas-versions/ew-canvas-versions.js'));
+  await import('../../../../../blocks/shared/version/ew-canvas-versions.js');
+  ({ buildDocPath, canvasVersionAdapter } = await import('../../../../../blocks/canvas/ew-canvas-versions/canvas-version-adapter.js'));
   ({ getExtensionsBridge } = await import('../../../../../blocks/canvas/editor-utils/extensions-bridge.js'));
   ({ canvasBus } = await import('../../../../../blocks/canvas/utils/canvas-bus.js'));
   const popover = customElements.get('nx-popover').prototype;
@@ -25,6 +27,7 @@ after(() => { customElements.get('nx-popover').prototype.show = popoverShow; });
 
 async function createInstance(props = {}) {
   const inst = document.createElement('ew-canvas-versions');
+  inst.adapter = canvasVersionAdapter;
   document.body.appendChild(inst);
   await inst.updateComplete;
   Object.assign(inst, props);
@@ -98,7 +101,7 @@ describe('version image previews', () => {
     document.body.appendChild(inst);
     await inst.updateComplete;
     const sheet = new CSSStyleSheet();
-    sheet.replaceSync(await (await fetch('/blocks/canvas/ew-comparison/ew-canvas-compare.css')).text());
+    sheet.replaceSync(await (await fetch('/blocks/shared/version/ew-canvas-compare.css')).text());
     inst.shadowRoot.adoptedStyleSheets = [sheet];
     Object.assign(inst.shadowRoot.querySelector('nx-popover').style, { width: '760px', height: '320px' });
 
@@ -1067,14 +1070,11 @@ describe('ew-canvas-versions with another editor adapter', () => {
 describe('canvas version adapter', () => {
   let trackingPluginKey;
   let makeView;
-  let canvasVersionAdapter;
   const paragraph = (text) => ({ type: 'paragraph', content: [{ type: 'text', text }] });
 
   before(async () => {
     ({ trackingPluginKey } = await import('../../../../../blocks/canvas/editor-utils/prose-diff.js'));
     ({ makeView } = await import('../test-helpers.js'));
-    // The panel's default adapter.
-    canvasVersionAdapter = document.createElement('ew-canvas-versions').adapter;
   });
 
   afterEach(() => { getExtensionsBridge().view = null; });

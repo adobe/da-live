@@ -1,43 +1,28 @@
 import { LitElement, html, nothing, repeat } from 'da-lit';
-import { DOMParser as PMDOMParser } from 'da-y-wrapper';
 import { getNx, getNx2 } from '../../../scripts/utils.js';
-import { initIms } from '../../shared/utils.js';
+import { initIms } from '../utils.js';
 import {
   fetchVersions,
   newVersionEntry,
   createVersion,
-  fetchVersionHtml,
   getVersionId,
-} from '../../shared/version/version-actions.js';
-import { buildDisplayItems, entryKey, formatUser } from '../../shared/version/helpers.js';
-import { docToHtml, domToHtml, buildCompareDom } from '../../shared/version/compare.js';
-import { getExtensionsBridge } from '../editor-utils/extensions-bridge.js';
-import { canvasBus } from '../utils/canvas-bus.js';
-import { trackingPluginKey } from '../editor-utils/prose-diff.js';
-import { initVersionBridge } from '../editor-utils/version-bridge.js';
+} from './version-actions.js';
+import { buildDisplayItems, entryKey, formatUser } from './helpers.js';
 import { REFRESH_ICON_HTML, REFRESH_SPINNER_HTML } from './constants.js';
-import '../ew-comparison/ew-canvas-compare.js';
-
-const IS_MAC = typeof navigator !== 'undefined' && /Mac|iP(hone|[oa]d)/.test(navigator.platform);
-const SHORTCUT_HINT = IS_MAC ? '⌘ + ⌥ + S' : 'Ctrl + Alt + S';
+import './ew-canvas-compare.js';
 
 const ICON_ADD = '/img/icons/s2-icon-addcircle-20-n.svg';
 const ICON_MORE = '/img/icons/s2-icon-more-20-n.svg';
 const ICON_CHEVRON = '/img/icons/s2-icon-chevrondown-20-n.svg';
 const ICON_CLOSE = '/img/icons/s2-icon-close-20-n.svg';
 
-const { loadStyle, hashChange } = await import(`${getNx()}/utils/utils.js`);
+const { loadStyle } = await import(`${getNx()}/utils/utils.js`);
 await import(`${getNx()}/blocks/shared/menu/menu.js`);
 await import(`${getNx()}/blocks/shared/dialog/dialog.js`);
 const style = await loadStyle(import.meta.url);
 const form = await loadStyle(`${getNx2()}/styles/form.css`);
 const buttons = await loadStyle(`${getNx2()}/styles/buttons.css`);
-const hints = await loadStyle(new URL('../../shared/styles/hints.css', import.meta.url).href);
-
-export function buildDocPath(state) {
-  const { org, site, path } = state ?? {};
-  return org && site && path ? `/${org}/${site}/${path}.html` : '';
-}
+const hints = await loadStyle(new URL('../styles/hints.css', import.meta.url).href);
 
 let toastPromise;
 function loadToast() {
@@ -51,8 +36,9 @@ async function showError(text) {
 }
 
 /**
- * Connects the version history to the editor it serves. A snapshot is whatever
- * `loadVersion` returns for an entry; the element only passes it back to the adapter.
+ * Connects the version history to the editor it serves; set it as the `adapter` property.
+ * A snapshot is whatever `loadVersion` returns for an entry; the element only passes it
+ * back to the adapter.
  * @typedef {object} VersionAdapter
  * @property {(callback: (path: string) => void) => (() => void)} subscribePath
  * @property {() => boolean} canWrite
@@ -66,61 +52,6 @@ async function showError(text) {
  * @property {string} [shortcutHint]
  * @property {() => Element[]} [compareAnchors] `[section, chat]` the compare popover covers.
  */
-
-/** @type {VersionAdapter} */
-const canvasVersionAdapter = {
-  shortcutHint: SHORTCUT_HINT,
-
-  subscribePath(callback) {
-    return hashChange?.subscribe((state) => callback(buildDocPath(state)));
-  },
-
-  canWrite() {
-    return getExtensionsBridge().view?.editable ?? false;
-  },
-
-  subscribeCanWrite(callback) {
-    return canvasBus.editorHtmlState.subscribe(() => callback());
-  },
-
-  subscribeVersionCreated(callback) {
-    initVersionBridge();
-    return canvasBus.versionCreatedState.subscribe(callback);
-  },
-
-  loadVersion(path, entry) {
-    return fetchVersionHtml(path, entry);
-  },
-
-  previewDom(versionBody) {
-    return versionBody;
-  },
-
-  async buildDiff(versionBody) {
-    const { view } = getExtensionsBridge();
-    if (!view) return null;
-    return buildCompareDom({
-      htmlA: docToHtml(view),
-      htmlB: domToHtml(versionBody),
-      closeOnOutsideClick: false,
-    });
-  },
-
-  canRestore() {
-    return !!getExtensionsBridge().view;
-  },
-
-  restore(versionBody) {
-    const { view } = getExtensionsBridge();
-    if (!view) return;
-    const newDoc = PMDOMParser.fromSchema(view.state.schema).parse(versionBody);
-    const { doc } = view.state;
-    const tr = view.state.tr
-      .replaceWith(0, doc.content.size, newDoc.content)
-      .setMeta(trackingPluginKey, true);
-    view.dispatch(tr);
-  },
-};
 
 class EwCanvasVersions extends LitElement {
   static properties = {
@@ -138,11 +69,6 @@ class EwCanvasVersions extends LitElement {
     _compareSplit: { state: true },
     _canWrite: { state: true },
   };
-
-  constructor() {
-    super();
-    this.adapter = canvasVersionAdapter;
-  }
 
   connectedCallback() {
     super.connectedCallback();
