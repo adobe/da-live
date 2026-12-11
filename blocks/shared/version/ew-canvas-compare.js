@@ -1,6 +1,6 @@
 import { LitElement, html, nothing } from 'da-lit';
 import { getNx, getNx2 } from '../../../scripts/utils.js';
-import { getRenderableSrc } from '../../canvas/ew-editor-doc/prose-plugins/mediaBusImage.js';
+import { getRenderableSrc } from '../preview-url.js';
 
 const ICON_CLOSE = '/img/icons/s2-icon-close-20-n.svg';
 
