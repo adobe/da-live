@@ -2,16 +2,19 @@ import { LitElement, html, nothing } from 'da-lit';
 import { getNx, getNx2 } from '../../../scripts/utils.js';
 import { canvasBus } from '../utils/canvas-bus.js';
 import { createAssetRailSource } from '../drop/sources/asset-rail.js';
+import { getExtensionsBridge } from '../editor-utils/extensions-bridge.js';
 
 const nx2 = getNx2();
 const [
   { getRepositoryConfig },
   { buildAssetSelectorProps },
   { loadAssetSelector },
+  { formatExternalBrief },
 ] = await Promise.all([
   import(`${nx2}/utils/aem-assets/repository-config.js`),
   import(`${nx2}/utils/aem-assets/selector-props.js`),
   import(`${nx2}/utils/aem-assets/selector.js`),
+  import(`${nx2}/utils/aem-assets/external-brief.js`),
 ]);
 
 const { loadStyle } = await import(`${getNx()}/utils/utils.js`);
@@ -46,9 +49,13 @@ export async function renderAssetsRail({ container, org, site, isLive = () => tr
   if (error) return { error };
   if (!isLive()) return { skipped: true };
 
+  // shortcut: brief is captured once at first render (none if the editor is not up yet),
+  // refresh on panel show if it proves stale.
+  const doc = getExtensionsBridge().view?.state.doc;
   const props = buildAssetSelectorProps({
     imsToken: token,
     repoConfig,
+    externalBrief: doc && formatExternalBrief(doc),
     rail: true,
     dragAndDrop: true,
   });

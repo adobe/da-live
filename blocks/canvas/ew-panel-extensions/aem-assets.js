@@ -7,10 +7,12 @@ const [
   { getRepositoryConfig, getResponsiveImageConfig },
   { buildAssetSelectorProps },
   { loadAssetSelector },
+  { formatExternalBrief },
 ] = await Promise.all([
   import(`${nx2}/utils/aem-assets/repository-config.js`),
   import(`${nx2}/utils/aem-assets/selector-props.js`),
   import(`${nx2}/utils/aem-assets/selector.js`),
+  import(`${nx2}/utils/aem-assets/external-brief.js`),
 ]);
 
 // Re-exported for ew-selection-toolbar's "does this site have AEM assets?" check.
@@ -58,9 +60,11 @@ export async function renderAssets({ container, org, site, onClose }) {
     ? getResponsiveImageConfig(org, site)
     : Promise.resolve(false);
 
+  const doc = getExtensionsBridge().view?.state.doc;
   const selectorProps = buildAssetSelectorProps({
     imsToken: token,
     repoConfig,
+    externalBrief: doc && formatExternalBrief(doc),
     onClose: onClose && (() => assetPanel.style.display !== 'none' && onClose()),
     handleSelection: buildHandleSelection({
       assetPanel,

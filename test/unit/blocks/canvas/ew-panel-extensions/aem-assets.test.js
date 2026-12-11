@@ -7,6 +7,7 @@ const { setImsResult, handleSignInCalls } = await import(`${getNx()}/utils/ims.j
 const { setRepositoryConfig } = await import(`${getNx2()}/utils/aem-assets/repository-config.js`);
 const { selectorLoadCalls, setSelectorLoadResult } = await import(`${getNx2()}/utils/aem-assets/selector.js`);
 
+const { getExtensionsBridge } = await import('../../../../../blocks/canvas/editor-utils/extensions-bridge.js');
 const { renderAssets } = await import('../../../../../blocks/canvas/ew-panel-extensions/aem-assets.js');
 const { renderAssetsRail } = await import('../../../../../blocks/canvas/ew-canvas-assets/ew-canvas-assets.js');
 
@@ -41,6 +42,20 @@ describe('aem-assets dialog shares the selector loader with the rail', () => {
     selectorLoadCalls.length = 0;
     handleSignInCalls.length = 0;
     window.PureJSSelectors.renderAssetSelector = orgRenderAssetSelector;
+    getExtensionsBridge().view = null;
+  });
+
+  it('passes a brief built from the editor doc', async () => {
+    getExtensionsBridge().view = { state: { doc: { textContent: 'Hello page' } } };
+    await renderAssets({ container: document.createElement('div'), org: 'org', site: 'site' });
+    expect(renderCalls[0].props.externalBrief).to.equal('brief:Hello page');
+  });
+
+  it('omits the brief when no editor view exists', async () => {
+    getExtensionsBridge().view = null;
+    await renderAssets({ container: document.createElement('div'), org: 'org', site: 'site' });
+    expect(renderCalls).to.have.length(1);
+    expect(renderCalls[0].props.externalBrief).to.equal(undefined);
   });
 
   it('uses the shared selector loader for the dialog too', async () => {
