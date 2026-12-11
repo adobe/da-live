@@ -79,10 +79,6 @@
     background: var(--s2-gray-100);
   }
 
-  &.confirm {
-    color: var(--s2-red-600);
-  }
-
   svg {
     width: 16px;
     height: 16px;

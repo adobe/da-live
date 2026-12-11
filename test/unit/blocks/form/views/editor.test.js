@@ -293,7 +293,8 @@ describe('ew-form-fields primitive controls', () => {
     expect(field).to.exist;
     expect(el.shadowRoot.querySelector('ew-form-input')).to.equal(null);
     await field.updateComplete;
-    expect(field.shadowRoot.querySelector('.asset-source-trigger').disabled).to.be.true;
+    expect(field.shadowRoot.querySelector('.asset-source-trigger')).to.equal(null);
+    expect(field.shadowRoot.querySelector('.asset-empty-row')).to.exist;
   });
 
   it('renders a date widget for a string node with format date', async () => {

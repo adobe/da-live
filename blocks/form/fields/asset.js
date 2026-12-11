@@ -1,6 +1,7 @@
 import { LitElement, html, nothing } from 'da-lit';
 import { getNx2 } from '../../../scripts/utils.js';
 import { icon } from '../icons.js';
+import './button.js';
 import { findAssetType } from '../assets/asset-types.js';
 import { CANCELLED } from '../assets/constants.js';
 import { describeAsset, extensionOf, splitHrefForDisplay } from '../assets/media.js';
@@ -26,14 +27,17 @@ const ELEMENT_NAME = 'ew-form-asset';
 
 /** The visible and accessible texts of the field. */
 const LABELS = {
-  select: 'Select',
   replace: 'Replace',
   remove: 'Remove',
   cancel: 'Cancel',
   copy: 'Copy URL',
   copied: 'URL copied',
   adding: 'Adding asset',
-  empty: 'No asset selected',
+  dropLabel: 'Upload',
+  dropHint: 'Drag and drop here',
+  or: 'or',
+  select: 'Select',
+  pickFrom: 'Browse',
   fileBadge: 'file',
   removeTitle: 'Remove asset?',
   removeBody: 'The asset will be removed from this field.',
@@ -62,6 +66,12 @@ const SELECTORS = {
   altTextButton: '.asset-alt-edit',
   altTextDialog: '.asset-alt-dialog',
   sourceTrigger: '.asset-source-trigger',
+};
+
+/** The icons of the sources, by source id. Other sources show the replace icon. */
+const SOURCE_ICONS = {
+  upload: 'upload',
+  'aem-assets': 'cloud',
 };
 
 /**
@@ -93,6 +103,9 @@ function renderRequiredMark(required) {
  * @property {object[]} [sources] The sources to select assets from, see
  *   `createAssetSources`.
  * @property {string} [previewOrigin] The origin that serves previews of site media.
+ * @property {boolean} compact Whether the field is the short card, which is every field
+ *   without the image preview panel. Derived from the value and the asset type, and
+ *   reflected so the editor can align what sits beside the card.
  * @fires change When the value or the alt text changes.
  */
 class FormAsset extends LitElement {
@@ -111,6 +124,7 @@ class FormAsset extends LitElement {
 
     sources: { attribute: false },
     previewOrigin: { type: String },
+    compact: { type: Boolean, reflect: true },
 
     _pending: { state: true },
     _selectionError: { state: true },
@@ -119,6 +133,7 @@ class FormAsset extends LitElement {
     _confirmingRemove: { state: true },
     _editingAltText: { state: true },
     _copied: { state: true },
+    _dragging: { state: true },
   };
 
   /** Results of an older request are ignored once a newer one starts or the value changes. */
@@ -136,10 +151,11 @@ class FormAsset extends LitElement {
     this.shadowRoot.adoptedStyleSheets = [defaults, formStyle, style];
   }
 
-  /** Drops a running selection and the open remove dialog when the field leaves the page. */
+  /** Drops a running selection and the open dialogs when the field leaves the page. */
   disconnectedCallback() {
     this._forgetSelection();
     this._confirmingRemove = false;
+    this._editingAltText = false;
     super.disconnectedCallback();
   }
 
@@ -161,6 +177,7 @@ class FormAsset extends LitElement {
       name: this._selection?.name,
       previewOrigin: this.previewOrigin,
     });
+    this.compact = !this._hasPreviewPanel;
   }
 
   /**
@@ -171,15 +188,6 @@ class FormAsset extends LitElement {
   get _availableSources() {
     return (this.sources ?? []).filter(({ assetTypes }) => !assetTypes
       || !this.assetType || assetTypes.includes(this.assetType));
-  }
-
-  /**
-   * Answers whether selecting opens a menu. Several sources open a menu, a single source
-   * starts right away.
-   * @returns {boolean} Whether there is more than one available source.
-   */
-  get _hasSourceMenu() {
-    return this._availableSources.length > 1;
   }
 
   /**
@@ -204,8 +212,8 @@ class FormAsset extends LitElement {
 
   /**
    * Answers whether the field expands to the preview panel. Fields of an asset type with
-   * previews expand for a valid value until its preview fails to load. Everything else
-   * stays a single row.
+   * previews expand for a valid value until its preview fails to load. Everything else is
+   * the short card.
    * @returns {boolean} Whether the preview panel shows.
    */
   get _hasPreviewPanel() {
@@ -302,7 +310,9 @@ class FormAsset extends LitElement {
   async _focus(selector) {
     await this.updateComplete;
     if (this.isConnected) {
-      this.shadowRoot.querySelector(selector)?.focus();
+      const target = this.shadowRoot.querySelector(selector);
+      // An `ew-form-button` keeps its button in its own shadow root.
+      (target?.shadowRoot?.querySelector('button') ?? target)?.focus();
     }
   }
 
@@ -333,16 +343,17 @@ class FormAsset extends LitElement {
    * Selects an asset from a source. Sources with file types first let the author pick a
    * local file.
    * @param {object} source The source, see `createAssetSources`.
+   * @param {File} [dropped] A file the author dropped, which skips the file picker.
    * @returns {Promise<object>} The source result, an `error`, or `CANCELLED`.
    */
-  async _runSource(source) {
+  async _runSource(source, dropped) {
     const request = { assetType: this.assetType };
     try {
       if (!source.fileTypes) {
         return await source.select(request);
       }
 
-      const file = await this._pickFile(source.fileTypes);
+      const file = dropped ?? await this._pickFile(source.fileTypes);
       if (!file) {
         return CANCELLED;
       }
@@ -377,9 +388,10 @@ class FormAsset extends LitElement {
   /**
    * Selects an asset from a source and stores it, unless a newer request superseded it.
    * @param {object} [source] The source, see `createAssetSources`.
+   * @param {File} [dropped] A file the author dropped on the field.
    * @returns {Promise<void>} Settles once the result is applied or superseded.
    */
-  async _selectFrom(source) {
+  async _selectFrom(source, dropped) {
     if (!this._canChange || !source) {
       return;
     }
@@ -389,7 +401,7 @@ class FormAsset extends LitElement {
     this._pending = true;
     this._selectionError = undefined;
 
-    const result = await this._runSource(source);
+    const result = await this._runSource(source, dropped);
 
     // A newer selection or a cleared field superseded this request.
     if (requestId !== this._activeRequestId) {
@@ -402,11 +414,68 @@ class FormAsset extends LitElement {
   }
 
   /**
-   * Selects from the source the author chose in the menu.
-   * @param {CustomEvent<{ id: string }>} event The menu's `select` event.
+   * Finds the source that takes a local file, which is where dropped files go.
+   * @returns {object|undefined} The source, if the field offers one.
    */
-  _onMenuSelect({ detail }) {
-    this._selectFrom(this._availableSources.find(({ id }) => id === detail.id));
+  get _dropSource() {
+    return this._availableSources.find(({ fileTypes }) => fileTypes);
+  }
+
+  /**
+   * Answers whether a drag carries files the field can take now.
+   * @param {DragEvent} event The drag event.
+   * @returns {boolean} Whether the field accepts the drop.
+   */
+  _acceptsDrag(event) {
+    return this._canChange && !!this._dropSource
+      && [...(event.dataTransfer?.types ?? [])].includes('Files');
+  }
+
+  /** Marks the field as a drop target while a file is dragged over it. @param {DragEvent} event */
+  _onDragOver(event) {
+    if (!this._acceptsDrag(event)) {
+      return;
+    }
+    event.preventDefault();
+    this._dragging = true;
+  }
+
+  /** Clears the drop target mark once the drag leaves the field. @param {DragEvent} event */
+  _onDragLeave(event) {
+    if (!event.currentTarget.contains(event.relatedTarget)) {
+      this._dragging = false;
+    }
+  }
+
+  /** Selects the first dropped file through the upload source. @param {DragEvent} event */
+  _onDrop(event) {
+    this._dragging = false;
+    if (!this._acceptsDrag(event)) {
+      return;
+    }
+    event.preventDefault();
+    const [file] = event.dataTransfer.files;
+    if (file) {
+      this._selectFrom(this._dropSource, file);
+    }
+  }
+
+  /**
+   * Selects from the available source with the id.
+   * @param {string} sourceId The id of the source.
+   * @returns {Promise<void>} Settles once the selection is applied or superseded.
+   */
+  _selectFromId(sourceId) {
+    return this._selectFrom(this._availableSources.find(({ id }) => id === sourceId));
+  }
+
+  /**
+   * Selects from the source the author chose in a source menu.
+   * @param {CustomEvent<{ id: string }>} event The menu's `select` event, which carries the
+   *   id of the source.
+   */
+  _onSourceSelect({ detail: { id } }) {
+    this._selectFromId(id);
   }
 
   /** Asks the author to confirm clearing the field. */
@@ -515,82 +584,90 @@ class FormAsset extends LitElement {
   }
 
   /**
-   * Adds the spinner to a busy trigger. The spinner is only visual, the status outside
-   * the buttons announces progress.
-   * @param {import('da-lit').TemplateResult} content The trigger content.
-   * @returns {import('da-lit').TemplateResult} The content, with the spinner while busy.
+   * Names an option: the one that takes local files uploads, the others browse their source.
+   * @param {object} source The source, see `createAssetSources`.
+   * @returns {string} The label.
    */
-  _renderTriggerContent(content) {
-    if (!this._pending) {
-      return content;
-    }
-    return html`<span class="asset-trigger-content">${content}</span>
-      <span class="nx-loading-spinner" aria-hidden="true"></span>`;
+  _optionLabel(source) {
+    return source === this._dropSource ? LABELS.dropLabel : `${LABELS.pickFrom} ${source.label}`;
   }
 
   /**
-   * Renders the button that selects a new asset, as the trigger of the source menu when
-   * there are several sources.
-   * @param {object} options The trigger settings.
-   * @param {string} options.className The button classes.
-   * @param {import('da-lit').TemplateResult} options.content The button content.
-   * @param {string} [options.label] The accessible name of an icon button.
-   * @returns {import('da-lit').TemplateResult} The button, wrapped in the menu when there
-   *   are several sources.
+   * Renders one button that selects from a source, with the icon of the source.
+   * @param {object} source The source, see `createAssetSources`.
+   * @returns {import('da-lit').TemplateResult} The button.
    */
-  _renderSourceTrigger({ className, content, label }) {
-    const [source] = this._availableSources;
-    const hasMenu = this._hasSourceMenu;
-    const classes = this._pending ? `${className} is-pending` : className;
-    const button = html`
-      <button type="button" slot=${hasMenu ? 'trigger' : nothing} class=${classes}
-        title=${label ?? nothing} aria-label=${label ?? nothing}
-        ?disabled=${!this._canChange || !source}
-        @click=${hasMenu ? undefined : () => this._selectFrom(source)}
-        >${this._renderTriggerContent(content)}</button>
-    `;
-    if (!hasMenu) {
-      return button;
-    }
-
-    const items = this._availableSources.map(({ id, label: itemLabel }) => ({
-      id,
-      label: itemLabel,
-    }));
+  _renderSourceButton(source) {
     return html`
-      <nx-menu placement=${MENU_PLACEMENT} .items=${items} @select=${this._onMenuSelect}>
-        ${button}
+      <ew-form-button variant="secondary" class="asset-option asset-source-trigger"
+        data-source=${source.id} ?disabled=${!this._canChange}
+        @click=${() => this._canChange && this._selectFrom(source)}>
+        ${icon(SOURCE_ICONS[source.id] ?? 'replace', 'asset-option-icon')}
+        <span class="asset-option-label">${this._optionLabel(source)}</span>
+      </ew-form-button>
+    `;
+  }
+
+  /**
+   * Lists the sources as items of a menu, see `nx-menu`.
+   * @returns {object[]} The menu items, which carry the id of their source.
+   */
+  get _sourceItems() {
+    return this._availableSources.map((source) => ({
+      id: source.id,
+      label: this._optionLabel(source),
+      icon: SOURCE_ICONS[source.id] ?? 'replace',
+    }));
+  }
+
+  /**
+   * Renders the menu button that offers every source of an empty field.
+   * @returns {import('da-lit').TemplateResult} The button, wrapped in its menu.
+   */
+  _renderSelect() {
+    return html`
+      <nx-menu placement=${MENU_PLACEMENT} .items=${this._sourceItems}
+        @select=${this._onSourceSelect}>
+        <ew-form-button slot="trigger" variant="secondary"
+          class="asset-option asset-source-trigger" ?disabled=${!this._canChange}>
+          <span class="asset-option-label">${LABELS.select}</span>
+          ${icon('chevronDown', 'asset-option-icon')}
+        </ew-form-button>
       </nx-menu>
     `;
   }
 
   /**
-   * Renders the button that selects the first asset of an empty field.
-   * @returns {import('da-lit').TemplateResult} The select button.
+   * Renders the hint that files can be dropped, with the icon of the asset type.
+   * @returns {import('da-lit').TemplateResult} The hint.
    */
-  _renderSelectButton() {
-    const chevron = this._hasSourceMenu ? icon('chevronDown', 'asset-menu-chevron') : nothing;
-    return this._renderSourceTrigger({
-      className: 'asset-source-trigger asset-select',
-      content: html`${LABELS.select}${chevron}`,
-    });
+  _renderDropHint() {
+    const iconName = this.assetType === 'image' ? 'image' : 'file';
+    return html`
+      <span class="asset-hint">${icon(iconName, 'asset-hint-icon')}${LABELS.dropHint}</span>
+      <span class="asset-or">${LABELS.or}</span>
+    `;
   }
 
   /**
-   * Renders the buttons that replace or remove the current asset.
-   * @returns {import('da-lit').TemplateResult} The replace and remove buttons.
+   * Renders an empty field as one sentence. A field that takes dropped files reads
+   * "Drag and drop here or", followed by the select menu, or by the button of its source
+   * when it has only one. Without a source to select from, or when read-only, the card
+   * stays blank.
+   * @returns {import('da-lit').TemplateResult} The empty state.
    */
-  _renderChangeButtons() {
+  _renderEmpty() {
+    const sources = this._availableSources;
+    if (!sources.length || this.disabled) {
+      return html`<div class="asset-empty-row"></div>`;
+    }
+    const action = sources.length > 1 ? this._renderSelect()
+      : this._renderSourceButton(sources[0]);
     return html`
-      ${this._renderSourceTrigger({
-        className: 'asset-source-trigger asset-icon-button',
-        content: icon('replace'),
-        label: LABELS.replace,
-      })}
-      <button type="button" class="asset-remove asset-icon-button" title=${LABELS.remove}
-        aria-label=${LABELS.remove} ?disabled=${!this._canRemove}
-        @click=${this._openRemoveDialog}>${icon('remove')}</button>
-    `;
+      <div class="asset-empty-row">
+        ${this._dropSource ? this._renderDropHint() : nothing}
+        ${action}
+      </div>`;
   }
 
   /**
@@ -624,27 +701,50 @@ class FormAsset extends LitElement {
   }
 
   /**
+   * Renders the button that replaces the asset, as the trigger of the source menu when
+   * there are several sources.
+   * @returns {import('da-lit').TemplateResult} The replace button, wrapped in the menu when
+   *   there are several sources.
+   */
+  _renderReplaceButton() {
+    const [source] = this._availableSources;
+    const hasMenu = this._availableSources.length > 1;
+    const button = html`
+      <button type="button" slot=${hasMenu ? 'trigger' : nothing}
+        class="asset-source-trigger asset-icon-button"
+        title=${LABELS.replace} aria-label=${LABELS.replace}
+        ?disabled=${!this._canChange || !source}
+        @click=${hasMenu ? undefined : () => this._selectFrom(source)}
+        >${icon('replace')}</button>
+    `;
+    if (!hasMenu) {
+      return button;
+    }
+    return html`
+      <nx-menu placement=${MENU_PLACEMENT} .items=${this._sourceItems}
+        @select=${this._onSourceSelect}>${button}</nx-menu>
+    `;
+  }
+
+  /**
+   * Renders the button that asks to remove the asset.
+   * @returns {import('da-lit').TemplateResult} The remove button.
+   */
+  _renderRemoveButton() {
+    return html`
+      <button type="button" class="asset-remove asset-icon-button" title=${LABELS.remove}
+        aria-label=${LABELS.remove} ?disabled=${!this._canRemove}
+        @click=${this._openRemoveDialog}>${icon('remove')}</button>
+    `;
+  }
+
+  /**
    * Renders one status that is always present, so screen readers announce its changes. It
    * stays outside the buttons and the busy group, which can both hide announcements.
    * @returns {import('da-lit').TemplateResult} The status.
    */
   _renderStatus() {
     return html`<span class="asset-status" role="status">${this._statusText}</span>`;
-  }
-
-  /**
-   * Renders the actions of the row, by whether the field holds a value.
-   * @returns {import('da-lit').TemplateResult} The select button, or the value actions.
-   */
-  _renderActions() {
-    if (!this.value) {
-      return this._renderSelectButton();
-    }
-    return html`
-      ${this._renderCopyButton()}
-      ${this._renderAltTextButton()}
-      ${this._renderChangeButtons()}
-    `;
   }
 
   /**
@@ -658,19 +758,18 @@ class FormAsset extends LitElement {
   }
 
   /**
-   * Renders the preview panel with the file type badge.
-   * @returns {import('da-lit').TemplateResult|typeof nothing} The panel, or nothing when
-   *   the field shows no preview.
+   * Renders what stands for the asset: the preview panel with the file type badge, or the
+   * short card's tile with the file icon. The image covers either once loaded.
+   * @returns {import('da-lit').TemplateResult} The preview.
    */
   _renderPreview() {
-    if (!this._hasPreviewPanel) {
-      return nothing;
-    }
-
-    const previewSrc = this._previewSrc;
+    const previewSrc = this._hasPreviewPanel ? this._previewSrc : undefined;
+    const extension = extensionOf(this._asset.name) || LABELS.fileBadge;
     return html`
       <div class="asset-preview">
-        <span class="asset-file-type">${extensionOf(this._asset.name) || LABELS.fileBadge}</span>
+        ${this._hasPreviewPanel
+    ? html`<span class="asset-file-type">${extension}</span>`
+    : html`<span class="asset-preview-icon">${icon('file')}</span>`}
         ${previewSrc ? this._renderPreviewImage(previewSrc) : nothing}
       </div>
     `;
@@ -678,29 +777,35 @@ class FormAsset extends LitElement {
 
   /**
    * Renders the stored URL, split so its file name stays visible when cut. The parts join
-   * without whitespace, so the row text reads as the stored URL.
+   * without whitespace, so the text reads as the file name. The title carries the whole URL,
+   * which is all the text when the URL has no file name.
    * @returns {import('da-lit').TemplateResult} The URL.
    */
   _renderUrl() {
     const { base, stem, tail } = splitHrefForDisplay(this.value);
-    const baseSpan = html`<span class="asset-url-base">${base}</span>`;
     const stemSpan = html`<span class="asset-url-stem">${stem}</span>`;
     const tailSpan = html`<span class="asset-url-tail">${tail}</span>`;
     const fileSpan = html`<span class="asset-url-file">${stemSpan}${tailSpan}</span>`;
-    return html`<span class="asset-url" title=${base + stem + tail}>${baseSpan}${fileSpan}</span>`;
+    const nameOnly = stem || tail;
+    const baseSpan = nameOnly ? nothing : html`<span class="asset-url-base">${base}</span>`;
+    return html`<span class="asset-url" title=${base + stem + tail}
+      >${baseSpan}${fileSpan}</span>`;
   }
 
   /**
-   * Renders the row with the URL or placeholder and the actions.
+   * Renders the row with the URL and its actions.
    * @returns {import('da-lit').TemplateResult} The row.
    */
   _renderRow() {
     return html`
       <div class="asset-row">
-        ${this.value
-          ? this._renderUrl()
-          : html`<span class="asset-placeholder">${LABELS.empty}</span>`}
-        <div class="asset-actions">${this._renderActions()}</div>
+        ${this._renderUrl()}
+        <div class="asset-actions">
+          ${this._renderCopyButton()}
+          ${this._renderAltTextButton()}
+          ${this._renderReplaceButton()}
+          ${this._renderRemoveButton()}
+        </div>
       </div>
     `;
   }
@@ -783,11 +888,12 @@ class FormAsset extends LitElement {
     return html`
       <div class="form-field${invalid ? ' has-error' : ''}">
         ${this._renderLabel()}
-        <div class="asset${this._hasPreviewPanel ? ' has-preview' : ''}" role="group"
-          aria-labelledby=${this.label ? 'asset-label' : nothing}
-          aria-busy=${this._pending ? 'true' : 'false'}>
-          ${this._renderPreview()}
-          ${this._renderRow()}
+        <div class="asset${this.compact ? '' : ' has-preview'}${this._dragging ? ' is-dragging' : ''}"
+          role="group" aria-labelledby=${this.label ? 'asset-label' : nothing}
+          aria-busy=${this._pending ? 'true' : 'false'}
+          @dragenter=${this._onDragOver} @dragover=${this._onDragOver}
+          @dragleave=${this._onDragLeave} @drop=${this._onDrop}>
+          ${this.value ? html`${this._renderPreview()}${this._renderRow()}` : this._renderEmpty()}
         </div>
         ${this._renderStatus()}
         ${this._renderMessage()}
