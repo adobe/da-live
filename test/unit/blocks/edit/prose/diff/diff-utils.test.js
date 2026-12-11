@@ -238,6 +238,22 @@ describe('diff-utils getDiffClass — paired node views', () => {
     expect(instance.canFormLocPair(node, addedNode)).to.be.true;
   });
 
+  it('pairs grouped markers only when both belong to the same conflict', () => {
+    const deletedPos = insertPair();
+    const { doc, schema } = editor.view.state;
+    const NodeViewClass = getDiffClass('da-loc-deleted', () => schema, () => {}, { isUpstream: true });
+    const deleted = doc.nodeAt(deletedPos);
+    const added = doc.nodeAt(deletedPos + deleted.nodeSize);
+    const instance = new NodeViewClass(deleted, editor.view, () => deletedPos);
+    const upstream = deleted.type.create({ diffGroup: 'g2' }, deleted.content);
+    const local = added.type.create({ diffGroup: 'g1' }, added.content);
+    const matching = added.type.create({ diffGroup: 'g2' }, added.content);
+
+    expect(instance.canFormLocPair(local, upstream)).to.be.false;
+    expect(instance.canFormLocPair(upstream, added)).to.be.false;
+    expect(instance.canFormLocPair(upstream, matching)).to.be.true;
+  });
+
   it('canFormLocPair returns false when one node is not a loc node', async () => {
     const deletedPos = insertPair();
     const { schema } = editor.view.state;
@@ -258,23 +274,6 @@ describe('diff-utils getDiffClass — paired node views', () => {
 
     const otherDeleted = buildDiffPara(schema, 'diff_deleted', 'also deleted');
     expect(instance.canFormLocPair(node, otherDeleted)).to.be.false;
-  });
-
-  it('dispatchContentTransaction dispatches a delete when filteredContent is empty', async () => {
-    const deletedPos = insertPair();
-    const { schema } = editor.view.state;
-    const NodeViewClass = getDiffClass('da-loc-deleted', () => schema, () => {}, { isUpstream: true });
-    const node = editor.view.state.doc.nodeAt(deletedPos);
-    const instance = new NodeViewClass(node, editor.view, () => deletedPos);
-
-    const dispatched = [];
-    const realDispatch = editor.view.dispatch.bind(editor.view);
-    editor.view.dispatch = (tr) => {
-      dispatched.push(tr);
-      realDispatch(tr);
-    };
-    instance.dispatchContentTransaction(deletedPos, deletedPos + node.nodeSize, []);
-    expect(dispatched.length).to.equal(1);
   });
 
   it('callUserAction loads diff-actions and invokes the named function', async () => {

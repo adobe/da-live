@@ -90,3 +90,40 @@ describe('canvas merge conflicts: lone block layout', () => {
     });
   });
 });
+
+describe('canvas merge conflicts: list items with hidden members', () => {
+  let host;
+  let mount;
+
+  beforeEach(async () => {
+    host = document.createElement('div');
+    document.body.append(host);
+    const shadow = host.attachShadow({ mode: 'open' });
+    shadow.adoptedStyleSheets = [await getSheet('/blocks/canvas/ew-editor-doc/ew-editor-doc-diff.css')];
+    mount = document.createElement('div');
+    mount.className = 'ew-editor-doc-mount';
+    shadow.append(mount);
+  });
+
+  afterEach(() => host.remove());
+
+  const itemFrom = (html) => {
+    mount.innerHTML = `<ul>${html}</ul>`;
+    return mount.querySelector('li');
+  };
+
+  it('hides an item that holds only hidden members', () => {
+    const li = itemFrom('<li><span class="diff-group-member" hidden></span></li>');
+    expect(getComputedStyle(li).display).to.equal('none');
+  });
+
+  it('keeps an item visible when it also holds the card', () => {
+    const li = itemFrom('<li><div class="diff-group-card"></div><span class="diff-group-member" hidden></span></li>');
+    expect(getComputedStyle(li).display).to.not.equal('none');
+  });
+
+  it('keeps an item visible when it also holds ordinary content', () => {
+    const li = itemFrom('<li><p>Unchanged</p><span class="diff-group-member" hidden></span></li>');
+    expect(getComputedStyle(li).display).to.not.equal('none');
+  });
+});

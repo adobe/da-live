@@ -559,7 +559,7 @@ describe('EwEditorDoc - toolbar surface follows text focus', () => {
     const control = document.createElement('div');
     control.contentEditable = 'false';
     const tab = document.createElement('button');
-    tab.textContent = 'Upstream';
+    tab.textContent = 'Source';
     control.append(tab);
     view.dom.append(control);
 
