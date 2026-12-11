@@ -131,6 +131,8 @@ function mountCanvasEditors({ mountRoot, header, session, ctx }) {
   // Must be set before `ctx`: the ctx change reloads the iframe, and the quick-edit
   // INIT payload sent on load reads `canWrite` to decide contenteditable.
   wysiwygEl.canWrite = canWrite;
+  wysiwygEl.previewActive = header.previewActive;
+  wysiwygEl.previewBody = undefined;
   wysiwygEl.ctx = ctx;
   finalizeSplitEditorMountOrder(mountRoot);
   notifyCanvasEditorActive(header.editorView);
@@ -224,15 +226,74 @@ function hashState() {
   return { org: org || undefined, site: site || undefined };
 }
 
-async function installCanvasHeader(block, { org, site }) {
+export async function installCanvasHeader(block, { org, site }) {
   const header = document.createElement('ew-canvas-header');
   header.editorView = await readInitialCanvasEditorView({ org, site });
+  let pendingPreview;
+  let restorePreview = false;
+  const setPreview = (active) => {
+    header.previewActive = active;
+    const mountRoot = canvasEditorMountRoot(block);
+    const frame = mountRoot.querySelector('ew-editor-wysiwyg');
+    if (frame) frame.previewActive = active;
+    if (active) mountRoot.querySelector('ew-editor-doc').quickEditPort = undefined;
+  };
+  const togglePreview = async () => {
+    if (header.previewBusy) return;
+    if (header.previewActive) {
+      restorePreview = false;
+      setPreview(false);
+      return;
+    }
+    const mountRoot = canvasEditorMountRoot(block);
+    const frame = mountRoot.querySelector('ew-editor-wysiwyg');
+    const doc = mountRoot.querySelector('ew-editor-doc');
+    if (!frame?.ctx || !doc || header.editorView !== 'layout') return;
+    const { ctx } = frame;
+    const request = {};
+    pendingPreview = request;
+    const isCurrent = () => pendingPreview === request && frame.ctx === ctx
+      && frame.isConnected && header.editorView === 'layout';
+    header.previewBusy = true;
+    try {
+      await import(`${getNx()}/blocks/shared/segmented-btn/segmented.js`);
+      if (!isCurrent()) return;
+      frame.previewBody = doc.getPreviewHTML();
+      restorePreview = true;
+      setPreview(true);
+    } catch (error) {
+      if (!isCurrent()) return;
+      const { showToast, VARIANT_ERROR } = await import(`${getNx2()}/blocks/shared/toast/toast.js`);
+      showToast({ variant: VARIANT_ERROR, text: error.message });
+    } finally {
+      if (pendingPreview === request) {
+        pendingPreview = undefined;
+        header.previewBusy = false;
+      }
+    }
+  };
+  canvasBus.previewRequest.subscribe(togglePreview);
+  canvasBus.editorHtmlState.subscribe((html) => {
+    if (!html || !header.previewActive) return;
+    const mountRoot = canvasEditorMountRoot(block);
+    const frame = mountRoot.querySelector('ew-editor-wysiwyg');
+    const doc = mountRoot.querySelector('ew-editor-doc');
+    // Keep the snapshot until preview is reopened or the document changes.
+    if (!frame?.previewActive || frame.previewBody || doc?.ctx !== frame.ctx) return;
+    frame.previewBody = doc.getPreviewHTML();
+  });
   canvasBus.editorViewRequest.subscribe(({ view: rawView }) => {
     const view = normalizeCanvasEditorView(rawView);
+    if (view !== 'layout') {
+      pendingPreview = undefined;
+      header.previewBusy = false;
+      setPreview(false);
+    }
     header.editorView = view;
     persistCanvasEditorView(view);
     notifyCanvasEditorActive(view);
     syncEditorSplitLayout({ mountRoot: canvasEditorMountRoot(block), view });
+    if (view === 'layout' && restorePreview && !header.previewActive) togglePreview();
   });
   canvasBus.undoRequest.subscribe(() => {
     canvasEditorMountRoot(block).querySelector('ew-editor-doc')?.undo();

@@ -1,4 +1,5 @@
 import { expect } from '@esm-bundle/chai';
+import sinon from 'sinon';
 import { setNx, getNx, getNxEWFlags } from '../../../../../scripts/utils.js';
 import { canvasBus } from '../../../../../blocks/canvas/utils/canvas-bus.js';
 
@@ -28,6 +29,7 @@ describe('ew-canvas-header segments', () => {
 
   afterEach(() => {
     header.remove();
+    sinon.restore();
     setChatAvailability(async () => false);
     hashChange._set({});
   });
@@ -60,6 +62,56 @@ describe('ew-canvas-header segments', () => {
 
     expect(requestedView).to.equal('content');
     expect(header.editorView).to.equal('content');
+  });
+
+  it('places the device preview button before Comments, only in Layout', async () => {
+    const trigger = header.shadowRoot.querySelector('[data-action="preview"]');
+    const comments = header.shadowRoot.querySelector('.comments-toggle');
+    const controls = [...trigger.parentElement.children];
+    expect(controls.indexOf(trigger)).to.be.lessThan(controls.indexOf(comments));
+    expect(trigger.querySelector('use').getAttribute('href')).to.include('s2-icon-devicedesktopmobile-20-n.svg');
+    expect(header.shadowRoot.querySelector('nx-popover')).to.be.null;
+
+    header.editorView = 'content';
+    await header.updateComplete;
+    expect(header.shadowRoot.querySelector('[data-action="preview"]')).to.be.null;
+    header.editorView = 'split';
+    await header.updateComplete;
+    expect(header.shadowRoot.querySelector('[data-action="preview"]')).to.be.null;
+  });
+
+  it('requests preview and reflects activation without opening a popup', async () => {
+    const request = sinon.spy();
+    const unsubscribe = canvasBus.previewRequest.subscribe(request);
+    const trigger = header.shadowRoot.querySelector('[data-action="preview"]');
+    trigger.click();
+    unsubscribe();
+    expect(request.calledOnce).to.be.true;
+    header.previewActive = true;
+    await header.updateComplete;
+    expect(trigger.getAttribute('aria-pressed')).to.equal('true');
+    expect(trigger.classList.contains('is-active')).to.be.true;
+  });
+
+  it('disables undo and redo during preview, restoring normal availability on exit', async () => {
+    header.undoAvailable = true;
+    header.redoAvailable = true;
+    header.previewActive = true;
+    await header.updateComplete;
+    const undo = header.shadowRoot.querySelector('[data-action="undo"]');
+    const redo = header.shadowRoot.querySelector('[data-action="redo"]');
+    expect(undo.disabled).to.be.true;
+    expect(redo.disabled).to.be.true;
+    header.previewActive = false;
+    await header.updateComplete;
+    expect(undo.disabled).to.be.false;
+    expect(redo.disabled).to.be.false;
+  });
+
+  it('disables the preview button while preparing preview', async () => {
+    header.previewBusy = true;
+    await header.updateComplete;
+    expect(header.shadowRoot.querySelector('[data-action="preview"]').disabled).to.be.true;
   });
 
   it('uses shared chat availability at org level and site level', async () => {
@@ -155,6 +207,7 @@ describe('ew-canvas-header comments toggle', () => {
     setCommentsController({ available: false });
     await header.updateComplete;
     expect(hasToggle()).to.equal(false);
+    expect(header.shadowRoot.querySelector('[data-action="preview"]')).not.to.equal(null);
 
     setCommentsController({ available: true });
     await header.updateComplete;

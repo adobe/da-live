@@ -3,6 +3,7 @@
   flex-direction: column;
   flex: 1;
   min-height: 0;
+  min-width: 0;
 }
 
 .ew-editor-wysiwyg-surface {
@@ -34,4 +35,64 @@
   color: light-dark(#555, #aaa);
   font: var(--nx-font-body, 14px/1.4 system-ui, sans-serif);
   text-align: center;
+}
+
+.device-preview {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  contain: inline-size;
+  background: var(--s2-gray-100);
+}
+
+.device-preview-toolbar {
+  display: flex;
+  align-items: center;
+  align-self: center;
+  flex: none;
+  gap: var(--s2-spacing-100);
+  margin: var(--s2-spacing-200);
+  padding: var(--s2-spacing-100);
+  border: 1px solid var(--s2-gray-200);
+  border-radius: var(--s2-corner-radius-400);
+  background: var(--s2-gray-25);
+  box-shadow: var(--s2-drop-shadow-elevated, 0 2px 6px rgb(0 0 0 / 12%));
+}
+
+.device-preview-dimensions {
+  color: var(--s2-gray-800);
+  font-family: var(--s2-font-family);
+  font-size: var(--s2-component-s-regular-font-size);
+  white-space: nowrap;
+}
+
+.device-preview-area {
+  display: flex;
+  justify-content: center;
+  flex: 1;
+  min-height: 0;
+  margin: 0 var(--s2-spacing-200) var(--s2-spacing-200);
+  overflow: clip;
+}
+
+.device-preview-stage {
+  flex: none;
+  overflow: clip;
+}
+
+.device-preview-viewport {
+  position: relative;
+  flex: none;
+  overflow: hidden;
+  border: 1px solid var(--s2-gray-300);
+  border-radius: var(--s2-corner-radius-400);
+  transform: scale(var(--device-preview-scale, 1));
+  transform-origin: top left;
+}
+
+.device-preview-loading {
+  position: absolute;
+  inset: 0;
 }

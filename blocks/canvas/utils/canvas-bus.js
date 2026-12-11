@@ -36,6 +36,7 @@ export const canvasBus = Object.freeze({
   mergeConflictsState: createChannel(),
   editorDocState: createChannel(),
   editorViewState: createChannel({ replay: Boolean }),
+  previewRequest: createChannel(),
   branchState: createChannel({ replay: Boolean }),
   blockEditState: createChannel({ replay: Boolean }),
   toolbarSurfaceState: createChannel({ replay: Boolean }),

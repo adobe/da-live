@@ -2,7 +2,7 @@ import { LitElement, html, nothing } from 'da-lit';
 import { yUndo, yRedo, NodeSelection, TextSelection } from 'da-y-wrapper';
 import { getNx, getNx2 } from '../../../scripts/utils.js';
 import getSheet from '../../shared/sheet.js';
-import { updateDocument, updateCursors, getInstrumentedHTML, getEditor } from '../editor-utils/editor-utils.js';
+import { updateDocument, updateCursors, getInstrumentedHTML, getPreviewHTML, getEditor } from '../editor-utils/editor-utils.js';
 import { bindFirstSectionName } from '../../shared/section-name.js';
 import { getActiveBlockIndex, getBlockPositions, getTableBlockName } from '../editor-utils/blocks.js';
 import {
@@ -264,6 +264,12 @@ export class EwEditorDoc extends LitElement {
     return forceSave(wsProvider);
   }
 
+  getPreviewHTML() {
+    const { view, previewOptions, context, previewReady } = this._proseContext ?? {};
+    return view && context === this.ctx && previewReady
+      ? getPreviewHTML(view, previewOptions) : undefined;
+  }
+
   getComparisonSession({ org, site, path } = {}) {
     const session = this._proseContext;
     const fullPath = `${org}/${site}/${path?.replace(/^\//, '').replace(/\.html$/, '')}`;
@@ -357,9 +363,27 @@ export class EwEditorDoc extends LitElement {
     });
   }
 
+  _observePreviewSync(wsProvider) {
+    const session = this._proseContext;
+    session.previewReady = wsProvider.synced;
+    if (session.previewReady) return;
+    const onSynced = (synced) => {
+      if (!synced || this._proseContext !== session || this.ctx !== session.context) return;
+      this._unwirePreviewSync();
+      session.previewReady = true;
+      this._emitHtmlChange();
+    };
+    wsProvider.on('synced', onSynced);
+    this._unwirePreviewSync = () => {
+      wsProvider.off('synced', onSynced);
+      this._unwirePreviewSync = undefined;
+    };
+  }
+
   _teardown() {
     this._stopObservingUndoManager();
     this._unwireProseFocus?.();
+    this._unwirePreviewSync?.();
     const { wsProvider, view, proseEl } = this._proseContext ?? {};
     teardownEditorDocResources({
       clearPortHandler: () => this._clearControllerPort(),
@@ -460,6 +484,7 @@ export class EwEditorDoc extends LitElement {
 
       this._setupAwareness(wsProvider);
       this._observeUndoManager(undoManager);
+      this._observePreviewSync(wsProvider);
       this._emitHtmlChange();
       this._comments.setupGutter();
 

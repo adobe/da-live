@@ -20,6 +20,7 @@ const ICONS = {
   gridCompare: '/img/icons/s2-icon-gridcompare-20-n.svg',
   lock: '/img/icons/s2-icon-lock-20-n.svg',
   comment: '/img/icons/s2-icon-chat-20-n.svg',
+  preview: '/img/icons/s2-icon-devicedesktopmobile-20-n.svg',
 };
 
 const EDITOR_VIEWS = /** @type {const} */ (['layout', 'content', 'split']);
@@ -36,6 +37,8 @@ class EWCanvasHeader extends LitElement {
     _chatDisabled: { state: true },
     _commentsVisible: { state: true },
     _commentCount: { state: true },
+    previewActive: { type: Boolean },
+    previewBusy: { type: Boolean },
     _commentsDisabled: { state: true },
   };
 
@@ -69,6 +72,18 @@ class EWCanvasHeader extends LitElement {
     this._unbindComments?.();
   }
 
+  _renderPreview() {
+    if (this.editorView !== 'layout') return nothing;
+    return html`
+      <button type="button" class="nx-action-btn-icon ${this.previewActive ? 'is-active' : ''}"
+        data-action="preview" aria-label="Device preview" title="Device preview"
+        aria-pressed=${Boolean(this.previewActive)} ?disabled=${this.previewBusy}
+        @click=${() => canvasBus.previewRequest.emit()}>
+        ${this._renderIcon('preview')}
+      </button>
+    `;
+  }
+
   _bindComments() {
     this._unbindComments?.();
     const syncVisible = () => { this._commentsVisible = getCommentsVisible(); };
@@ -98,10 +113,12 @@ class EWCanvasHeader extends LitElement {
   }
 
   _undo() {
+    if (this.previewActive) return;
     canvasBus.undoRequest.emit();
   }
 
   _redo() {
+    if (this.previewActive) return;
     canvasBus.redoRequest.emit();
   }
 
@@ -135,7 +152,7 @@ class EWCanvasHeader extends LitElement {
           </button>
           `}
           ${this.canWrite ? html`
-          <button type="button" class="nx-action-btn-icon" part="btn" data-action="undo" aria-label="Undo" ?disabled=${!this.undoAvailable} @click=${this._undo}>
+          <button type="button" class="nx-action-btn-icon" part="btn" data-action="undo" aria-label="Undo" ?disabled=${this.previewActive || !this.undoAvailable} @click=${this._undo}>
             ${this._renderIcon('undo')}
           </button>
           <button
@@ -144,7 +161,7 @@ class EWCanvasHeader extends LitElement {
             part="btn"
             data-action="redo"
             aria-label="Redo"
-            ?disabled=${!this.redoAvailable}
+            ?disabled=${this.previewActive || !this.redoAvailable}
             @click=${this._redo}
           >
             ${this._renderIcon('redo')}
@@ -182,6 +199,7 @@ class EWCanvasHeader extends LitElement {
         </div>
 
         <div class="group group-end" part="group-end">
+          ${this._renderPreview()}
           ${this._commentsDisabled ? nothing : html`<button
             type="button"
             class="nx-action-btn-icon comments-toggle ${this._commentsVisible ? 'is-active' : ''}"
