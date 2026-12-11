@@ -73,7 +73,7 @@ describe('renderAssetsRail', () => {
     const container = document.createElement('div');
     const result = await renderAssetsRail({ container, org: 'org', site: 'site' });
 
-    expect(result).to.deep.equal({ token: 'test-token' });
+    expect(result).to.deep.equal({ token: 'test-token', externalBrief: undefined });
     expect(renderCalls).to.have.length(1);
     const [{ el, props }] = renderCalls;
     expect(el).to.equal(container);
@@ -391,6 +391,7 @@ describe('ew-canvas-assets element', () => {
     window.PureJSSelectors.renderAssetSelector = orgRenderAssetSelector;
     inst?.remove();
     canvasBus.toolPanelViewState.emit(null);
+    getExtensionsBridge().view = null;
   });
 
   async function createInstance(props = {}) {
@@ -502,6 +503,32 @@ describe('ew-canvas-assets element', () => {
 
     canvasBus.toolPanelViewState.emit('aem-assets-panel');
     await new Promise((r) => { setTimeout(r, 0); });
+
+    expect(renderCalls).to.have.length(1);
+  });
+
+  it('re-renders with a new brief when the content changed before the panel is shown', async () => {
+    getExtensionsBridge().view = { state: { doc: { textContent: '' } } };
+    inst = await createInstance({ org: 'org', site: 'site' });
+    expect(renderCalls[0].props.externalBrief).to.equal('brief:');
+
+    getExtensionsBridge().view = { state: { doc: { textContent: 'Loaded page' } } };
+    const refresh = sinon.spy(inst, '_onViewState');
+    canvasBus.toolPanelViewState.emit('aem-assets-panel');
+    await refresh.firstCall.returnValue;
+
+    expect(renderCalls).to.have.length(2);
+    expect(renderCalls[1].props.externalBrief).to.equal('brief:Loaded page');
+  });
+
+  it('does not re-render when the panel is shown with unchanged content', async () => {
+    getExtensionsBridge().view = { state: { doc: { textContent: 'Same page' } } };
+    inst = await createInstance({ org: 'org', site: 'site' });
+
+    getExtensionsBridge().view = { state: { doc: { textContent: 'Same page' } } };
+    const refresh = sinon.spy(inst, '_onViewState');
+    canvasBus.toolPanelViewState.emit('aem-assets-panel');
+    await refresh.firstCall.returnValue;
 
     expect(renderCalls).to.have.length(1);
   });
