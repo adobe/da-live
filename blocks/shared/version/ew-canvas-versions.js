@@ -23,6 +23,7 @@ const style = await loadStyle(import.meta.url);
 const form = await loadStyle(`${getNx2()}/styles/form.css`);
 const buttons = await loadStyle(`${getNx2()}/styles/buttons.css`);
 const hints = await loadStyle(new URL('../styles/hints.css', import.meta.url).href);
+const { VERSION_EVENT } = await import(`${getNx2()}/utils/version-events.js`);
 
 let toastPromise;
 function loadToast() {
@@ -43,7 +44,6 @@ async function showError(text) {
  * @property {(callback: (path: string) => void) => (() => void)} subscribePath
  * @property {() => boolean} canWrite
  * @property {(callback: () => void) => (() => void)} subscribeCanWrite
- * @property {(callback: ({ path: string }) => void) => (() => void)} subscribeVersionCreated
  * @property {(path: string, entry: object) => Promise<*>} loadVersion Null when it fails.
  * @property {(snapshot: *) => Node} previewDom
  * @property {(snapshot: *) => Promise<{ dom: Node, cleanup: () => void }|null>} buildDiff
@@ -80,9 +80,10 @@ class EwCanvasVersions extends LitElement {
       this._canWrite = adapter.canWrite();
     });
     initIms().then((ims) => { this._imsEmail = ims?.email ?? null; });
-    this._unsubVersion = adapter.subscribeVersionCreated(({ path }) => {
-      if (path === this.path) this._refreshVersions();
-    });
+    this._onVersionCreated = ({ detail }) => {
+      if (detail?.path === this.path) this._refreshVersions();
+    };
+    document.addEventListener(VERSION_EVENT.CREATED, this._onVersionCreated);
     this._unsubHash = adapter.subscribePath((next) => {
       if (next !== this.path) {
         this.path = next;
@@ -100,7 +101,7 @@ class EwCanvasVersions extends LitElement {
     super.disconnectedCallback();
     this._unsubHash?.();
     this._unsubHtml?.();
-    this._unsubVersion?.();
+    document.removeEventListener(VERSION_EVENT.CREATED, this._onVersionCreated);
     this._loadRequest = (this._loadRequest ?? 0) + 1;
     this._refreshing = false;
     this._syncHeaderRefreshButton();

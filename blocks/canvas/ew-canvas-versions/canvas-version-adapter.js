@@ -5,7 +5,6 @@ import { docToHtml, domToHtml, buildCompareDom } from '../../shared/version/comp
 import { getExtensionsBridge } from '../editor-utils/extensions-bridge.js';
 import { canvasBus } from '../utils/canvas-bus.js';
 import { trackingPluginKey } from '../editor-utils/prose-diff.js';
-import { initVersionBridge } from '../editor-utils/version-bridge.js';
 
 const IS_MAC = typeof navigator !== 'undefined' && /Mac|iP(hone|[oa]d)/.test(navigator.platform);
 const SHORTCUT_HINT = IS_MAC ? '⌘ + ⌥ + S' : 'Ctrl + Alt + S';
@@ -31,11 +30,6 @@ export const canvasVersionAdapter = {
 
   subscribeCanWrite(callback) {
     return canvasBus.editorHtmlState.subscribe(() => callback());
-  },
-
-  subscribeVersionCreated(callback) {
-    initVersionBridge();
-    return canvasBus.versionCreatedState.subscribe(callback);
   },
 
   loadVersion(path, entry) {
