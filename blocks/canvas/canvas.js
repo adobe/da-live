@@ -1,5 +1,6 @@
 import { render } from 'da-lit';
-import { getNx, getNx2, getNx2Api, setPageTitle, isValidSiteIdentifier } from '../../scripts/utils.js';
+import { getNx, getNx2, getNx2Api, setPageTitle } from '../../scripts/utils.js';
+import { isValidSiteIdentifier } from '../shared/site-origin.js';
 import { EMPTY_DOC } from '../shared/utils.js';
 import { renderEmptyList, EMPTY_LIST_CSS } from '../shared/empty-list.js';
 import { composeComment } from './editor-utils/comments-bridge.js';

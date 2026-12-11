@@ -178,6 +178,6 @@ Entry point. Key exports:
   2. Calls `getRepositoryConfig` to resolve the active mode.
   3. Creates the `<dialog>` with two panels (asset selector and secondary for crops/errors) and mounts the AEM Asset Selector via `window.PureJSSelectors.renderAssetSelector`.
   4. Handles selection with `buildHandleSelection`.
-- `formatExternalBrief(doc)` — extracts the document title and plain-text content from the ProseMirror doc to build an AI advisor brief for the asset selector.
+- The Content Advisor brief (`externalBrief`) is built with `formatExternalBrief` from Nexter's `nx2/utils/aem-assets/external-brief.js`. Canvas (`ew-panel-extensions/aem-assets.js`, `ew-canvas-assets`) uses the same helper.
 - `createDialogPanels()` — creates the two dialog inner panels (asset panel and secondary panel).
 - `buildHandleSelection({ assetPanel, secondaryPanel, repoConfig, responsiveImageConfigPromise, getView, close })` returns the selection handler. It resolves the asset with `resolveAssetSelection`. A missing format is ignored. Other errors show the error panel. With Smart Crop enabled, images open the crop step. Otherwise the asset is inserted as an image or link.
