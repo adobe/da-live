@@ -39,6 +39,7 @@ blocks/form/
     persistence.js        attachPersistence — single-flight save with re-queue
     model.js              shared predicates over SDK model nodes
     preview.js            preview login and origin for uploaded images
+    prism.js / .css       loadPrism and its GitHub theme, the form's JSON highlighting
     safe-href.js          safeHref — drops links that run script or local programs
     rich-text/            rich-text schema with its HTML conversion, commands and toolset
   views/
