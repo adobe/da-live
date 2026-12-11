@@ -628,6 +628,37 @@ describe('setupIframeChannel', () => {
     expect(iframe.contentWindow.postMessage.called).to.be.false;
   });
 
+  it('sends the IMS org from the profile with the token, and omits it when unknown', async () => {
+    const { setImsResult } = await import(`${getNx()}/utils/ims.js`);
+    setUrl('/some/page#/myorg/mysite/a');
+    const post = async () => {
+      const iframe = makeIframe();
+      const { destroy } = await setupIframeChannel({
+        iframe,
+        hashState: { org: 'myorg', site: 'mysite', path: 'a', view: 'edit' },
+        getView: () => null,
+        onClose: () => {},
+      });
+      await wait(800);
+      destroy();
+      return iframe.contentWindow.postMessage.firstCall.args[0];
+    };
+    try {
+      setImsResult({
+        accessToken: { token: 'T' },
+        projectedProductContext: [{ prodCtx: { owningEntity: 'ORG1@AdobeOrg' } }],
+      });
+      const withOrg = await post();
+      expect(withOrg.token).to.equal('T');
+      expect(withOrg.imsOrg).to.equal('ORG1@AdobeOrg');
+
+      setImsResult({ accessToken: { token: 'T' }, projectedProductContext: [] });
+      expect(await post()).to.not.have.property('imsOrg');
+    } finally {
+      setImsResult(undefined);
+    }
+  });
+
   it('does not post a delayed ready message after destroy', async () => {
     const iframe = makeIframe();
     const { destroy } = await setupIframeChannel({

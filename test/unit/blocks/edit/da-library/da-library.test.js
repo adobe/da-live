@@ -564,6 +564,9 @@ describe('da-library plugin channel getSelection', () => {
     } finally {
       clock.restore();
     }
+    for (let i = 0; i < 20 && !target.contentWindow.postMessage.called; i += 1) {
+      await nextFrame();
+    }
     const [message, , [port]] = target.contentWindow.postMessage.firstCall.args;
     expect(message.ready).to.be.true;
     target.contentWindow.postMessage.resetHistory();
