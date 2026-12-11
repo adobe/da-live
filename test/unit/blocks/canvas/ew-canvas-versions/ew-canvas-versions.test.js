@@ -972,7 +972,6 @@ describe('ew-canvas-versions with another editor adapter', () => {
     subscribePath(callback) { pathCallback = callback; return () => {}; },
     canWrite: () => true,
     subscribeCanWrite: () => () => {},
-    subscribeVersionCreated: () => () => {},
     async loadVersion(path, { label }) {
       calls.push(['load', path, label]);
       return { json: label };
