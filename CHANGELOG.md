@@ -1,3 +1,10 @@
+## [1.46.3](https://github.com/adobe/da-live/compare/v1.46.2...v1.46.3) (2026-12-11)
+
+
+### Bug Fixes
+
+* **edit:** skip enforced preflight for sheets and configs ([#1876](https://github.com/adobe/da-live/issues/1876)) ([ed5e062](https://github.com/adobe/da-live/commit/ed5e0626dcbed3852ab3cd73081f0f4c69e9142b))
+
 ## [1.46.2](https://github.com/adobe/da-live/compare/v1.46.1...v1.46.2) (2026-12-11)
 
 

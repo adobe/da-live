@@ -326,7 +326,7 @@ export default class DaTitle extends LitElement {
         }
       }
 
-      if (action === 'publish' && this._enforcePreflight && !this._preflightPassed) {
+      if (action === 'publish' && this._requirePreflight && !this._preflightPassed) {
         const status = await this.requestPreflight();
         if (status !== 'success') {
           this._isSending = false;
@@ -407,6 +407,10 @@ export default class DaTitle extends LitElement {
     return !!this.details.path;
   }
 
+  get _requirePreflight() {
+    return this._enforcePreflight && this.details?.view === 'edit';
+  }
+
   get _readOnly() {
     if (!this.permissions) return false;
     return !this.permissions.some((permission) => permission === 'write');
@@ -418,7 +422,7 @@ export default class DaTitle extends LitElement {
     return html`${this._actions.available?.map((action) => {
       const readOnlyBlock = action === 'save' && this._readOnly;
       const disabledText = this.disabledText ?? (readOnlyBlock ? 'You do not have permission to save.' : undefined);
-      const showPreflightDot = action === 'publish' && this._enforcePreflight;
+      const showPreflightDot = action === 'publish' && this._requirePreflight;
       const preflightTip = this._preflightPassed ? 'Preflight passed' : 'Preflight required before publish';
       const popup = disabledText ?? (showPreflightDot ? preflightTip : undefined);
       return html`

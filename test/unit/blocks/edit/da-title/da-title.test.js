@@ -789,6 +789,16 @@ describe('DaTitle', () => {
       expect(dot.classList.contains('is-passed')).to.equal(true);
     });
 
+    it('does not render the dot or require preflight for sheets', async () => {
+      el = await fixture({ details: createDetails({ view: 'sheet' }) });
+      el._enforcePreflight = true;
+      el._actions = { available: ['preview', 'publish'] };
+      el.requestUpdate();
+      await nextFrame();
+      expect(el._requirePreflight).to.equal(false);
+      expect(el.shadowRoot.querySelector('.da-title-preflight-dot')).to.equal(null);
+    });
+
     it('does not render the dot when not enforcing', async () => {
       el = await fixture();
       el._enforcePreflight = false;
