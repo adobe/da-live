@@ -987,8 +987,10 @@ describe('ew-canvas-versions with another editor adapter', () => {
       dom.innerHTML = `<div><del>current</del><ins>${json}</ins></div>`;
       return { dom, cleanup: () => {} };
     },
-    canRestore: () => true,
-    async restore({ json }) { calls.push(['restore', json]); },
+    async restore({ json }) {
+      calls.push(['restore', json]);
+      return json !== 'broken';
+    },
   };
 
   beforeEach(async () => {
@@ -1042,15 +1044,18 @@ describe('ew-canvas-versions with another editor adapter', () => {
     expect(calls.some(([name]) => name === 'restore')).to.equal(false);
   });
 
-  it('does not load or restore when the adapter cannot restore', async () => {
-    adapter.canRestore = () => false;
-    try {
-      inst.handleRestoreClick(entry);
-      await inst.handleRestoreConfirm();
-    } finally {
-      adapter.canRestore = () => true;
-    }
-    expect(calls).to.deep.equal([]);
+  it('reports a failed restore and keeps the compare open', async () => {
+    const { toasts } = await import(`${getNx()}/blocks/shared/toast/toast.js`);
+    toasts.length = 0;
+    const broken = { ...entry, label: 'broken' };
+    await inst.handlePreview(new Event('click'), broken);
+    inst.handleRestoreFromCompare();
+    await inst.handleRestoreConfirm();
+    expect(calls.at(-1)).to.deep.equal(['restore', 'broken']);
+    expect(inst._compareCtx).to.not.equal(null);
+    await nextFrame();
+    expect(toasts.at(-1)?.text).to.equal('Could not restore the selected version.');
+    toasts.length = 0;
   });
 
   it('hides the shortcut hint when the editor has no shortcut', () => {
@@ -1090,8 +1095,7 @@ describe('canvas version adapter', () => {
     const version = document.createElement('div');
     version.innerHTML = '<p>restored</p>';
 
-    expect(canvasVersionAdapter.canRestore()).to.equal(true);
-    canvasVersionAdapter.restore(version);
+    expect(canvasVersionAdapter.restore(version)).to.equal(true);
 
     expect(view.state.doc.textContent).to.equal('restored');
     expect(dispatched.getMeta(trackingPluginKey)).to.equal(true);
@@ -1099,8 +1103,7 @@ describe('canvas version adapter', () => {
 
   it('does not restore or compare without an editor', async () => {
     const version = document.createElement('div');
-    expect(canvasVersionAdapter.canRestore()).to.equal(false);
-    expect(() => canvasVersionAdapter.restore(version)).not.to.throw();
+    expect(canvasVersionAdapter.restore(version)).to.equal(false);
     expect(await canvasVersionAdapter.buildDiff(version)).to.equal(null);
   });
 });
