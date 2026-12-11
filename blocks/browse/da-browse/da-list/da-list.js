@@ -59,6 +59,12 @@ export default class DaList extends DaListBase {
     this._hiddenTypes = new Set();
   }
 
+  disconnectedCallback() {
+    this._sortLoading = null;
+    this._sorting = false;
+    super.disconnectedCallback();
+  }
+
   async loadDialog() {
     await import('../../../shared/da-confirm-dialog/da-confirm-dialog.js');
   }
@@ -104,7 +110,11 @@ export default class DaList extends DaListBase {
 
   afterListChange() {
     const { property, direction } = this.sortState;
-    if (property) this.handleSort(direction, property);
+    if (property) {
+      const lastChecked = this._listItems[this._lastCheckedIndex];
+      this.handleSort(direction, property);
+      if (lastChecked) this._lastCheckedIndex = this._listItems.indexOf(lastChecked);
+    }
   }
 
   updated(changedProps) {
@@ -128,6 +138,8 @@ export default class DaList extends DaListBase {
 
     if (props.has('fullpath') && this.fullpath) {
       const path = this.fullpath;
+      this._sortLoading = null;
+      this._sorting = false;
       this._sort = undefined;
       this.notifySortState();
       this._allPagesLoaded = false;
@@ -219,19 +231,29 @@ export default class DaList extends DaListBase {
   }
 
   async setSort(property, direction) {
-    if (this._sorting || this._bulkLoading) return;
-    const path = this.fullpath;
+    if (this._bulkLoading) return;
+    this.handleSort(direction, property);
+    if (this._sortLoading || !this._continuationToken || this._allPagesLoaded) return;
+    const task = { path: this.fullpath };
+    this._sortLoading = task;
     this._sorting = true;
+    task.promise = this.loadRemainingSortedPages(task);
+  }
+
+  async loadRemainingSortedPages(task) {
+    const isCurrent = () => this._sortLoading === task && task.path === this.fullpath;
     try {
-      await this.ensureAllPagesLoadedForSort();
-      if (path !== this.fullpath) return;
-      if (this._continuationToken && !this._allPagesLoaded) {
-        this.setStatus('Could not sort all files', 'Loading the remaining files did not complete. Please try again.', 'error');
-        return;
+      await this.loadAllPages(isCurrent);
+      if (isCurrent() && this._continuationToken && !this._allPagesLoaded) {
+        this.setStatus('Could not load all files', 'Only loaded files are sorted. Please try sorting again to load the remaining files.', 'error');
       }
-      this.handleSort(direction, property);
+    } catch (error) {
+      if (isCurrent()) this.setStatus('Could not load all files', error.message, 'error');
     } finally {
-      this._sorting = false;
+      if (this._sortLoading === task) {
+        this._sortLoading = null;
+        this._sorting = false;
+      }
     }
   }
 
@@ -264,9 +286,10 @@ export default class DaList extends DaListBase {
   renderSortButton(property) {
     const label = property === 'lastModified' ? 'Modified' : 'Name';
     if (this.sort === false) return label;
+    const loading = this._sorting || this._bulkLoading;
     return html`
       <button
-        class="da-browse-header-name ${this.sortDirectionFor(property)} ${this._bulkLoading ? 'loading' : ''}"
+        class="da-browse-header-name ${this.sortDirectionFor(property)} ${loading ? 'loading' : ''}"
         @click=${() => this.toggleSort(property)}
         ?disabled=${this._bulkLoading}
         aria-disabled=${this._bulkLoading ? 'true' : 'false'}>
@@ -510,6 +533,11 @@ export default class DaList extends DaListBase {
         </div>
         <div class="da-browse-header-cell da-browse-header-cell-actions" data-column="actions" aria-hidden="true"></div>
       </div>
+      ${this._sort?.property && hasMorePages ? html`
+        <p class="da-list-loading" role="status">${this._sorting
+    ? 'Loading remaining files. Sorted order may change as files arrive.'
+    : 'Only loaded files are sorted. More files remain to be loaded.'}</p>
+      ` : nothing}
       <div class="da-browse-panel ${this.view === 'card' ? 'card-view' : ''}" role="rowgroup" aria-label="File list" @dragenter=${this.drag ? this.dragenter : nothing} @dragleave=${this.drag ? this.dragleave : nothing}>
         ${showList ? this.renderList(filteredItems) : this.renderEmpty()}
         ${this.drag ? this.renderDropArea() : nothing}

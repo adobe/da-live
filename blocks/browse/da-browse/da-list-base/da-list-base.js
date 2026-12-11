@@ -124,6 +124,8 @@ export default class DaListBase extends LitElement {
     if (this._autoCheckTimer) clearTimeout(this._autoCheckTimer);
     clearTimeout(this._busyTimer);
     this._pageController?.abort();
+    this._pageController = null;
+    this._isLoadingMore = false;
     this._timers?.forEach(clearTimeout);
     this._timers?.clear();
     super.disconnectedCallback();
@@ -200,6 +202,8 @@ export default class DaListBase extends LitElement {
   async getList() {
     clearTimeout(this._busyTimer);
     this._pageController?.abort();
+    this._pageController = null;
+    this._isLoadingMore = false;
     const path = this.fullpath;
     let limit;
     try {
@@ -209,9 +213,11 @@ export default class DaListBase extends LitElement {
       const [org, site] = sanitizePathParts(path);
       this._isHlx6 = site ? await isHlx6(org, site) : false;
       limit = this._isHlx6 ? await getPathLimiter(path) : undefined;
+      if (path !== this.fullpath) return [];
       if (this._busy?.path !== path) this._busy = undefined;
       if (limit?.pausedFor()) return this.showBusy({ limit, path, tried: false });
       const list = await source.list(path);
+      if (path !== this.fullpath) return [];
       const { ok, items, continuationToken, permissions, status } = list;
       if (!ok) {
         if (limit && status === 429) {
@@ -236,6 +242,7 @@ export default class DaListBase extends LitElement {
       this.scheduleAutoCheck();
       return ordered;
     } catch (error) {
+      if (path !== this.fullpath) return [];
       // A 429 on the preflight of a Helix 6 call reaches fetch as a TypeError.
       if (limit && error instanceof TypeError) {
         limit.pause(BUSY_MS);
@@ -333,7 +340,7 @@ export default class DaListBase extends LitElement {
       const list = () => source.list(path, { continuationToken: requestToken });
       const retry = limit && await getPacedRetry({ limit });
       const page = retry ? await retry(list, { signal: controller.signal, cost: 2 }) : await list();
-      if (controller.signal.aborted) return { added: 0, token: null };
+      if (controller.signal.aborted || path !== this.fullpath) return { added: 0, token: null };
       const {
         ok,
         items: nextItems,
@@ -360,6 +367,7 @@ export default class DaListBase extends LitElement {
       if (uniqueAdded) {
         this.applyFavoritesToItems(mergedItems);
         this._listItems = mergedItems;
+        this.afterListChange();
         this.applyFavoriteOrder();
       }
 
@@ -377,7 +385,10 @@ export default class DaListBase extends LitElement {
       if (limit && error instanceof TypeError) return { added: 0, token: requestToken };
       // ignore load-more errors for now
     } finally {
-      this._isLoadingMore = false;
+      if (this._pageController === controller) {
+        this._pageController = null;
+        this._isLoadingMore = false;
+      }
     }
     return { added: 0, token: null };
   }
@@ -1034,15 +1045,6 @@ export default class DaListBase extends LitElement {
     }
   }
 
-  async ensureAllPagesLoadedForSort() {
-    this._forceLoadAll = true;
-    try {
-      await this.loadAllPagesBulk();
-    } finally {
-      this._forceLoadAll = false;
-    }
-  }
-
   get isSelectAll() {
     const items = this.filteredItems;
     const selectCount = items.filter((item) => item.isChecked).length;
@@ -1394,7 +1396,7 @@ export default class DaListBase extends LitElement {
 
     const rootHeight = rootRect.bottom - rootRect.top;
     const threshold = rootHeight * 2;
-    if (this._forceLoadAll || rect.top <= rootRect.bottom + threshold) {
+    if (rect.top <= rootRect.bottom + threshold) {
       this.loadMore();
     }
   }
@@ -1410,21 +1412,22 @@ export default class DaListBase extends LitElement {
     }, 0);
   }
 
-  async loadAllPages() {
+  async loadAllPages(isCurrent = () => true) {
     if (this._allPagesLoaded) return;
+    const path = this.fullpath;
     let safety = 0;
     let stalledPages = 0;
     let previousToken = this._continuationToken;
-    while (safety < 500 && !this._allPagesLoaded) {
+    while (safety < 500 && !this._allPagesLoaded && path === this.fullpath && isCurrent()) {
       if (this._isLoadingMore) {
         // Wait for in-flight pagination requests before continuing.
         // eslint-disable-next-line no-await-in-loop
         await this.wait(25);
-        safety += 1;
       } else {
         if (!this._continuationToken) break;
         // eslint-disable-next-line no-await-in-loop
         const { token, added } = await this.loadMore();
+        if (path !== this.fullpath || !isCurrent()) break;
         if (!token) break;
         if (token === previousToken && added === 0) {
           stalledPages += 1;

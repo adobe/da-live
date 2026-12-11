@@ -1,6 +1,7 @@
 /* eslint-disable no-underscore-dangle */
 import { expect } from '@esm-bundle/chai';
 import { spy } from 'sinon';
+import { setViewport } from '@web/test-runner-commands';
 
 const { setNx } = await import('../../../../../../scripts/utils.js');
 setNx('/test/fixtures/nx', { hostname: 'example.com' });
@@ -137,6 +138,95 @@ describe('da-list render', () => {
     await fixture({ fullpath: '/o/r', sort: true });
     await el.updateComplete;
     expect(el.sortState.direction).to.equal('none');
+  });
+
+  [375, 768, 1200].forEach((width) => ['list', 'card'].forEach((view) => {
+    it(`renders sorted ${view} rows at ${width}px while the final GET is pending`, async () => {
+      await setViewport({ width, height: 800 });
+      el = document.createElement('da-list');
+      el.view = view;
+      el.sort = true;
+      el.select = true;
+      el.sortPreference = { property: 'name', direction: 'ascending' };
+      el.fullpath = '/org/site/large';
+      el.updateDeletePermission = async () => {};
+      let respond;
+      let start;
+      const started = new Promise((resolve) => { start = resolve; });
+      window.fetch = (url, opts = {}) => {
+        if (url.includes('/ping/')) return Promise.resolve(new Response(''));
+        if (!opts.headers?.['da-continuation-token']) {
+          return Promise.resolve(new Response(JSON.stringify([
+            { path: `${el.fullpath}/z.html`, name: 'z', ext: 'html' },
+            { path: `${el.fullpath}/b.html`, name: 'b', ext: 'html' },
+          ]), { status: 200, headers: { 'da-continuation-token': 'next' } }));
+        }
+        return new Promise((resolve) => {
+          respond = resolve;
+          start();
+        });
+      };
+      await updateList(el, () => document.body.append(el));
+      await started;
+      const pending = el._sortLoading.promise;
+      const rows = () => [...el.shadowRoot.querySelectorAll('da-file-item')].map((row) => row.name);
+      expect(rows()).to.deep.equal(['b', 'z']);
+      expect(el.shadowRoot.querySelector('.da-list-loading').textContent).to.include('Sorted order may change');
+      expect(el.shadowRoot.querySelector('#select-all').disabled).to.be.false;
+      respond(new Response(JSON.stringify([
+        { path: `${el.fullpath}/a.html`, name: 'a', ext: 'html' },
+      ]), { status: 200 }));
+      await pending;
+      await el.updateComplete;
+      expect(rows()).to.deep.equal(['a', 'b', 'z']);
+      expect(el.shadowRoot.querySelector('.da-list-loading')).to.be.null;
+      expect(el.sortState.loading).to.be.false;
+      await setViewport({ width: 1200, height: 800 });
+    });
+  }));
+
+  it('does not let an old background GET change a new folder or its loading state', async () => {
+    el = document.createElement('da-list');
+    el.sort = true;
+    el.sortPreference = { property: 'name', direction: 'ascending' };
+    el.fullpath = '/org/site/one';
+    el.updateDeletePermission = async () => {};
+    const responses = [];
+    const starts = [];
+    const started = [0, 1].map(() => new Promise((resolve) => { starts.push(resolve); }));
+    window.fetch = (url, opts = {}) => {
+      if (url.includes('/ping/')) return Promise.resolve(new Response(''));
+      if (!opts.headers?.['da-continuation-token']) {
+        return Promise.resolve(new Response(JSON.stringify([
+          { path: `${el.fullpath}/b.html`, name: 'b', ext: 'html' },
+        ]), { status: 200, headers: { 'da-continuation-token': 'next' } }));
+      }
+      return new Promise((resolve) => {
+        responses.push(resolve);
+        starts[responses.length - 1]();
+      });
+    };
+    await updateList(el, () => document.body.append(el));
+    await started[0];
+    const oldLoading = el._sortLoading.promise;
+    await updateList(el, () => { el.fullpath = '/org/site/two'; });
+    await started[1];
+    const newLoading = el._sortLoading.promise;
+    expect(responses).to.have.length(2);
+    responses[0](new Response(JSON.stringify([
+      { path: '/org/site/one/a.html', name: 'a', ext: 'html' },
+    ]), { status: 200 }));
+    await oldLoading;
+    expect(el._listItems.map((item) => item.path)).to.deep.equal(['/org/site/two/b.html']);
+    expect(el._sorting).to.be.true;
+    expect(el._isLoadingMore).to.be.true;
+    responses[1](new Response(JSON.stringify([
+      { path: '/org/site/two/c.html', name: 'c', ext: 'html' },
+    ]), { status: 200 }));
+    await newLoading;
+    await el.updateComplete;
+    expect(el._listItems.map((item) => item.name)).to.deep.equal(['b', 'c']);
+    expect(el._sorting).to.be.false;
   });
 
   it('Renders an empty list message when no items', async () => {

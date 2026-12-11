@@ -383,33 +383,141 @@ describe('DaList helpers', () => {
       }
     });
 
-    it('does not claim sorting completed while pagination is still loading', async () => {
+    it('sorts loaded items immediately while fetching the remaining pages', async () => {
       const el = makeList();
       el._listItems = [{ name: 'b' }, { name: 'a' }];
+      el._continuationToken = 'next';
       let finish;
-      el.ensureAllPagesLoadedForSort = () => new Promise((resolve) => { finish = resolve; });
-      const pending = el.setSort('name', 'ascending');
-      expect(el.sortState).to.deep.equal({ property: null, direction: 'none', loading: true });
+      el.loadAllPages = () => new Promise((resolve) => {
+        finish = () => {
+          el._continuationToken = null;
+          el._allPagesLoaded = true;
+          resolve();
+        };
+      });
+      await el.setSort('name', 'ascending');
+      const pending = el._sortLoading.promise;
+      expect(el._listItems.map((item) => item.name)).to.deep.equal(['a', 'b']);
+      expect(el.sortState).to.deep.equal({ property: 'name', direction: 'ascending', loading: true });
+      expect(el._bulkLoading).not.to.be.true;
       finish();
       await pending;
       expect(el.sortState).to.deep.equal({ property: 'name', direction: 'ascending', loading: false });
     });
 
-    it('reports incomplete pagination without labeling a partial list as sorted', async () => {
+    it('keeps the partial sort and reports incomplete pagination', async () => {
       const el = makeList();
+      el._listItems = [{ name: 'b' }, { name: 'a' }];
       el._continuationToken = 'next';
-      el.ensureAllPagesLoadedForSort = async () => {};
+      el.loadAllPages = async () => {};
       await el.setSort('name', 'ascending');
-      expect(el.sortState.property).to.be.null;
+      expect(el._listItems.map((item) => item.name)).to.deep.equal(['a', 'b']);
+      expect(el.sortState.property).to.equal('name');
+      expect(el.sortState.loading).to.be.false;
       expect(el._status.type).to.equal('error');
+      expect(el._status.description).to.include('Only loaded files are sorted');
     });
 
-    it('does not apply a pending sort to a different folder', async () => {
+    it('does not report an old folder loading error after navigation', async () => {
       const el = makeList();
       el.fullpath = '/org/site/one';
-      el.ensureAllPagesLoadedForSort = async () => { el.fullpath = '/org/site/two'; };
+      el._continuationToken = 'next';
+      el.loadAllPages = async () => { el.fullpath = '/org/site/two'; };
       await el.setSort('name', 'ascending');
-      expect(el.sortState.property).to.be.null;
+      expect(el._status).to.be.undefined;
+      expect(el._sorting).to.be.false;
+    });
+
+    it('handles background loading failures without losing the partial sort', async () => {
+      const el = makeList();
+      el._continuationToken = 'next';
+      el.loadAllPages = async () => { throw new Error('Listing failed'); };
+      await el.setSort('name', 'ascending');
+      expect(el._sorting).to.be.false;
+      expect(el._status.description).to.equal('Listing failed');
+      expect(el.sortState.property).to.equal('name');
+    });
+
+    it('uses the latest sort without starting a second background load', async () => {
+      const el = makeList();
+      el._listItems = [{ name: 'b' }, { name: 'a' }];
+      el._continuationToken = 'next';
+      let finish;
+      const load = stub(el, 'loadAllPages').callsFake(() => new Promise((resolve) => {
+        finish = resolve;
+      }));
+      await el.setSort('name', 'ascending');
+      const pending = el._sortLoading.promise;
+      await el.setSort('name', 'descending');
+      expect(el._listItems.map((item) => item.name)).to.deep.equal(['b', 'a']);
+      expect(load.calledOnce).to.be.true;
+      el._continuationToken = null;
+      finish();
+      await pending;
+    });
+
+    [1000, 10000].forEach((count) => {
+      it(`progressively sorts ${count} files without waiting for the final GET`, async () => {
+        const el = makeList();
+        el.fullpath = '/large/files';
+        const items = Array.from({ length: count }, (_, index) => ({
+          path: `/large/files/${index}.html`,
+          name: String(index).padStart(5, '0'),
+          lastModified: index + 1,
+          ext: 'html',
+        }));
+        const selected = items[count - 1];
+        selected.isChecked = true;
+        el._listItems = [selected, items[count - 2]];
+        el._selectedItems = [selected];
+        el._continuationToken = 'next';
+        el.resetListItemPaths(el._listItems);
+        el.scheduleAutoCheck = () => {};
+        const responses = [];
+        const starts = [];
+        const started = [0, 1].map(() => new Promise((resolve) => { starts.push(resolve); }));
+        const fetch = stub(window, 'fetch').callsFake((url) => {
+          if (url.includes('/ping/')) return Promise.resolve(new Response(''));
+          return new Promise((resolve) => {
+            responses.push(resolve);
+            starts[responses.length - 1]();
+          });
+        });
+        try {
+          await el.setSort('name', 'ascending');
+          const pending = el._sortLoading.promise;
+          await started[0];
+          expect(el._listItems.map((item) => item.name))
+            .to.deep.equal([items[count - 2].name, selected.name]);
+          expect(el._sorting).to.be.true;
+          el._lastCheckedIndex = el._listItems.indexOf(selected);
+          await el.setSort('lastModified', 'descending');
+          el._lastCheckedIndex = el._listItems.indexOf(selected);
+          responses[0](new Response(JSON.stringify(items.slice(0, count / 2)), {
+            status: 200,
+            headers: { 'da-continuation-token': 'final' },
+          }));
+          await started[1];
+          expect(el._listItems).to.have.length(count / 2 + 2);
+          expect(el._listItems[0]).to.equal(selected);
+          expect(el._listItems[el._lastCheckedIndex]).to.equal(selected);
+          expect(el._sorting).to.be.true;
+          responses[1](new Response(JSON.stringify(items.slice(count / 2)), { status: 200 }));
+          await pending;
+          expect(fetch.getCalls().filter(({ args }) => args[0].includes('/list/'))).to.have.length(2);
+          expect(el._listItems).to.have.length(count);
+          expect(el._listItems.map((item) => item.lastModified))
+            .to.deep.equal(items.map((item) => item.lastModified).reverse());
+          expect(el._selectedItems[0]).to.equal(selected);
+          expect(selected.isChecked).to.be.true;
+          expect(el._listItems[el._lastCheckedIndex]).to.equal(selected);
+          expect(el._sorting).to.be.false;
+          expect(el._allPagesLoaded).to.be.true;
+        } finally {
+          fetch.restore();
+          el.disconnectedCallback();
+        }
+      });
     });
 
     it('keeps sorting after creating and renaming an item', async () => {

@@ -14,7 +14,6 @@
   --da-list-min-height: 56px;
   --da-card-width: 226px;
   --da-card-height: 300px;
-
   --da-list-columns: var(--da-list-select-width) minmax(0, 5fr) minmax(var(--da-list-type-width), 2fr) minmax(var(--da-list-date-width), 3fr) var(--da-list-action-width);
 }
 
@@ -39,6 +38,11 @@
 .da-list-sentinel {
   height: 1px;
   width: 100%;
+}
+
+.da-list-loading {
+  margin: 0;
+  padding: var(--s2-spacing-100) var(--da-list-pad-inline);
 }
 
 .da-list-group-header {
