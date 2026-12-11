@@ -50,6 +50,13 @@ export const canvasVersionAdapter = {
     });
   },
 
+  getCompareArea() {
+    const section = document.querySelector('ew-canvas-header')?.parentElement
+      ?? document.querySelector('.nx-canvas-editor-mount');
+    const chat = document.querySelector('aside.panel[data-position="before"]:not([hidden])');
+    return [section, chat];
+  },
+
   restore(versionBody) {
     const { view } = getExtensionsBridge();
     if (!view) return false;

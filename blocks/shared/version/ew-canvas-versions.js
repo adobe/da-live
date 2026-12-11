@@ -49,8 +49,9 @@ async function showError(text) {
  * @property {(snapshot: *) => Promise<{ dom: Node, cleanup: () => void }|null>} buildDiff
  * @property {(snapshot: *) => (boolean|Promise<boolean>)} restore False when it could not
  *   apply the version, for example when no editor is open.
+ * @property {() => Element[]} getCompareArea The editor elements the compare popover covers;
+ *   falsy entries are skipped.
  * @property {string} [shortcutHint]
- * @property {() => Element[]} [compareAnchors] `[section, chat]` the compare popover covers.
  */
 
 class EwCanvasVersions extends LitElement {
@@ -501,7 +502,7 @@ class EwCanvasVersions extends LitElement {
           label=${this._compareCtx.label}
           ?canWrite=${this._canWrite}
           ?split=${this._compareSplit}
-          .anchors=${this.adapter.compareAnchors && (() => this.adapter.compareAnchors())}
+          .getArea=${() => this.adapter.getCompareArea()}
           @close=${this.handleCloseCompare}
           @restore=${this.handleRestoreFromCompare}
           @toggle-split=${this.handleToggleCompareSplit}>

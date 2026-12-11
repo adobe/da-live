@@ -34,7 +34,7 @@ describe('comparison renderer ownership', () => {
   });
 });
 
-describe('compare popover anchors', () => {
+describe('compare popover area', () => {
   let element;
   let anchors;
   let popoverPrototype;
@@ -53,7 +53,7 @@ describe('compare popover anchors', () => {
     else delete popoverPrototype.show;
   });
 
-  it('covers the section and chat the host passes', async () => {
+  it('covers every element of the area the host passes', async () => {
     anchors = ['left: 10px; top: 20px; width: 100px; height: 50px', 'left: 200px; top: 5px; width: 40px; height: 30px']
       .map((css) => {
         const anchor = document.createElement('div');
@@ -62,7 +62,7 @@ describe('compare popover anchors', () => {
         return anchor;
       });
     element = document.createElement('ew-canvas-compare');
-    element.anchors = () => anchors;
+    element.getArea = () => [...anchors, null];
     element.dom = document.createElement('div');
     document.body.append(element);
     await element.updateComplete;

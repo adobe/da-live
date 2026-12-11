@@ -987,6 +987,7 @@ describe('ew-canvas-versions with another editor adapter', () => {
       dom.innerHTML = `<div><del>current</del><ins>${json}</ins></div>`;
       return { dom, cleanup: () => {} };
     },
+    getCompareArea: () => [],
     async restore({ json }) {
       calls.push(['restore', json]);
       return json !== 'broken';
@@ -1099,6 +1100,23 @@ describe('canvas version adapter', () => {
 
     expect(view.state.doc.textContent).to.equal('restored');
     expect(dispatched.getMeta(trackingPluginKey)).to.equal(true);
+  });
+
+  it('covers the canvas section and the visible chat when comparing', () => {
+    const section = document.createElement('div');
+    section.innerHTML = '<ew-canvas-header></ew-canvas-header>';
+    const chat = document.createElement('aside');
+    chat.className = 'panel';
+    chat.dataset.position = 'before';
+    document.body.append(section, chat);
+    try {
+      expect(canvasVersionAdapter.getCompareArea()).to.deep.equal([section, chat]);
+      chat.hidden = true;
+      expect(canvasVersionAdapter.getCompareArea()).to.deep.equal([section, null]);
+    } finally {
+      section.remove();
+      chat.remove();
+    }
   });
 
   it('does not restore or compare without an editor', async () => {

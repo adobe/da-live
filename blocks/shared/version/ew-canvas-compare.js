@@ -9,15 +9,6 @@ await import(`${getNx()}/blocks/shared/popover/popover.js`);
 const style = await loadStyle(import.meta.url);
 const buttons = await loadStyle(`${getNx2()}/styles/buttons.css`);
 
-function getCanvasSection() {
-  return document.querySelector('ew-canvas-header')?.parentElement
-    ?? document.querySelector('.nx-canvas-editor-mount');
-}
-
-function getChatPanel() {
-  return document.querySelector('aside.panel[data-position="before"]:not([hidden])');
-}
-
 class EwCanvasCompare extends LitElement {
   static properties = {
     dom: { attribute: false },
@@ -28,12 +19,12 @@ class EwCanvasCompare extends LitElement {
     split: { type: Boolean },
     embedded: { type: Boolean, reflect: true },
     currentLabel: { type: String },
-    // Optional `() => [section, chat]`, the elements the popover covers. Defaults to canvas's.
-    anchors: { attribute: false },
+    // `() => Element[]`, the editor area the popover covers. Unused when embedded.
+    getArea: { attribute: false },
   };
 
-  _getAnchors() {
-    return this.anchors?.() ?? [getCanvasSection(), getChatPanel()];
+  _getArea() {
+    return (this.getArea?.() ?? []).filter(Boolean);
   }
 
   connectedCallback() {
@@ -59,10 +50,10 @@ class EwCanvasCompare extends LitElement {
     popover.show();
     this._reposition();
 
-    const [section] = this._getAnchors();
-    if (section) {
+    const area = this._getArea();
+    if (area.length) {
       this._resizeObserver = new ResizeObserver(() => this._reposition());
-      this._resizeObserver.observe(section);
+      area.forEach((el) => this._resizeObserver.observe(el));
     }
 
     await popover.updateComplete;
@@ -91,15 +82,13 @@ class EwCanvasCompare extends LitElement {
   }
 
   _reposition() {
-    const [section, chat] = this._getAnchors();
+    const rects = this._getArea().map((el) => el.getBoundingClientRect());
     const popover = this._popover;
-    if (!section || !popover) return;
-    const sectionRect = section.getBoundingClientRect();
-    const chatRect = chat?.getBoundingClientRect();
-    const left = Math.min(sectionRect.left, chatRect?.left ?? Infinity);
-    const top = Math.min(sectionRect.top, chatRect?.top ?? Infinity);
-    const right = Math.max(sectionRect.right, chatRect?.right ?? -Infinity);
-    const bottom = Math.max(sectionRect.bottom, chatRect?.bottom ?? -Infinity);
+    if (!rects.length || !popover) return;
+    const left = Math.min(...rects.map((r) => r.left));
+    const top = Math.min(...rects.map((r) => r.top));
+    const right = Math.max(...rects.map((r) => r.right));
+    const bottom = Math.max(...rects.map((r) => r.bottom));
     Object.assign(popover.style, {
       top: `${top}px`,
       left: `${left}px`,
