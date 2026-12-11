@@ -447,21 +447,40 @@ describe('canvas editor view visibility', () => {
       });
     });
 
-    it('closes the port and shows an error on a preview timeout', async () => {
-      const clock = sinon.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'setTimeout', 'clearTimeout'] });
-      const target = {
-        src: iframeSource.call(preview),
-        contentWindow: { postMessage: sinon.spy() },
-      };
-      preview._loadDevicePreview(target);
-      clock.tick(60000);
-      await preview.updateComplete;
-      expect(preview._previewError).to.be.true;
-      expect(preview._quickEditInitRetryId).to.be.null;
-      expect(preview._quickEditLocalPort).to.be.null;
-      expect(preview._devicePreviewTimeoutId).to.be.null;
-      expect(preview.shadowRoot.querySelector('iframe')).to.be.null;
-      expect(preview.shadowRoot.textContent).to.include('Unable to load preview.');
+    ['connection', 'rendering'].forEach((phase) => {
+      it(`closes the port and shows guidance when preview ${phase} times out`, async () => {
+        const clock = sinon.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'setTimeout', 'clearTimeout'] });
+        const target = {
+          src: iframeSource.call(preview),
+          contentWindow: { postMessage: sinon.spy() },
+        };
+        try {
+          preview._loadDevicePreview(target);
+          if (phase === 'rendering') {
+            await new Promise((resolve) => {
+              const port = target.contentWindow.postMessage.firstCall.args[2][0];
+              port.onmessage = resolve;
+              port.postMessage({ ready: true });
+            });
+          }
+          clock.tick(60000);
+          await preview.updateComplete;
+          expect(preview._quickEditInitRetryId).to.be.null;
+          expect(preview._quickEditLocalPort).to.be.null;
+          expect(preview._devicePreviewTimeoutId).to.be.null;
+          expect(preview.shadowRoot.querySelector('iframe')).to.be.null;
+          const link = preview.shadowRoot.querySelector('a');
+          if (phase === 'connection') {
+            expect(preview.shadowRoot.textContent).to.include('Could not connect to live preview.');
+            expect(link.href).to.equal('https://docs.da.live/authors/reference/live-preview');
+          } else {
+            expect(preview.shadowRoot.textContent).to.include('Unable to load preview.');
+            expect(link).to.be.null;
+          }
+        } finally {
+          target.contentWindow.postMessage.getCalls().forEach(({ args }) => args[2][0].close());
+        }
+      });
     });
   });
 

@@ -234,7 +234,7 @@ export class EwEditorWysiwyg extends LitElement {
       clearTimeout(this._devicePreviewTimeoutId);
       this._devicePreviewTimeoutId = setTimeout(() => {
         this._clearQuickEditRetry();
-        this._previewError = true;
+        this._previewError = ready ? 'rendering' : 'connection';
       }, DEVICE_PREVIEW_TIMEOUT_MS);
     };
     const send = () => {
@@ -390,7 +390,12 @@ export class EwEditorWysiwyg extends LitElement {
         <div class="ew-editor-wysiwyg-placeholder">Select an HTML file for WYSIWYG preview.</div>
       `;
     } else if (this._previewError) {
-      body = html`<div class="ew-editor-wysiwyg-placeholder">Unable to load preview. Reload the editor to retry.</div>`;
+      body = html`<div class="ew-editor-wysiwyg-placeholder">
+        ${this._previewError === 'connection'
+    ? html`<span>Could not connect to live preview. Check your network connection or
+            <a href="https://docs.da.live/authors/reference/live-preview" target="_blank" rel="noopener noreferrer">site setup</a>.</span>`
+    : 'Unable to load preview. Reload the editor to retry.'}
+      </div>`;
     } else if (!this._cookieReady || (this.previewActive && !this.previewBody)) {
       body = html`<div class="ew-editor-wysiwyg-placeholder">Loading preview…</div>`;
     } else {

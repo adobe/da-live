@@ -277,6 +277,7 @@ export async function installCanvasHeader(block, { org, site }) {
     const mountRoot = canvasEditorMountRoot(block);
     const frame = mountRoot.querySelector('ew-editor-wysiwyg');
     const doc = mountRoot.querySelector('ew-editor-doc');
+    // Keep the snapshot until preview is reopened or the document changes.
     if (!frame?.previewActive || frame.previewBody || doc?.ctx !== frame.ctx) return;
     frame.previewBody = doc.getPreviewHTML();
   });
