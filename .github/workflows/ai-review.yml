@@ -1,0 +1,50 @@
+name: AI Review
+
+# Claude and Codex review each pull request, read the lint and test results of the head and
+# the base, and leave a verdict (the `review` check), a summary comment and line comments.
+# https://github.com/adobe/helix-shared-workflows/blob/main/docs/ai-review.md
+#
+# The check is advisory until it is added to a ruleset. Drafts, Renovate's pull requests
+# and pull requests from forks (which get no secrets on pull_request) are not reviewed.
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ai-review-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  ai-review:
+    # branches of this repository only
+    if: >-
+      !github.event.pull_request.draft
+      && github.event.pull_request.head.repo.full_name == github.repository
+    uses: adobe/helix-shared-workflows/.github/workflows/ai-review.yml@5761ca262daf0b661b7796831b7ab8b2fd8fd350 # v1.3.2
+    secrets:
+      AWS_BEARER_TOKEN_BEDROCK: ${{ secrets.AWS_BEARER_TOKEN_BEDROCK }}
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: write
+      statuses: write
+    with:
+      node-version: '24'
+      # web-test-runner writes coverage/lcov.info, which the reviewers get
+      test: npm run lint && npm test && node --test '.github/scripts/*.test.mjs'
+      review-prompt: >-
+        da-live is the authoring UI of Document Authoring (DA) at https://da.live, an
+        Edge Delivery Services project: vanilla JavaScript and Lit, served as is from the
+        repository without a build step, with its dependencies bundled by hand under deps/.
+        CLAUDE.md has the repository's rules (branch names, canvasBus in blocks/canvas,
+        keeping the config editor in blocks/config in sync, conventional commits); check
+        the change against them. The test command lints (`npm run lint`), runs the unit
+        tests in test/unit with web-test-runner and the tests of .github/scripts. DA needs
+        an Adobe IMS sign-in, so the running app can't be checked here; rely on the tests
+        and the code. da-live loads shared code from da-nx (Nexter) over HTTPS: a change
+        that depends on a da-nx change, or that da-nx depends on, should link the matching
+        pull request.
