@@ -36,6 +36,22 @@ jobs:
       node-version: '24'
       # web-test-runner writes coverage/lcov.info, which the reviewers get
       test: npm run lint && npm test && node --test '.github/scripts/*.test.mjs'
+      browsers: true
+      # The AEM dev server serves each tree as https://da.live would, signed out: DA's
+      # content and configuration need an IMS sign-in, which the review doesn't have.
+      environment: |
+        nohup npx -y @adobe/aem-cli up --no-open --port "$REVIEW_PORT" \
+          --url https://main--da-live--adobe.aem.page > "$REVIEW_ENV_DIR/server.log" 2>&1 &
+        echo "http://localhost:$REVIEW_PORT/" > "$REVIEW_ENV_DIR/url"
+        cat > "$REVIEW_ENV_DIR/notes.md" <<'EOF'
+        The AEM dev server (aem up) serves this tree at the URL in `url`; pages that aren't
+        files in the tree are proxied from main--da-live--adobe.aem.page. It is signed out:
+        admin.da.live answers 401 without an IMS token, so the shell, the navigation and
+        the empty views (/, /edit, /sheet, /config, /apps) render, but no document, list or
+        configuration loads. On localhost, shared code comes from da-nx main
+        (https://main--da-nx--adobe.aem.live/nx); `?nx=<branch>` picks a da-nx branch.
+        Its log is server.log next to these notes.
+        EOF
       review-prompt: >-
         da-live is the authoring UI of Document Authoring (DA) at https://da.live, an
         Edge Delivery Services project: vanilla JavaScript and Lit, served as is from the
@@ -43,8 +59,11 @@ jobs:
         CLAUDE.md has the repository's rules (branch names, canvasBus in blocks/canvas,
         keeping the config editor in blocks/config in sync, conventional commits); check
         the change against them. The test command lints (`npm run lint`), runs the unit
-        tests in test/unit with web-test-runner and the tests of .github/scripts. DA needs
-        an Adobe IMS sign-in, so the running app can't be checked here; rely on the tests
-        and the code. da-live loads shared code from da-nx (Nexter) over HTTPS: a change
+        tests in test/unit with web-test-runner and the tests of .github/scripts. When the
+        change touches what renders signed out (the shell, the navigation, a view's empty
+        state, CSS in styles/), look at it in the running app on the head and on the base,
+        and take screenshots of both. Everything behind the IMS sign-in (documents, lists,
+        the config editor's data) can't be loaded here; for that, rely on the tests and
+        the code, and say in the summary what you couldn't check. da-live loads shared code from da-nx (Nexter) over HTTPS: a change
         that depends on a da-nx change, or that da-nx depends on, should link the matching
         pull request.
