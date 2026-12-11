@@ -51,6 +51,7 @@ decorate(block)                                  ← form.js (EW workspace wrapp
 | No `details` (incomplete context) | `blocked: not-document` | "Unsupported resource" |
 | Source GET fails 401/403          | `blocked: no-access`        | "No access"            |
 | Source GET fails 404              | `blocked: not-document`     | "Unsupported resource" |
+| Source GET rate limited (429)     | `blocked: site-busy`        | "Site busy"            |
 | Source GET fails other            | `blocked: load-failed`      | "Couldn't open"        |
 | HTML is empty AND schemas exist   | `select-schema`             | Schema picker          |
 | HTML is empty AND no schemas      | `no-schemas`                | "No schemas available" message  |
@@ -67,6 +68,7 @@ A `.json` document (Helix 6) is read as is, without an HTML conversion:
 | Source GET fails 401/403                   | `blocked: no-access`        | "No access"            |
 | Source GET fails other than 404            | `blocked: load-failed`      | "Couldn't open"        |
 | Schemas fail to load                       | `blocked: load-failed`      | "Couldn't open"        |
+| Source GET or schemas rate limited (429)   | `blocked: site-busy`        | "Site busy"            |
 | No `.da/forms/schemas` folder (404 list)   | Same as no schemas          | As for HTML            |
 | 404, empty text or `{}` (new document)     | `select-schema` / `no-schemas` / `outdated-schemas` | As for HTML |
 | Invalid JSON or no `metadata.schemaName`   | `blocked: not-form-content` | "Unsupported resource" |
@@ -197,8 +199,8 @@ After a reorder, the model is rebuilt positionally — items have no separate st
 
 ```txt
 context.status === 'select-schema'
-  └─ render <ew-form-picker> + Create button
-       └─ user picks a schema, clicks Create
+  └─ render <ew-form-schema-picker> + Continue button
+       └─ user picks a schema, clicks Continue
             └─ ew-form-editor._applySelectedSchema()
                  ├─ build empty json: { metadata: { schemaName }, data: {} }
                  ├─ context = { ...context, status: 'ready', schema, json }

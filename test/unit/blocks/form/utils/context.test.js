@@ -198,6 +198,22 @@ describe('loadFormContext', () => {
       expect(existing.blocker).to.deep.equal({ type: 'load-failed' });
     });
 
+    it('blocks with site-busy when the source or the schemas are rate limited', async () => {
+      const source = await loadFormContext({
+        details: validDetails,
+        fetchHtml: htmlFail(429),
+        fetchSchemas: schemasOk(),
+      });
+      expect(source.blocker).to.deep.equal({ type: 'site-busy' });
+
+      const schemas = await loadFormContext({
+        details: validDetails,
+        fetchHtml: htmlOk(emptyDocHtml),
+        fetchSchemas: async () => ({ ...await schemasFailed()(), busy: true }),
+      });
+      expect(schemas.blocker).to.deep.equal({ type: 'site-busy' });
+    });
+
     it('blocks with the error of the document before the error of the schemas', async () => {
       const result = await loadFormContext({
         details: validDetails,
@@ -256,6 +272,56 @@ describe('loadFormContext', () => {
         fetchSchemas: schemasOk({}),
       });
       expect(result.status).to.equal('no-schemas');
+    });
+  });
+
+  describe('schemas that are still loading', () => {
+    // Reports a list of schemas that loads one by one, like `loadSchemas`.
+    const schemasLoading = (names) => async ({ onProgress }) => {
+      const schemas = {};
+      const report = (pending) => {
+        onProgress({ schemas: { ...schemas }, outdated: new Set(), pending });
+      };
+      report(names);
+      names.forEach((name, i) => {
+        schemas[name] = { title: name };
+        report(names.slice(i + 1));
+      });
+      return { schemas, outdated: new Set() };
+    };
+
+    it('lists the schemas of an empty document while they load', async () => {
+      const updates = [];
+      const result = await loadFormContext({
+        details: validDetails,
+        fetchHtml: htmlOk(emptyDocHtml),
+        fetchSchemas: async (options) => {
+          // The document reads first, so every progress report is sent.
+          await new Promise((resolve) => { setTimeout(resolve); });
+          return schemasLoading(['project', 'article'])(options);
+        },
+        onUpdate: (context) => updates.push(context),
+      });
+      expect(updates.map(({ status, schemas, pending }) => [status, Object.keys(schemas), pending]))
+        .to.deep.equal([
+          ['select-schema', [], ['project', 'article']],
+          ['select-schema', ['project'], ['article']],
+          ['select-schema', ['project', 'article'], []],
+        ]);
+      expect(updates[0].displayPath).to.equal('/adobe/demo/page');
+      expect(result.status).to.equal('select-schema');
+    });
+
+    it('does not list the schemas of a document that has content', async () => {
+      const updates = [];
+      const result = await loadFormContext({
+        details: validDetails,
+        fetchHtml: htmlOk(scHtml({ schemaName: 'project' })),
+        fetchSchemas: schemasLoading(['project']),
+        onUpdate: (context) => updates.push(context),
+      });
+      expect(updates).to.deep.equal([]);
+      expect(result.status).to.equal('ready');
     });
   });
 

@@ -1,5 +1,5 @@
 import { convertHtmlToJson } from '../../../deps/da-sc-sdk/dist/index.js';
-import { fetchSourceHtml, fetchSourceText } from './da-api.js';
+import { fetchSourceHtml, fetchSourceText, isSiteBusy } from './da-api.js';
 import { loadSchemas } from './schemas.js';
 import { HTML_EXTENSION, JSON_EXTENSION } from './source.js';
 
@@ -50,6 +50,7 @@ function loadErrorToBlocker(result) {
   const status = result?.status;
   if (status === 401 || status === 403) return { type: 'no-access' };
   if (status === 404) return { type: 'not-document' };
+  if (isSiteBusy(result)) return { type: 'site-busy' };
   if (typeof status === 'number') return { type: 'load-failed', status };
   return { type: 'load-failed' };
 }
@@ -152,18 +153,53 @@ const SOURCE_FORMATS = {
   },
 };
 
-// `fetchHtml`, `fetchJson` and `fetchSchemas` are injectable for testability;
-// defaults are the production network calls. Tests pass stubs without touching
-// importmaps or stubbing globals.
+// Whether a read source document is new or empty, so the author picks its schema.
+function startsEmpty(format, sourceDocument) {
+  const isNew = format.missingIsNew && sourceDocument.error && sourceDocument.status === 404;
+  if (isNew) return true;
+  return !sourceDocument.error && !!format.parse(sourceDocument).empty;
+}
+
+/**
+ * Loads the document of the form and the schemas of its site.
+ * `fetchHtml`, `fetchJson` and `fetchSchemas` are injectable for testability; defaults are the
+ * production network calls. Tests pass stubs without touching importmaps or stubbing globals.
+ * @param {object} [options]
+ * @param {object} [options.details] The document.
+ * @param {Function} [options.fetchHtml] Reads an `.html` document.
+ * @param {Function} [options.fetchJson] Reads a `.json` document.
+ * @param {Function} [options.fetchSchemas] Loads the schemas of the site.
+ * @param {(context: object) => void} [options.onUpdate] Gets a `select-schema` context, with
+ *   the `pending` schema names, while the schemas of a new or empty document load.
+ * @returns {Promise<object>} The form context.
+ */
 export async function loadFormContext({
   details,
   fetchHtml = fetchSourceHtml,
   fetchJson = fetchSourceText,
   fetchSchemas = loadSchemas,
+  onUpdate,
 } = {}) {
+  let progress;
+  let startsBlank = false;
+  let done = false;
+  const update = () => {
+    if (done || !startsBlank || !progress) return;
+    if (!progress.pending.length && !Object.keys(progress.schemas).length) return;
+    onUpdate?.({
+      status: 'select-schema',
+      pending: progress.pending,
+      ...withBase(details, progress.schemas),
+    });
+  };
+
   const schemasPromise = fetchSchemas({
     owner: details?.owner,
     repo: details?.repo,
+    onProgress: (next) => {
+      progress = next;
+      update();
+    },
   });
 
   const format = details && SOURCE_FORMATS[details.hlx6 ? JSON_EXTENSION : HTML_EXTENSION];
@@ -176,10 +212,14 @@ export async function loadFormContext({
     };
   }
 
-  const [siteSchemas, sourceDocument] = await Promise.all([
-    schemasPromise,
-    format.fetch({ details, fetchHtml, fetchJson }),
-  ]);
+  const sourcePromise = Promise.resolve(format.fetch({ details, fetchHtml, fetchJson }))
+    .then((sourceDocument) => {
+      startsBlank = startsEmpty(format, sourceDocument);
+      update();
+      return sourceDocument;
+    });
+  const [siteSchemas, sourceDocument] = await Promise.all([schemasPromise, sourcePromise]);
+  done = true;
   const { schemas, outdated } = siteSchemas;
   const isNew = format.missingIsNew && sourceDocument.error && sourceDocument.status === 404;
 
@@ -194,7 +234,7 @@ export async function loadFormContext({
   if (siteSchemas.error) {
     return {
       status: 'blocked',
-      blocker: { type: 'load-failed' },
+      blocker: { type: siteSchemas.busy ? 'site-busy' : 'load-failed' },
       ...withBase(details, schemas),
     };
   }

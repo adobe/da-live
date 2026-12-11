@@ -264,23 +264,140 @@ describe('ew-form-editor', () => {
     expect(message.querySelector('a').textContent).to.equal('Schema Editor (opens in a new tab)');
   });
 
-  it('renders the schema selector when asked to choose', async () => {
+  /** Renders the schema selector with three schemas, one of them described. */
+  async function renderSelector() {
     const el = makeForm();
     el._context = {
       status: 'select-schema',
-      schemas: { demo: demoSchema },
+      schemas: {
+        demo: demoSchema,
+        'product-card': { ...demoSchema, title: 'Product Card', description: 'A teaser for one product' },
+        article: { ...demoSchema, title: 'Article' },
+      },
     };
     el.ctx = { org: 'adobe', repo: 'demo', path: 'adobe/demo/page' };
     el._details = { owner: 'adobe', repo: 'demo' };
     await el.updateComplete;
-    expect(el.shadowRoot.querySelector('.ew-form-schema-heading')).to.exist;
-    expect(el.shadowRoot.querySelector('ew-form-picker')).to.exist;
-    // The "open Schema Editor" guidance renders as a sibling of the picker (it
-    // used to rely on ew-form-picker's description slot, which no longer exists).
-    const link = el.shadowRoot.querySelector('.ew-form-schema-hint .ew-form-schema-text-link');
-    expect(link, 'schema editor link').to.exist;
-    expect(link.textContent).to.equal('Schema Editor (opens in a new tab)');
-    expect(link.getAttribute('href')).to.equal('https://da.live/app/adobe-rnd/aem-apps/tools/apps/schema-editor/schema-editor#/adobe/demo');
+    return el;
+  }
+
+  const pickerOf = (el) => el.shadowRoot.querySelector('ew-form-schema-picker');
+
+  async function pick(el, id) {
+    const picker = pickerOf(el);
+    picker.shadowRoot.querySelector(`[data-id="${id}"]`).click();
+    await picker.updateComplete;
+  }
+
+  it('renders the schema picker for the site when asked to choose', async () => {
+    const el = await renderSelector();
+    const picker = pickerOf(el);
+    expect(el.hasAttribute('selecting-schema')).to.be.true;
+    expect(Object.keys(picker.schemas)).to.deep.equal(['demo', 'product-card', 'article']);
+    const link = picker.shadowRoot.querySelector('.ew-form-schema-intro a');
+    expect(new URL(link.href).hash).to.equal('#/adobe/demo');
+  });
+
+  it('creates the document with the picked schema and clears the header', async () => {
+    const el = await renderSelector();
+    const headerTarget = document.createElement('div');
+    document.body.prepend(headerTarget);
+    mounted.push(headerTarget);
+    el.headerTarget = headerTarget;
+    await el.updateComplete;
+    await pickerOf(el).updateComplete;
+    expect(headerTarget.hidden).to.be.false;
+    await pick(el, 'article');
+    headerTarget.querySelector('.ew-form-schema-start').click();
+    await el.updateComplete;
+    expect(el._context.status).to.equal('ready');
+    expect(el._context.schemaName).to.equal('article');
+    expect(el.hasAttribute('selecting-schema')).to.be.false;
+    expect(pickerOf(el)).to.not.exist;
+    expect(headerTarget.textContent.trim()).to.equal('');
+    expect(headerTarget.hidden).to.be.true;
+  });
+
+  it('hides the header divider while the editor loads, then shows it for the form', async () => {
+    const frame = document.createElement('div');
+    const style = document.createElement('style');
+    style.textContent = await (await fetch('/blocks/form/form.css')).text();
+    frame.innerHTML = '<header class="form-header"><div class="form-header-content" hidden></div></header><div class="form"></div>';
+    frame.prepend(style);
+    document.body.append(frame);
+    mounted.push(frame);
+    const el = makeForm();
+    frame.querySelector('.form').append(el);
+    const divider = () => getComputedStyle(frame.querySelector('.form-header')).borderBottomColor;
+
+    el._context = { status: 'loading', schemas: {} };
+    await el.updateComplete;
+    expect(el.getAttribute('aria-busy')).to.equal('true');
+    expect(divider()).to.equal('rgba(0, 0, 0, 0)');
+
+    el._context = { status: 'no-schemas', schemas: {} };
+    await el.updateComplete;
+    expect(el.hasAttribute('aria-busy')).to.be.false;
+    expect(divider()).to.not.equal('rgba(0, 0, 0, 0)');
+  });
+
+  it('centers the header search and keeps Continue at the edge whether or not the tools panel is open', async () => {
+    const el = await renderSelector();
+    const frame = document.createElement('div');
+    frame.style.display = 'grid';
+    const style = document.createElement('style');
+    style.textContent = (await Promise.all([
+      '/blocks/form/form.css',
+      '/blocks/form/schema-toolbar.css',
+    ].map(async (url) => (await fetch(url)).text()))).join('\n');
+    frame.innerHTML = `
+      <section style="min-width: 0">
+        <header class="form-header">
+          <div class="form-header-start"></div>
+          <div class="form-header-content"></div>
+          <div class="form-header-end">
+            <button type="button" class="form-tools-toggle" style="width: 32px">Tools</button>
+          </div>
+        </header>
+      </section>
+      <aside class="panel" data-position="after"></aside>
+    `;
+    frame.prepend(style);
+    el.replaceWith(frame);
+    frame.querySelector('section').append(el);
+    mounted.push(frame);
+    el.headerTarget = frame.querySelector('.form-header-content');
+    await el.updateComplete;
+    await pickerOf(el).updateComplete;
+    await pick(el, 'article');
+    const create = el.headerTarget.querySelector('.ew-form-schema-start');
+    await create.updateComplete;
+
+    for (const frameWidth of [600, 1100]) {
+      frame.style.width = `${frameWidth}px`;
+      for (const panelWidth of [0, 320, 0]) {
+        frame.style.gridTemplateColumns = `minmax(0, 1fr) ${panelWidth}px`;
+        frame.querySelector('aside').hidden = !panelWidth;
+        const bounds = el.headerTarget.getBoundingClientRect();
+        const action = create.getBoundingClientRect();
+        const field = el.headerTarget.querySelector('nx-search').getBoundingClientRect();
+        const header = frame.querySelector('.form-header').getBoundingClientRect();
+        expect(action.left).to.be.at.least(field.right + 8);
+        expect(field.width).to.be.at.least(24);
+        expect(action.height).to.be.at.least(32);
+        expect(create.shadowRoot.querySelector('button').disabled).to.be.false;
+        expect(header.height).to.equal(48);
+        expect(header.right - action.right).to.equal(panelWidth ? 12 : 56);
+        expect(action.right).to.be.at.most(bounds.right + (panelWidth ? 44 : 0));
+        if (bounds.width >= 640) {
+          expect(field.left + field.width / 2).to.equal(header.left + header.width / 2);
+        }
+      }
+    }
+
+    create.click();
+    await el.updateComplete;
+    expect(el._context.schemaName).to.equal('article');
   });
 
   it('seeds empty rows for a required array up to minItems on load', async () => {

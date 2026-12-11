@@ -1,0 +1,83 @@
+.ew-form-schema-toolbar {
+  box-sizing: border-box;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(96px, 240px) minmax(0, 1fr);
+  align-items: center;
+  gap: var(--s2-spacing-200, 12px);
+  min-width: 0;
+  font-family: var(--s2-font-family);
+  font-size: var(--s2-body-size-s, 14px);
+}
+
+.ew-form-schema-heading {
+  min-width: 0;
+  overflow: hidden;
+  margin: 0;
+  color: var(--s2-gray-900);
+  font-size: var(--s2-component-l-regular-font-size, 16px);
+  font-weight: 700;
+  line-height: 1.5;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ew-form-schema-search {
+  width: 100%;
+  min-width: 96px;
+}
+
+/* Reaches the header edge when the tools toggle's slot is empty, without moving the search. */
+.ew-form-schema-start {
+  justify-self: end;
+  margin-inline-end: calc(-1 * var(--form-header-end-bleed, 0px));
+}
+
+@container (width < 640px) {
+  .ew-form-schema-toolbar {
+    grid-template-columns: minmax(64px, 1fr) minmax(96px, 240px) auto;
+    gap: var(--s2-spacing-100, 8px);
+  }
+
+  .ew-form-schema-heading {
+    font-size: var(--s2-body-size-s, 14px);
+  }
+}
+
+@container (width < 320px) {
+  .ew-form-schema-toolbar {
+    grid-template-columns: max-content minmax(96px, 1fr) auto;
+  }
+
+  .ew-form-schema-heading {
+    text-transform: capitalize;
+  }
+
+  .ew-form-schema-heading-prefix {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+
+@container (width < 240px) {
+  .ew-form-schema-toolbar {
+    grid-template-columns: minmax(0, 1fr) max-content;
+  }
+
+  .ew-form-schema-heading {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .ew-form-schema-search {
+    grid-column: 1;
+    min-width: 0;
+  }
+}

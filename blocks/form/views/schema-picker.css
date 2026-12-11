@@ -1,0 +1,227 @@
+:host {
+  display: block;
+  height: 100%;
+  min-height: 0;
+}
+
+.ew-form-schema-browser {
+  --ew-form-schema-select-width: 56px;
+  --ew-form-schema-gutter: 24px;
+
+  container: schema-browser / inline-size;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  color: var(--s2-gray-800);
+  font-size: var(--s2-component-m-regular-font-size, 14px);
+  line-height: normal;
+}
+
+.ew-form-schema-browser > .ew-form-schema-toolbar {
+  flex: none;
+  padding: 16px var(--ew-form-schema-gutter);
+}
+
+.ew-form-schema-intro {
+  flex: none;
+  margin: 0;
+  padding-block: 24px 20px;
+  padding-inline: var(--ew-form-schema-select-width) var(--ew-form-schema-gutter);
+  color: var(--s2-gray-700);
+  line-height: 20px;
+}
+
+.ew-form-schema-intro a {
+  white-space: nowrap;
+}
+
+.ew-form-schema-selection {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.ew-form-schema-selection:not(.ew-form-visually-hidden) {
+  flex: none;
+  padding: 8px 16px;
+  background: var(--s2-gray-75);
+}
+
+.ew-form-schema-selection > span {
+  color: var(--s2-gray-700);
+  font-size: var(--s2-component-s-regular-font-size, 12px);
+}
+
+.ew-form-schema-results {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+
+.ew-form-schema-results:focus-visible {
+  outline: 2px solid var(--s2-blue-800);
+  outline-offset: -2px;
+}
+
+.ew-form-schema-list {
+  border-top: 1px solid var(--s2-gray-100);
+}
+
+/* Matches a Browse row: 56px tall, with separators that overlap like Browse's. */
+.ew-form-schema-option {
+  position: relative;
+  box-sizing: border-box;
+  display: grid;
+  grid-template-columns: var(--ew-form-schema-select-width) minmax(0, 1fr);
+  align-items: center;
+  height: 56px;
+  margin-top: -1px;
+  padding-inline-end: var(--ew-form-schema-gutter);
+  cursor: pointer;
+
+  &:hover,
+  &[data-selected="true"] {
+    background: var(--s2-blue-100);
+  }
+}
+
+.ew-form-schema-option::after {
+  position: absolute;
+  inset: auto 0 0;
+  height: 1px;
+  background: var(--s2-gray-100);
+  content: "";
+  pointer-events: none;
+}
+
+.ew-form-schema-radio {
+  justify-self: center;
+  width: 14px;
+  height: 14px;
+  margin: 0;
+  accent-color: var(--s2-blue-900);
+  cursor: pointer;
+}
+
+.ew-form-schema-radio:focus-visible {
+  outline: 2px solid var(--s2-blue-800);
+  outline-offset: 3px;
+}
+
+.ew-form-schema-option-text {
+  min-width: 0;
+  overflow: hidden;
+  line-height: 20px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ew-form-schema-option-id {
+  color: var(--s2-gray-700);
+}
+
+/* A schema that is still loading: a bar where its title goes, then its file name. */
+.ew-form-schema-option[data-pending] {
+  --ew-form-schema-skeleton-tone: color-mix(in oklab, var(--s2-gray-25), var(--s2-gray-800) 10%);
+  --ew-form-schema-skeleton-highlight: color-mix(in oklab, var(--s2-gray-25), var(--s2-gray-800) 3%);
+
+  color: var(--s2-gray-700);
+  cursor: default;
+
+  &:hover {
+    background: none;
+  }
+
+  & .ew-form-schema-radio {
+    cursor: default;
+  }
+}
+
+.ew-form-schema-option-placeholder {
+  display: inline-block;
+  margin-inline-end: 0.5ch;
+  vertical-align: middle;
+
+  &::before {
+    display: block;
+    width: 120px;
+    height: 1.25cap;
+    border-radius: calc(1.25cap / 2);
+    background-color: var(--ew-form-schema-skeleton-tone);
+    content: "";
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .ew-form-schema-option-placeholder::before {
+    background-image: linear-gradient(
+      110deg,
+      transparent 40%,
+      var(--ew-form-schema-skeleton-highlight) 50%,
+      transparent 60%
+    );
+    background-attachment: fixed;
+    background-size: 200% 100%;
+    animation: ew-form-schema-shimmer 1.2s linear infinite;
+  }
+}
+
+@keyframes ew-form-schema-shimmer {
+  from { background-position: 100% 0; }
+  to { background-position: -100% 0; }
+}
+
+@media (forced-colors: active) {
+  .ew-form-schema-option[data-pending] {
+    --ew-form-schema-skeleton-tone: GrayText;
+    --ew-form-schema-skeleton-highlight: GrayText;
+  }
+
+  .ew-form-schema-option-placeholder::before {
+    forced-color-adjust: none;
+  }
+}
+
+.ew-form-schema-empty {
+  box-sizing: border-box;
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: var(--s2-spacing-100, 8px);
+  min-height: 100%;
+  padding: 24px var(--s2-spacing-200, 12px);
+  color: var(--s2-gray-700);
+  text-align: center;
+}
+
+.ew-form-schema-empty p {
+  margin: 0;
+}
+
+@container schema-browser (width < 640px) {
+  /* A container can't restyle itself, so its children take the narrow geometry. */
+  .ew-form-schema-browser > * {
+    --ew-form-schema-select-width: 40px;
+    --ew-form-schema-gutter: 16px;
+  }
+}
+
+.ew-form-schema-text-link {
+  color: var(--s2-blue-900);
+  text-underline-offset: 2px;
+}
+
+.ew-form-schema-text-link:hover {
+  color: var(--s2-blue-1000);
+}
+
+.ew-form-visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}

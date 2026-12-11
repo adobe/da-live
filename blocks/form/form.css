@@ -46,9 +46,13 @@ aside.panel[data-position='before'] nx-chat {
 
 /* The header above the form, styled like canvas's header bar. */
 .form-header {
+  --form-header-gap: 12px;
+  --form-header-slot: 32px;
+
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: var(--form-header-gap);
   box-sizing: border-box;
   height: var(--ew-form-header-height);
   padding: 0 12px;
@@ -63,8 +67,36 @@ aside.panel[data-position='before'] nx-chat {
   gap: 4px;
 }
 
+.form-header-content {
+  container-type: inline-size;
+  flex: 1;
+  min-width: 0;
+}
+
+.form-header-start:empty,
+.form-header-end:empty {
+  display: none;
+}
+
+/* No divider under the schema toolbar. It also stays hidden while the editor loads, so it doesn't flash before the toolbar. */
+.form-header:has(.form-header-content:not([hidden])),
+.form-header:has(~ .form ew-form-editor[aria-busy='true']) {
+  border-bottom-color: transparent;
+}
+
+/* Both toggle slots stay reserved while content shows, so it stays centered in the header. */
+.form-header:has(.form-header-content:not([hidden])) > :is(.form-header-start, .form-header-end) {
+  display: flex;
+  flex: 0 0 var(--form-header-slot);
+}
+
 /* Each toggle hides while its panel is open, since the panel has its own close. */
 html:has(aside.panel[data-position='before']:not([hidden])) .form-chat-toggle,
 html:has(aside.panel[data-position='after']:not([hidden])) .form-tools-toggle {
   display: none;
+}
+
+/* The content's trailing action may extend into the empty tools slot. */
+html:has(aside.panel[data-position='after']:not([hidden])) .form-header-content {
+  --form-header-end-bleed: calc(var(--form-header-slot) + var(--form-header-gap));
 }

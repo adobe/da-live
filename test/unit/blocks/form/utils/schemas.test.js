@@ -18,6 +18,19 @@ const uniqueOrgRepo = () => {
 const listOk = (entries) => async () => ({ json: entries });
 const listErr = (status = 500) => async () => ({ error: `HTTP ${status}`, status });
 
+// Marks a site as Helix 6 for the nx2 site check, so its reads run on the site pacer without a
+// ping. Returns the cleanup.
+const HLX6_KEY = 'hlx6-upgrade';
+function markHelix6({ owner, repo }) {
+  const sites = JSON.parse(localStorage.getItem(HLX6_KEY)) ?? {};
+  localStorage.setItem(HLX6_KEY, JSON.stringify({ ...sites, [`/${owner}/${repo}`]: true }));
+  return () => {
+    const current = JSON.parse(localStorage.getItem(HLX6_KEY)) ?? {};
+    delete current[`/${owner}/${repo}`];
+    localStorage.setItem(HLX6_KEY, JSON.stringify(current));
+  };
+}
+
 function buildSchemaHtml(json) {
   // Real schema HTML wraps the JSON in a single <code> element. parseFromString
   // tolerates fragments — the DOMParser wraps in html/body automatically.
@@ -103,6 +116,55 @@ describe('loadSchemas', () => {
     expect(Object.keys(schemas).sort()).to.deep.equal(['article', 'project']);
     expect(schemas.project).to.deep.equal({ type: 'object', title: 'Project' });
     expect(schemas.article).to.deep.equal({ type: 'object', title: 'Article' });
+  });
+
+  it('reports each schema as it loads, starting from the listed file names', async () => {
+    const { owner, repo } = uniqueOrgRepo();
+    const reports = [];
+    let releaseArticle;
+    const articleRead = new Promise((resolve) => { releaseArticle = resolve; });
+    const loading = load({
+      owner,
+      repo,
+      list: listOk([
+        { name: 'project', ext: 'html', path: '/project.html' },
+        { name: 'article', ext: 'html', path: '/article.html' },
+      ]),
+      fetch: async ({ path }) => {
+        if (path === '/article.html') await articleRead;
+        return { html: buildSchemaHtml({ type: 'object', title: path }) };
+      },
+      onProgress: (progress) => reports.push(progress),
+    });
+    await new Promise((resolve) => { setTimeout(resolve); });
+    releaseArticle();
+    await loading;
+
+    expect(reports.map(({ schemas, pending }) => [Object.keys(schemas), pending])).to.deep.equal([
+      [[], ['project', 'article']],
+      [['project'], ['article']],
+      [['project', 'article'], []],
+    ]);
+    reports.length = 0;
+    await load({ owner, repo, onProgress: (progress) => reports.push(progress) });
+    expect(reports).to.deep.equal([]);
+  });
+
+  it('reads the first 20 schemas at once, and paces the rest', async () => {
+    const { owner, repo } = uniqueOrgRepo();
+    const entries = Array.from({ length: 22 }, (_, i) => ({ name: `s${i}`, ext: 'html', path: `/s${i}.html` }));
+    const bursts = {};
+    await load({
+      owner,
+      repo,
+      list: listOk(entries),
+      fetch: async ({ path, burst }) => {
+        bursts[path] = burst;
+        return { html: buildSchemaHtml({ type: 'object' }) };
+      },
+    });
+    expect(entries.filter(({ path }) => bursts[path]).map(({ name }) => name))
+      .to.deep.equal(entries.slice(0, 20).map(({ name }) => name));
   });
 
   it('uses only the .json schemas of a Helix 6 site', async () => {
@@ -370,26 +432,30 @@ describe('loadSchemas', () => {
   });
 
   it('returns no schemas when the schema folder is missing (404 on a Helix 6 site)', async () => {
-    const { owner, repo } = uniqueOrgRepo();
+    const site = uniqueOrgRepo();
+    const unmark = markHelix6(site);
     const { list } = source;
     source.list = async () => ({ ok: false, status: 404, items: [] });
     try {
-      const result = await load({ owner, repo, hlx6: true });
+      const result = await load({ ...site, hlx6: true });
       expect(result).to.deep.equal(noSchemas);
     } finally {
       source.list = list;
+      unmark();
     }
   });
 
   it('returns the error when the schema folder cannot be listed for another reason', async () => {
-    const { owner, repo } = uniqueOrgRepo();
+    const site = uniqueOrgRepo();
+    const unmark = markHelix6(site);
     const { list } = source;
     source.list = async () => ({ ok: false, status: 500, items: [] });
     try {
-      const result = await load({ owner, repo, hlx6: true });
+      const result = await load({ ...site, hlx6: true });
       expect(result.error).to.be.a('string');
     } finally {
       source.list = list;
+      unmark();
     }
   });
 
@@ -448,6 +514,45 @@ describe('loadSchemas', () => {
       expect(first).to.deep.equal({ ...noSchemas, error: 'down' });
       expect(second).to.equal(first);
       expect(checks).to.equal(1);
+    });
+
+    it('does not cache a rate limited listing, so the next load retries it', async () => {
+      const { owner, repo } = uniqueOrgRepo();
+      let listCalls = 0;
+      const list = async () => {
+        listCalls += 1;
+        return listCalls === 1
+          ? { error: 'Could not list path.', status: 429 }
+          : { json: [{ name: 'project', ext: 'html', path: '/p.html' }] };
+      };
+      const fetch = async () => ({ html: buildSchemaHtml({ type: 'object' }) });
+
+      const first = await load({ owner, repo, list, fetch });
+      const second = await load({ owner, repo, list, fetch });
+
+      expect(first).to.deep.equal({ ...noSchemas, error: 'The site is busy.', busy: true });
+      expect(Object.keys(second.schemas)).to.deep.equal(['project']);
+      expect(listCalls).to.equal(2);
+    });
+
+    it('reports the site busy, not a partial list, when a schema read is rate limited', async () => {
+      const { owner, repo } = uniqueOrgRepo();
+      const list = listOk([
+        { name: 'a', ext: 'html', path: '/a.html' },
+        { name: 'b', ext: 'html', path: '/b.html' },
+      ]);
+      let busy = true;
+      const fetch = async ({ path }) => {
+        if (path === '/b.html' && busy) return { error: 'Could not load source path.', status: 429 };
+        return { html: buildSchemaHtml({ type: 'object' }) };
+      };
+
+      const first = await load({ owner, repo, list, fetch });
+      busy = false;
+      const second = await load({ owner, repo, list, fetch });
+
+      expect(first).to.deep.equal({ ...noSchemas, error: 'The site is busy.', busy: true });
+      expect(Object.keys(second.schemas)).to.deep.equal(['a', 'b']);
     });
 
     it('caches separately per owner/repo pair', async () => {
