@@ -40,7 +40,7 @@ jobs:
       # The AEM dev server serves each tree as https://da.live would, signed out: DA's
       # content and configuration need an IMS sign-in, which the review doesn't have.
       environment: |
-        nohup npx -y @adobe/aem-cli up --no-open --port "$REVIEW_PORT" \
+        nohup npx -y @adobe/aem-cli@16 up --no-open --port "$REVIEW_PORT" \
           --url https://main--da-live--adobe.aem.page > "$REVIEW_ENV_DIR/server.log" 2>&1 &
         echo "http://localhost:$REVIEW_PORT/" > "$REVIEW_ENV_DIR/url"
         cat > "$REVIEW_ENV_DIR/notes.md" <<'EOF'
@@ -54,16 +54,17 @@ jobs:
         EOF
       review-prompt: >-
         da-live is the authoring UI of Document Authoring (DA) at https://da.live, an
-        Edge Delivery Services project: vanilla JavaScript and Lit, served as is from the
-        repository without a build step, with its dependencies bundled by hand under deps/.
-        CLAUDE.md has the repository's rules (branch names, canvasBus in blocks/canvas,
-        keeping the config editor in blocks/config in sync, conventional commits); check
-        the change against them. The test command lints (`npm run lint`), runs the unit
-        tests in test/unit with web-test-runner and the tests of .github/scripts. When the
-        change touches what renders signed out (the shell, the navigation, a view's empty
-        state, CSS in styles/), look at it in the running app on the head and on the base,
-        and take screenshots of both. Everything behind the IMS sign-in (documents, lists,
-        the config editor's data) can't be loaded here; for that, rely on the tests and
-        the code, and say in the summary what you couldn't check. da-live loads shared code from da-nx (Nexter) over HTTPS: a change
-        that depends on a da-nx change, or that da-nx depends on, should link the matching
-        pull request.
+        Edge Delivery Services project: vanilla JavaScript and Lit, served as is from
+        the repository without a build step, with its dependencies bundled by hand under
+        deps/. CLAUDE.md has the repository's rules (branch names, canvasBus in
+        blocks/canvas, keeping the config editor in blocks/config in sync, conventional
+        commits); check the change against them. The test command lints
+        (`npm run lint`), runs the unit tests in test/unit with web-test-runner and the
+        tests of .github/scripts. When the change touches what renders signed out (the
+        shell, the navigation, a view's empty state, CSS in styles/), look at it in the
+        running app on the head and on the base, and take screenshots of both.
+        Everything behind the IMS sign-in (documents, lists, the config editor's data)
+        can't be loaded here; for that, rely on the tests and the code, and say in the
+        summary what you couldn't check. da-live loads shared code from da-nx (Nexter)
+        over HTTPS: a change that depends on a da-nx change, or that da-nx depends on,
+        should link the matching pull request.
