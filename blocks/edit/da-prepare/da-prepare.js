@@ -3,6 +3,7 @@ import { fetchDaConfigs, getPostMessageTargetOrigin } from '../../shared/utils.j
 import { ensurePreviewProxySession, toPreviewProxyUrl } from '../../shared/preview-proxy.js';
 import { getNx2, sanitizeName } from '../../../scripts/utils.js';
 import getSheet from '../../shared/sheet.js';
+import { getImsOrg } from '../../shared/ims-org.js';
 
 const sheet = await getSheet(import.meta.url.replace('js', 'css'));
 const { PREFLIGHT_EVENT } = await import(`${getNx2()}/utils/preflight-events.js`);
@@ -207,7 +208,9 @@ export default class DaPrepare extends LitElement {
     const targetOrigin = getPostMessageTargetOrigin(target.src);
     const channel = new MessageChannel();
 
-    setTimeout(() => {
+    const imsOrgRequest = getImsOrg();
+    setTimeout(async () => {
+      const imsOrg = await imsOrgRequest;
       if (!target.contentWindow) return;
 
       const { view, org, site, path } = this.details;
@@ -217,7 +220,7 @@ export default class DaPrepare extends LitElement {
       };
       const { token } = window.adobeIMS.getAccessToken();
 
-      const message = { ready: true, context, token };
+      const message = { ready: true, context, token, ...(imsOrg && { imsOrg }) };
 
       target.contentWindow.postMessage(message, targetOrigin, [channel.port2]);
     }, 750);
