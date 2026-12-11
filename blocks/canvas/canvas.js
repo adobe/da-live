@@ -130,6 +130,7 @@ function mountCanvasEditors({ mountRoot, header, session, ctx }) {
   // Must be set before `ctx`: the ctx change reloads the iframe, and the quick-edit
   // INIT payload sent on load reads `canWrite` to decide contenteditable.
   wysiwygEl.canWrite = canWrite;
+  wysiwygEl.previewActive = header.previewActive;
   wysiwygEl.previewBody = undefined;
   wysiwygEl.ctx = ctx;
   finalizeSplitEditorMountOrder(mountRoot);
@@ -256,9 +257,7 @@ export async function installCanvasHeader(block, { org, site }) {
     try {
       await import(`${getNx()}/blocks/shared/segmented-btn/segmented.js`);
       if (!isCurrent()) return;
-      const body = doc.getPreviewHTML();
-      if (!body) throw new Error('The document is not ready for preview.');
-      frame.previewBody = body;
+      frame.previewBody = doc.getPreviewHTML();
       restorePreview = true;
       setPreview(true);
     } catch (error) {

@@ -77,11 +77,15 @@ export class EwEditorWysiwyg extends LitElement {
       this._syncCanvasVisibility();
     });
     this._syncCanvasVisibility();
+    this._syncDevicePreviewSize();
   }
 
   disconnectedCallback() {
     this._unsubscribeEditorActive?.();
     this._clearQuickEditRetry();
+    this._previewResizeObserver?.disconnect();
+    cancelAnimationFrame(this._previewResizeFrame);
+    this._previewArea = undefined;
     super.disconnectedCallback();
   }
 
@@ -142,6 +146,7 @@ export class EwEditorWysiwyg extends LitElement {
 
   updated(changed) {
     super.updated(changed);
+    this._syncDevicePreviewSize();
     if (!changed.has('ctx')) return;
     this.removeAttribute(WYSIWYG_PORT_READY_ATTR);
     this._resetCookieStateForCtxChange();
@@ -308,6 +313,31 @@ export class EwEditorWysiwyg extends LitElement {
     this._rotated = false;
   }
 
+  _syncDevicePreviewSize() {
+    if (!this.isConnected) return;
+    const area = this.shadowRoot.querySelector('.device-preview-area');
+    if (area !== this._previewArea) {
+      this._previewResizeObserver?.disconnect();
+      cancelAnimationFrame(this._previewResizeFrame);
+      this._previewArea = area;
+      if (area) {
+        this._previewResizeObserver = new ResizeObserver(() => {
+          cancelAnimationFrame(this._previewResizeFrame);
+          this._previewResizeFrame = requestAnimationFrame(() => this._syncDevicePreviewSize());
+        });
+        this._previewResizeObserver.observe(area);
+      }
+    }
+    if (!area?.clientWidth || !area.clientHeight) return;
+    const viewport = area.querySelector('.device-preview-viewport');
+    const { offsetWidth: width, offsetHeight: height } = viewport;
+    const scale = Math.min(1, area.clientWidth / width, area.clientHeight / height);
+    const stage = viewport.parentElement;
+    stage.style.width = `${width * scale}px`;
+    stage.style.height = `${height * scale}px`;
+    stage.style.setProperty('--device-preview-scale', scale);
+  }
+
   _renderDevicePreview(body) {
     const { value, width, height } = this._viewport;
     return html`
@@ -324,7 +354,7 @@ export class EwEditorWysiwyg extends LitElement {
             </svg>
           </button>
         </div>
-        <div class="device-preview-scroll">
+        <div class="device-preview-area">
           <div class="device-preview-stage">
             <div class="ew-editor-wysiwyg-surface device-preview-viewport"
               style="width: ${width}px; height: ${height}px;">

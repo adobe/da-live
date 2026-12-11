@@ -58,7 +58,7 @@
   border: 1px solid var(--s2-gray-200);
   border-radius: var(--s2-corner-radius-400);
   background: var(--s2-gray-25);
-  box-shadow: 0 2px 6px rgb(0 0 0 / 12%);
+  box-shadow: var(--s2-drop-shadow-elevated, 0 2px 6px rgb(0 0 0 / 12%));
 }
 
 .device-preview-dimensions {
@@ -68,19 +68,18 @@
   white-space: nowrap;
 }
 
-.device-preview-scroll {
+.device-preview-area {
+  display: flex;
+  justify-content: center;
   flex: 1;
   min-height: 0;
-  overflow: auto;
+  margin: 0 var(--s2-spacing-200) var(--s2-spacing-200);
+  overflow: clip;
 }
 
 .device-preview-stage {
-  display: flex;
-  justify-content: center;
-  box-sizing: border-box;
-  width: max-content;
-  min-width: 100%;
-  padding: 0 var(--s2-spacing-200) var(--s2-spacing-200);
+  flex: none;
+  overflow: clip;
 }
 
 .device-preview-viewport {
@@ -89,6 +88,8 @@
   overflow: hidden;
   border: 1px solid var(--s2-gray-300);
   border-radius: var(--s2-corner-radius-400);
+  transform: scale(var(--device-preview-scale, 1));
+  transform-origin: top left;
 }
 
 .device-preview-loading {

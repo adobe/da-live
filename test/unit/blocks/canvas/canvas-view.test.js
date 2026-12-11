@@ -38,6 +38,7 @@ describe('canvas editor view visibility', () => {
     let preview;
     let iframe;
     let iframeSource;
+    let resizeCallbacks;
 
     before(async () => {
       const [componentCss, canvasCss] = await Promise.all([
@@ -55,6 +56,14 @@ describe('canvas editor view visibility', () => {
     });
 
     beforeEach(async () => {
+      // Background test tabs do not render animation frames.
+      resizeCallbacks = new Set();
+      sinon.stub(window, 'ResizeObserver').callsFake((callback) => ({
+        observe: () => resizeCallbacks.add(callback),
+        disconnect: () => resizeCallbacks.delete(callback),
+      }));
+      sinon.stub(window, 'requestAnimationFrame').callsFake((callback) => setTimeout(callback));
+      sinon.stub(window, 'cancelAnimationFrame').callsFake((id) => clearTimeout(id));
       notifyCanvasEditorActive('layout');
       preview = wysiwyg;
       iframeSource = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(preview), '_iframeSrc').get;
@@ -80,9 +89,18 @@ describe('canvas editor view visibility', () => {
       notifyCanvasEditorActive('layout');
     });
 
+    function deviceFits() {
+      const area = preview.shadowRoot.querySelector('.device-preview-area')?.getBoundingClientRect();
+      const frame = preview.shadowRoot.querySelector('.device-preview-viewport').getBoundingClientRect();
+      return area && frame.width > 0 && frame.height > 0
+        && frame.left >= area.left - 1 && frame.right <= area.right + 1
+        && frame.top >= area.top - 1 && frame.bottom <= area.bottom + 1;
+    }
+
     async function selectViewport(viewport) {
       preview.shadowRoot.querySelector('nx-segmented-btn').dispatchEvent(new CustomEvent('change', { detail: { value: viewport } }));
       await preview.updateComplete;
+      await waitFor(deviceFits);
     }
 
     it('resizes the actual iframe viewport without replacing or reloading it', async () => {
@@ -92,9 +110,10 @@ describe('canvas editor view visibility', () => {
       for (const [viewport, width, height] of [['mobile', 375, 812], ['tablet', 768, 1024], ['desktop', 1280, 800]]) {
         // eslint-disable-next-line no-await-in-loop
         await selectViewport(viewport);
-        expect(iframe.getBoundingClientRect().width).to.equal(width);
+        expect(iframe.clientWidth).to.equal(width);
         expect(iframe.contentWindow.innerWidth).to.equal(width);
         expect(iframe.contentWindow.innerHeight).to.equal(height);
+        expect(deviceFits()).to.be.true;
       }
       await new Promise((resolve) => { setTimeout(resolve, 0); });
       expect(preview.shadowRoot.querySelector('iframe')).to.equal(iframe);
@@ -116,27 +135,48 @@ describe('canvas editor view visibility', () => {
         expect(iframe.contentWindow.innerWidth).to.equal(width);
         expect(iframe.contentWindow.innerHeight).to.equal(height);
         expect(preview.shadowRoot.querySelector('iframe')).to.equal(iframe);
+        expect(deviceFits()).to.be.true;
       }
       await selectViewport('desktop');
       expect(preview.shadowRoot.querySelector('[aria-label="Rotate device"]').disabled).to.be.true;
     });
 
-    it('allows horizontal scrolling without shrinking device previews on narrow canvases', async () => {
-      for (const [viewport, availableWidth, viewportWidth] of [
-        ['mobile', 320, 375],
-        ['tablet', 600, 768],
+    it('fits the whole device on narrow canvases while preserving internal page scrolling', async () => {
+      iframe.contentDocument.body.style.height = '3000px';
+      for (const [viewport, availableWidth, viewportWidth, viewportHeight] of [
+        ['mobile', 320, 375, 812],
+        ['tablet', 600, 768, 1024],
       ]) {
         preview.style.width = `${availableWidth}px`;
         // eslint-disable-next-line no-await-in-loop
         await selectViewport(viewport);
-        const scroll = preview.shadowRoot.querySelector('.device-preview-scroll');
+        const area = preview.shadowRoot.querySelector('.device-preview-area');
         expect(preview.clientWidth).to.equal(availableWidth);
         expect(iframe.contentWindow.innerWidth).to.equal(viewportWidth);
-        expect(scroll.scrollWidth).to.be.greaterThan(availableWidth);
-        expect(getComputedStyle(scroll).overflowX).to.equal('auto');
-        scroll.scrollLeft = scroll.scrollWidth;
-        expect(scroll.scrollLeft).to.be.greaterThan(0);
+        expect(iframe.contentWindow.innerHeight).to.equal(viewportHeight);
+        expect(deviceFits()).to.be.true;
+        expect(area.scrollWidth).to.equal(area.clientWidth);
+        expect(area.scrollHeight).to.equal(area.clientHeight);
+        const bounds = iframe.getBoundingClientRect();
+        expect(bounds.width / viewportWidth).to.be.closeTo(bounds.height / viewportHeight, 0.001);
+        iframe.contentWindow.scrollTo(0, 500);
+        expect(iframe.contentWindow.scrollY).to.be.greaterThan(0);
       }
+    });
+
+    it('refits when available space changes and never enlarges above actual size', async () => {
+      const initialWidth = iframe.getBoundingClientRect().width;
+      preview.style.cssText = 'width: 640px; height: 300px;';
+      resizeCallbacks.forEach((callback) => callback());
+      await waitFor(deviceFits);
+      expect(iframe.getBoundingClientRect().width).to.be.lessThan(initialWidth);
+      preview.style.cssText = 'width: 1800px; height: 1200px;';
+      resizeCallbacks.forEach((callback) => callback());
+      await waitFor(() => Math.abs(iframe.getBoundingClientRect().width - 1280) < 1);
+      expect(deviceFits()).to.be.true;
+      expect(iframe.getBoundingClientRect().height).to.be.closeTo(800, 1);
+      expect(preview.shadowRoot.querySelector('iframe')).to.equal(iframe);
+      expect(preview._onIframeLoad.callCount).to.equal(1);
     });
 
     it('does not widen the canvas column when a side panel leaves less space', async () => {
@@ -166,6 +206,7 @@ describe('canvas editor view visibility', () => {
           expect(preview.clientWidth).to.equal(475);
           expect(card.scrollWidth).to.equal(475);
           expect(iframe.contentWindow.innerWidth).to.equal(width);
+          expect(deviceFits()).to.be.true;
         }
       } finally {
         layout.remove();
@@ -184,8 +225,10 @@ describe('canvas editor view visibility', () => {
       expect(init.called).to.be.false;
       expect(readOnly.calledOnceWithExactly(iframe)).to.be.true;
       expect(iframe.hasAttribute('aria-keyshortcuts')).to.be.false;
+      const disconnect = sinon.spy(preview._previewResizeObserver, 'disconnect');
       preview.previewActive = false;
       await preview.updateComplete;
+      expect(disconnect.calledOnce).to.be.true;
       const editorSource = new URL(iframeSource.call(preview));
       expect(editorSource.searchParams.get('quick-edit')).to.equal('on');
       expect(editorSource.searchParams.get('controller')).to.equal('parent');
@@ -213,6 +256,7 @@ describe('canvas editor view visibility', () => {
         header.undoAvailable = true;
         preview.previewActive = false;
         block.append(doc, preview);
+        preview.shadowRoot.adoptedStyleSheets = [stylesheet];
         await Promise.all([header.updateComplete, preview.updateComplete]);
         const port = { onmessage: () => {}, close: sinon.spy() };
         doc.quickEditPort = port;

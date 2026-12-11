@@ -19,7 +19,7 @@ async function waitFor(predicate) {
   throw new Error('Document preview did not settle.');
 }
 
-it('waits for synchronized content when navigating between documents and back', async () => {
+it('preserves synchronized previews across navigation, view changes, and editor recreation', async () => {
   const wrapper = document.createElement('div');
   const block = document.createElement('div');
   wrapper.append(block);
@@ -132,6 +132,49 @@ it('waits for synchronized content when navigating between documents and back', 
     expect(sent.at(-1).body).to.include('document-a').and.not.to.include('document-b');
     expect(frame.shadowRoot.querySelector('nx-segmented-btn').value).to.equal('mobile');
     expect(frame.shadowRoot.querySelector('.device-preview-dimensions').textContent).to.equal('812px x 375px');
+
+    for (const view of ['content', 'split']) {
+      const path = `document-${view}`;
+      hashChange._set({ org: 'org', site: 'site', path });
+      // eslint-disable-next-line no-await-in-loop
+      await waitFor(() => loads.has(`org/site/${path}`) && frame._cookieReady);
+      header.setEditorView(view);
+      header.setEditorView('layout');
+      // eslint-disable-next-line no-await-in-loop
+      await waitFor(() => !header.previewBusy);
+      expect(frame.previewActive, `restoring preview after ${view}`).to.be.true;
+      // eslint-disable-next-line no-await-in-loop
+      await frame.updateComplete;
+      expect(frame.previewBody).to.be.undefined;
+      expect(frame.shadowRoot.querySelector('iframe')).to.equal(null);
+      loads.get(`org/site/${path}`)();
+      // eslint-disable-next-line no-await-in-loop
+      await waitFor(() => frame._devicePreviewReady);
+      expect(sent.at(-1).body).to.include(path).and.not.to.include('document-a');
+      expect(frame.shadowRoot.querySelector('nx-segmented-btn').value).to.equal('mobile');
+      expect(frame.shadowRoot.querySelector('.device-preview-dimensions').textContent).to.equal('812px x 375px');
+    }
+
+    const previousLoad = loads.get('org/site/document-a');
+    hashChange._set({ org: 'org', site: 'site' });
+    await waitFor(() => !block.querySelector('ew-editor-wysiwyg'));
+    hashChange._set({ org: 'org', site: 'site', path: 'document-a' });
+    await waitFor(() => loads.get('org/site/document-a') !== previousLoad);
+    const remountedFrame = block.querySelector('ew-editor-wysiwyg');
+    await waitFor(() => remountedFrame._cookieReady);
+    await remountedFrame.updateComplete;
+    expect(remountedFrame).not.to.equal(frame);
+    expect(header.previewActive).to.be.true;
+    expect(remountedFrame.previewActive).to.be.true;
+    expect(remountedFrame.shadowRoot.querySelector('iframe')).to.equal(null);
+    loads.get('org/site/document-a')();
+    await waitFor(() => remountedFrame._devicePreviewReady);
+    expect(sent.at(-1).body).to.include('document-a').and.not.to.include('document-split');
+
+    canvasBus.previewRequest.emit();
+    await remountedFrame.updateComplete;
+    expect(header.previewActive).to.be.false;
+    expect(remountedFrame.previewActive).to.be.false;
   } finally {
     hashSubscribe.returnValues.forEach((unsubscribe) => unsubscribe());
     subscriptions.forEach((spy) => spy.returnValues.forEach((unsubscribe) => unsubscribe()));
