@@ -1,3 +1,17 @@
+## [1.46.1](https://github.com/adobe/da-live/compare/v1.46.0...v1.46.1) (2026-12-11)
+
+
+### Bug Fixes
+
+* **canvas:** refresh the assets rail brief when content changed since it rendered ([#1872](https://github.com/adobe/da-live/issues/1872)) ([ef175a6](https://github.com/adobe/da-live/commit/ef175a631c1fcaad2b94b01e24a026683289d2cb))
+
+# [1.46.0](https://github.com/adobe/da-live/compare/v1.45.1...v1.46.0) (2026-12-11)
+
+
+### Features
+
+* **canvas:** send content advisor brief from the AEM assets pickers ([#1864](https://github.com/adobe/da-live/issues/1864)) ([8c573a2](https://github.com/adobe/da-live/commit/8c573a2a821b9955389aa12567c767c437d4be6f))
+
 ## [1.45.1](https://github.com/adobe/da-live/compare/v1.45.0...v1.45.1) (2026-12-10)
 
 
