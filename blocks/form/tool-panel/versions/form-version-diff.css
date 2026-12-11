@@ -1,0 +1,59 @@
+/* The structured content comparison as JSON, inside the shared compare popover. */
+
+/* Lines are `code.language-json`, so the form's Prism theme (utils/prism.css) sets their
+   font and colors. They are not inline code, so they drop its background and padding.
+   Long lines wrap instead of scrolling sideways. */
+:is(.ew-cc-body, .ew-cc-pane) code.sc-json-line {
+  display: block;
+  min-height: 1.5em;
+  padding: 0;
+  border-radius: 0;
+  background: none;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* Each line is one row of the split view, so the rows sit close together. */
+.ew-cc-split:has(.sc-json-line) .ew-cc-pane {
+  padding-block: 0;
+}
+
+/* The side that does not have a line. */
+.ew-cc-split:has(.sc-json-line) .ew-cc-pane:empty {
+  background: var(--s2-gray-50);
+}
+
+/* Changed text stands out from its line's tint, and removed text is struck through. */
+:is(.ew-cc-body, .ew-cc-pane) :is(.sc-json-line ins.diffins, ins.diffins.sc-json-whole) {
+  padding: 0;
+  border-radius: 2px;
+  background: var(--s2-green-300);
+  text-decoration: none;
+}
+
+:is(.ew-cc-body, .ew-cc-pane) :is(.sc-json-line del.diffdel, del.diffdel.sc-json-whole) {
+  padding: 0;
+  border-radius: 2px;
+  background: var(--s2-red-300);
+  text-decoration: line-through;
+}
+
+/* A line only one side has is marked as a whole. */
+:is(.ew-cc-body, .ew-cc-pane) :is(ins.diffins, del.diffdel).sc-json-whole {
+  display: block;
+  border-radius: 0;
+}
+
+.sc-json-line:has(> del.diffdel) {
+  background: var(--s2-red-200);
+}
+
+.sc-json-line:has(> ins.diffins) {
+  background: var(--s2-green-200);
+}
+
+/* Only picks the text of a side, so it shows no change. */
+:is(.ew-cc-body, .ew-cc-pane) .sc-json-line :is(ins, del).sc-json-side {
+  text-decoration: none;
+  background: none;
+}
