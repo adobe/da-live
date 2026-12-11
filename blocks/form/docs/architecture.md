@@ -14,7 +14,7 @@ For engine internals such as schema compilation, model build, validation, defaul
 
 ```txt
 blocks/form/
-  form.js                 EW workspace wrapper with the app-frame grid, tools panel (outline) and docked chat (flag-gated)
+  form.js                 EW workspace wrapper with the app-frame grid, tools panel (outline, versions) and docked chat (flag-gated)
   form.css                workspace layout
   editor.js / .css        ew-form-editor Lit element: routes (ctx/hash), mounts SDK, state snapshot + nav
   events.js               formEvents, the observable channels between ew-form-editor and its tool panel views
@@ -32,6 +32,10 @@ blocks/form/
     outline/
       outline-view.js     createOutlineView, the form's Outline view of the tools panel
       outline.js / .css   ew-form-outline, the groups of the document in the tools panel
+    versions/
+      versions-view.js    createVersionsView, the form's Versions view: the shared version history with the form's adapter
+      form-version-adapter.js  formVersionAdapter, loads, compares and restores versions as JSON
+      form-version-diff.js / .css  compares two documents as JSON, line by line
   utils/
     context.js            loadFormContext — routes documents to ready / blocked / select-schema
     da-api.js             fetch/save against DA source via the nx2 source api
@@ -39,6 +43,7 @@ blocks/form/
     persistence.js        attachPersistence — single-flight save with re-queue
     model.js              shared predicates over SDK model nodes
     preview.js            preview login and origin for uploaded images
+    prism.js / .css       loadPrism and its GitHub theme, the form's JSON highlighting
     safe-href.js          safeHref — drops links that run script or local programs
     rich-text/            rich-text schema with its HTML conversion, commands and toolset
   views/
@@ -60,10 +65,13 @@ The block uses the bundled SDK at [`deps/da-sc-sdk/dist/index.js`](../../../deps
 form.js (workspace) →  editor.js          (mounts the ew-form-editor element; sets up header + chat)
 form.js (workspace) →  tool-panel/host.js (the tools panel views)
 tool-panel/host.js →  tool-panel/outline/ (the Outline view, loaded lazily)
+tool-panel/host.js →  tool-panel/versions/ (the Versions view, loaded lazily)
+tool-panel/versions/ → blocks/shared/version/ (version history panel, compare popover, version requests)
+tool-panel/versions/ → events.js          (subscribes to the document and state, publishes restores)
 editor.js (element) →  da-sc-sdk          (createEngine, convertJsonToHtml)
 editor.js          →  utils/              (loadFormContext, attachPersistence)
 editor.js          →  views/ + fields/    (editor, preview, S2 field components)
-editor.js          →  events.js           (publishes state and selection, handles jumps)
+editor.js          →  events.js           (publishes state, selection and document, handles jumps and restores)
 tool-panel/outline/ →  events.js           (subscribes to state and selection, publishes jumps)
 utils/context.js   →  da-sc-sdk          (convertHtmlToJson)
 utils/persistence.js → da-sc-sdk        (convertJsonToHtml)
@@ -113,7 +121,7 @@ Shell ↔ direct-child communication uses property bindings and callbacks. Custo
 
 The tools panel is the shared `da-tool-panel` from [`blocks/shared/tool-panel`](../../shared/tool-panel/). Canvas and the form register it through the same helper, [`tool-panel-section.js`](../../shared/tool-panel/tool-panel-section.js), which owns the section config and keeps the panel in sync with the hash. Each editor passes a host delegate that supplies its views and, optionally, which views are pinned and how the active view is remembered.
 
-The form's host is `toolPanelHost` in `tool-panel/host.js`. It offers one view, the **Outline**, [`createOutlineView()`](../tool-panel/outline/outline-view.js), which loads `ew-form-outline`. Canvas has its own Outline under the same name. Canvas's edits the page structure, while the form's navigates the groups of the document, so the two share no code.
+The form's host is `toolPanelHost` in `tool-panel/host.js`. It offers the **Outline**, [`createOutlineView()`](../tool-panel/outline/outline-view.js), which loads `ew-form-outline`, and **Versions**, see [Versions in the tools panel](#versions-in-the-tools-panel). Canvas has its own Outline under the same name. Canvas's edits the page structure, while the form's navigates the groups of the document, so the two share no code.
 
 Offering another view is one more entry in `getViews`. Views shared with canvas, such as Content and Preflight, come in a later change.
 
@@ -124,12 +132,24 @@ The outline (`tool-panel/outline/outline.js`) lives in the tools panel aside, ou
 | `formState` | `ew-form-editor` | Engine state snapshot, or null while no document is loaded |
 | `selectionState` | `ew-form-editor` | `nav` |
 | `jumpRequest` | outline | `{ pointer }` of the group or field to reveal |
+| `documentState` | `ew-form-editor` | `{ path, canWrite }` of the open document, or null without one |
+| `restoreRequest` | version history | `{ json, resolve }`, a version to save and edit, see below |
 
 The `*State` channels replay their last value, so an outline that mounts later still renders right away. A jump becomes `onSelect(pointer, 'outline')`, and the editor scrolls the target to the top of its scroller at once.
 
 The outline lists the groups of the model, which are the root and every object and array below it. Array items show their position as `#n` before their label. The row of the current selection is marked, and only a selection changes it, not scrolling the editor. Rows hang from their parent by tree lines, like the former navigation sidebar. A selection made in the editor brings its row into view.
 
 `form.js` registers the `tools` panel section with the shared `da-tool-panel` and the Outline view. Like canvas and the chat, the panel reopens when it was open last time.
+
+### Versions in the tools panel
+
+The Versions view is the version history canvas uses. [`ew-canvas-versions`](../../shared/version/ew-canvas-versions.js) lists, creates, previews, compares and restores versions, and [`ew-canvas-compare`](../../shared/version/ew-canvas-compare.js) is the compare popover. Each editor builds the view with [`createVersionHistoryView`](../../shared/version/version-history-view.js) and an adapter for what depends on its document format. The form's is [`formVersionAdapter`](../tool-panel/versions/form-version-adapter.js), which also adds the JSON styles to the compare popover (`compareStyles`) and places the popover over the form (`getCompareArea`):
+
+- A version is read from its stored source, JSON on a Helix 6 site and HTML otherwise, into a document, `{ metadata, data }`.
+- [`form-version-diff.js`](../tool-panel/versions/form-version-diff.js) compares the current document and the version as pretty-printed JSON. It diffs them line by line with [jsdiff](https://github.com/kpdecker/jsdiff) (`deps/diff`), and each line is one row of the popover's side-by-side view. Changed lines are paired and word diffed. Keys in another order, and a comma that only follows the last item, do not count as changes. Values, including rich-text markup, are shown as escaped JSON text, highlighted with the form's Prism theme like the JSON preview. Both documents are compared in their stored shape, without empty values and, for HTML, as read back from HTML, so only content differences show.
+- A restore sends the version on `restoreRequest`, unless another document was opened while the version loaded. When the form cannot save it, `restore` returns false and the panel shows an error. The editor holds saving on change (`persistence.pause()`), saves the version, and only then starts editing it. When the save fails, it keeps the current document and saves the changes made meanwhile (`persistence.resume()`).
+
+The form has no permission information, so `canWrite` is true while the open document is ready to edit (context status `ready`).
 
 ---
 
@@ -189,7 +209,7 @@ The editor shows a dialog only for schema issues that are errors. An issue witho
 
 ## 7. Persistence — owned by the form block
 
-The SDK engine is a pure state machine; it does not persist. The form block owns persistence entirely via [`utils/persistence.js`](../utils/persistence.js), which exposes a `notify()` method that the shell's `onChange` handler calls. When a mutation has actually changed the document, the persistence serializes and POSTs to DA. Single-flight with re-queue prevents out-of-order overwrites.
+The SDK engine is a pure state machine; it does not persist. The form block owns persistence entirely via [`utils/persistence.js`](../utils/persistence.js), which exposes a `notify()` method that the shell's `onChange` handler calls. When a mutation has actually changed the document, the persistence serializes and POSTs to DA. Single-flight with re-queue prevents out-of-order overwrites. `pause()` and `resume()` hold saving while a version restore writes the document.
 
 Wiring (in `editor.js`):
 

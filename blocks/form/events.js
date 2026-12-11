@@ -18,4 +18,14 @@ export const formEvents = Object.freeze({
   formState: createChannel({ replay: true }),
   /** The current selection and where it came from. */
   selectionState: createChannel({ replay: true }),
+  /**
+   * The open document, `{ path, canWrite }` with its `/org/site/path.ext`, or null
+   * without one.
+   */
+  documentState: createChannel({ replay: true }),
+  /**
+   * Replaces the document with a version, `{ json, resolve }`. The editor saves the
+   * version and calls `resolve` with whether it did.
+   */
+  restoreRequest: createChannel(),
 });

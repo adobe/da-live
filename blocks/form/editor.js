@@ -4,7 +4,7 @@ import { createEngine } from '../../deps/da-sc-sdk/dist/index.js';
 import { getNx2 } from '../../scripts/utils.js';
 import { loadAssetSetup } from './assets/setup.js';
 import { loadFormContext } from './utils/context.js';
-import { checkHelix6 } from './utils/da-api.js';
+import { checkHelix6, saveSource } from './utils/da-api.js';
 import { syncDeliveryUrlMetas } from './utils/delivery-metas.js';
 import { attachPersistence, htmlSerializer, serializeJson } from './utils/persistence.js';
 import { loadPreviewOrigin } from './utils/preview.js';
@@ -116,6 +116,9 @@ class Form extends LitElement {
   /** Stops the subscription to jump requests of the outline. */
   _unsubscribeJump = null;
 
+  /** Stops the subscription to restore requests of the version history. */
+  _unsubscribeRestore = null;
+
   /**
    * Re-renders on every engine state change. The engine has a single onChange slot, used
    * here for Lit reactivity, so the notification is forwarded to the persistence, which
@@ -155,6 +158,9 @@ class Form extends LitElement {
     this._unsubscribeJump = formEvents.jumpRequest.subscribe(({ pointer }) => {
       this._onSelect(pointer, NAV_ORIGIN.OUTLINE);
     });
+    this._unsubscribeRestore = formEvents.restoreRequest.subscribe(({ json, resolve }) => {
+      this._restore(json).then(resolve, () => resolve(false));
+    });
   }
 
   /** Stops routing and saving when the form leaves the page. */
@@ -163,10 +169,13 @@ class Form extends LitElement {
     this._unsubscribe = null;
     this._unsubscribeJump?.();
     this._unsubscribeJump = null;
+    this._unsubscribeRestore?.();
+    this._unsubscribeRestore = null;
     this._persistence?.detach();
     this._persistence = null;
     syncDeliveryUrlMetas(false);
     formEvents.formState.emit(null);
+    formEvents.documentState.emit(null);
     super.disconnectedCallback();
   }
 
@@ -186,7 +195,7 @@ class Form extends LitElement {
 
   /**
    * Loads the document whenever the editor context changes and broadcasts the state and
-   * selection to the outline.
+   * selection to the outline, and the document to the version history.
    * @param {Map<string, unknown>} changedProperties The properties that changed, with their
    *   previous values.
    */
@@ -201,6 +210,24 @@ class Form extends LitElement {
     if (changedProperties.has('_navigation')) {
       formEvents.selectionState.emit(this._navigation);
     }
+    if (changedProperties.has('_context')) {
+      const path = this._details?.fullpath;
+      formEvents.documentState.emit(path
+        ? { path, canWrite: this._context?.status === 'ready' }
+        : null);
+    }
+  }
+
+  /**
+   * Turns the engine's state into the body of the source document: JSON on a Helix 6 site,
+   * HTML otherwise. The writer config is read on every save, because it loads after the
+   * form starts.
+   * @returns {Function} The serializer, see `attachPersistence`.
+   */
+  _serializer() {
+    return this._details?.hlx6
+      ? serializeJson
+      : htmlSerializer(() => this._writerConfig);
   }
 
   /**
@@ -216,14 +243,62 @@ class Form extends LitElement {
     // do not save. Empty rows do not count toward minItems and are pruned on save.
     this._seedRequiredArrays();
     this._state = this._editor.getState();
-    // The writer config is read on every save, because it loads after the form starts.
     this._persistence = attachPersistence(this._editor, {
       path: this._details?.fullpath,
-      serialize: this._details?.hlx6
-        ? serializeJson
-        : htmlSerializer(() => this._writerConfig),
+      serialize: this._serializer(),
     });
     this._navigation = { pointer: DATA_POINTER, origin: null, seq: 0 };
+  }
+
+  /**
+   * Replaces the document with a version. The version is saved first, with saving on
+   * change held meanwhile, and only then edited, so the form never shows a version that
+   * was not stored. When the version cannot be saved, the form keeps the current document
+   * and saves the changes made meanwhile.
+   * @param {{ metadata?: object, data?: object }} json The version.
+   * @returns {Promise<boolean>} Whether the version was saved and is being edited.
+   */
+  async _restore(json) {
+    const schemaName = json?.metadata?.schemaName;
+    const schema = this._context?.schemas?.[schemaName];
+    const path = this._details?.fullpath;
+    const persistence = this._persistence;
+    if (this._context?.status !== 'ready' || !schema || !path || !persistence) {
+      return false;
+    }
+
+    const version = this._loadVersion;
+    const serialize = this._serializer();
+    await persistence.pause();
+    // Another document opened while the pending save finished: the version is not its.
+    if (version !== this._loadVersion || persistence !== this._persistence) {
+      return false;
+    }
+    let result;
+    try {
+      const state = createEngine({ schema, document: json }).getState();
+      const { body, error } = serialize(state);
+      result = error ? { error } : await saveSource({ path, body });
+    } catch (error) {
+      result = { error };
+    }
+    if (version !== this._loadVersion || persistence !== this._persistence) {
+      return false;
+    }
+    if (!result.ok) {
+      persistence.resume();
+      return false;
+    }
+
+    persistence.detach();
+    this._context = {
+      ...this._context,
+      schemaName,
+      schema,
+      json,
+    };
+    this._start({ schema, json });
+    return true;
   }
 
   /**
