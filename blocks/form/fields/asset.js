@@ -150,6 +150,11 @@ class FormAsset extends LitElement {
    *   previous values.
    */
   willUpdate(changedProperties) {
+    if (changedProperties.has('previewOrigin')) {
+      // The origin arrives once the preview sign-in settles, so previews that failed before it
+      // can load now.
+      this._failedPreviewSrc = undefined;
+    }
     if (changedProperties.has('value')) {
       this._resetCopied();
       if (this.value !== this._selection?.href) {
