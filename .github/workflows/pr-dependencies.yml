@@ -14,7 +14,7 @@ concurrency:
 
 jobs:
   dependencies:
-    name: PR Dependencies
+    name: Check PR Dependencies
     runs-on: ubuntu-latest
     steps:
       - name: Checkout PR dependencies action
