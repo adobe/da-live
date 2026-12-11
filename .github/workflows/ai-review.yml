@@ -36,15 +36,30 @@ jobs:
       node-version: '24'
       # web-test-runner writes coverage/lcov.info, which the reviewers get
       test: npm run lint && npm test && node --test '.github/scripts/*.test.mjs'
+      browsers: true
+      # A signed-in DA in each tree, on a local da-admin and da-collab with test content
+      # (test/review/env.sh). The head's script runs in both trees, so the base gets the
+      # same environment while this script is new.
+      environment: bash "$GITHUB_WORKSPACE/test/review/env.sh"
+      environment-timeout-seconds: 180
       review-prompt: >-
         da-live is the authoring UI of Document Authoring (DA) at https://da.live, an
-        Edge Delivery Services project: vanilla JavaScript and Lit, served as is from the
-        repository without a build step, with its dependencies bundled by hand under deps/.
-        CLAUDE.md has the repository's rules (branch names, canvasBus in blocks/canvas,
-        keeping the config editor in blocks/config in sync, conventional commits); check
-        the change against them. The test command lints (`npm run lint`), runs the unit
-        tests in test/unit with web-test-runner and the tests of .github/scripts. DA needs
-        an Adobe IMS sign-in, so the running app can't be checked here; rely on the tests
-        and the code. da-live loads shared code from da-nx (Nexter) over HTTPS: a change
-        that depends on a da-nx change, or that da-nx depends on, should link the matching
-        pull request.
+        Edge Delivery Services project: vanilla JavaScript and Lit, served as is from
+        the repository without a build step, with its dependencies bundled by hand under
+        deps/. CLAUDE.md has the repository's rules (branch names, canvasBus in
+        blocks/canvas, keeping the config editor in blocks/config in sync, conventional
+        commits); check the change against them. The test command lints
+        (`npm run lint`), runs the unit tests in test/unit with web-test-runner and the
+        tests of .github/scripts. Each tree runs signed in against a local da-admin and
+        da-collab with test content (the notes say what is there). When the change
+        touches what a user sees or does (a view, the editor, sheets, the config editor,
+        a dialog, CSS), do it in the running app on the head and on the base: open the
+        affected view, click through the changed flow, edit and save where the change is
+        about editing, and take screenshots of both. A behaviour that works on the base
+        and breaks on the head is a regression. Both trees share one backend, so a
+        change you save in one shows up in the other; reload before you compare. What
+        the local stack can't do (preview and publish through admin.hlx.page, real IMS
+        organizations, AEM Assets, the AI chat) can't be checked here; for that, rely on
+        the tests and the code, and say in the summary what you couldn't check. da-live
+        loads shared code from da-nx (Nexter) over HTTPS: a change that depends on a
+        da-nx change, or that da-nx depends on, should link the matching pull request.
