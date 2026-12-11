@@ -52,6 +52,7 @@ async function showError(text) {
  * @property {() => Element[]} getCompareArea The editor elements the compare popover covers;
  *   falsy entries are skipped.
  * @property {string} [shortcutHint]
+ * @property {CSSStyleSheet[]} [compareStyles] Styles for what `previewDom` and `buildDiff` render.
  */
 
 class EwCanvasVersions extends LitElement {
@@ -502,6 +503,7 @@ class EwCanvasVersions extends LitElement {
           label=${this._compareCtx.label}
           ?canWrite=${this._canWrite}
           ?split=${this._compareSplit}
+          .styles=${this.adapter.compareStyles}
           .getArea=${() => this.adapter.getCompareArea()}
           @close=${this.handleCloseCompare}
           @restore=${this.handleRestoreFromCompare}
