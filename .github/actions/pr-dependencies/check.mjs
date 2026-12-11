@@ -26,7 +26,7 @@ function stripIgnoredMarkdown(body) {
     .replace(FENCED_CODE_BLOCK_PATTERN, '');
 }
 
-function buildDependencyKey(dependency) {
+export function buildDependencyKey(dependency) {
   return `${dependency.owner}/${dependency.repo}#${dependency.number}`.toLowerCase();
 }
 

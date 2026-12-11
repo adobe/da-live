@@ -3,27 +3,44 @@ name: PR Dependencies
 on:
   pull_request:
     types: [opened, edited, reopened, synchronize, ready_for_review]
+  push:
+    branches:
+      - main
+  repository_dispatch:
+    types: [pr-dependency-merged]
 
 permissions:
-  contents: read
   pull-requests: read
-
-concurrency:
-  group: pr-dependencies-${{ github.repository }}-${{ github.event.pull_request.number }}
-  cancel-in-progress: true
 
 jobs:
   dependencies:
     name: Check PR Dependencies
+    if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
+    concurrency:
+      group: pr-dependencies-${{ github.repository }}-${{ github.event.pull_request.number }}
+      cancel-in-progress: true
     steps:
-      - name: Checkout PR dependencies action
-        uses: actions/checkout@v6
-        with:
-          sparse-checkout: .github/actions/pr-dependencies
       - name: Check PR dependencies
-        uses: ./.github/actions/pr-dependencies
+        uses: adobe/da-live/.github/actions/pr-dependencies@main
         with:
           allowed-repositories: |
             adobe/da-nx
             adobe/da-collab
+
+  retrigger:
+    name: Retrigger Dependent PRs
+    if: github.event_name == 'repository_dispatch' || github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+      contents: read
+      pull-requests: read
+    steps:
+      - name: Retrigger dependent PR checks
+        uses: adobe/da-live/.github/actions/pr-dependencies@main
+        with:
+          dispatch-repositories: |
+            adobe/da-nx
+            adobe/da-collab
+          dispatch-token: ${{ secrets.ADOBE_BOT_GITHUB_TOKEN }}
