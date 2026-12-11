@@ -21,6 +21,8 @@ class EwCanvasCompare extends LitElement {
     currentLabel: { type: String },
     // `() => Element[]`, the editor area the popover covers. Unused when embedded.
     getArea: { attribute: false },
+    // Optional stylesheets for content the host editor renders, added to the popover's own.
+    styles: { attribute: false },
   };
 
   _getArea() {
@@ -29,7 +31,7 @@ class EwCanvasCompare extends LitElement {
 
   connectedCallback() {
     super.connectedCallback();
-    this.shadowRoot.adoptedStyleSheets = [buttons, style];
+    this.shadowRoot.adoptedStyleSheets = [buttons, style, ...(this.styles ?? [])];
     this._onKeydown = (e) => {
       if (this.embedded) return;
       if (e.key === 'Escape') {
@@ -39,6 +41,12 @@ class EwCanvasCompare extends LitElement {
       if (e.key === 'Tab') this._trapFocus(e);
     };
     document.addEventListener('keydown', this._onKeydown);
+  }
+
+  willUpdate(changed) {
+    if (changed.has('styles')) {
+      this.shadowRoot.adoptedStyleSheets = [buttons, style, ...(this.styles ?? [])];
+    }
   }
 
   get _popover() { return this.shadowRoot.querySelector('nx-popover'); }
