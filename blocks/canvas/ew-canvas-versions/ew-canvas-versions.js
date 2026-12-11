@@ -50,9 +50,82 @@ async function showError(text) {
   showToast({ text, variant: 'error' });
 }
 
+/**
+ * Connects the version history to the editor it serves. A snapshot is whatever
+ * `loadVersion` returns for an entry; the element only passes it back to the adapter.
+ * @typedef {object} VersionAdapter
+ * @property {(callback: (path: string) => void) => (() => void)} subscribePath
+ * @property {() => boolean} canWrite
+ * @property {(callback: () => void) => (() => void)} subscribeCanWrite
+ * @property {(callback: ({ path: string }) => void) => (() => void)} subscribeVersionCreated
+ * @property {(path: string, entry: object) => Promise<*>} loadVersion Null when it fails.
+ * @property {(snapshot: *) => Node} previewDom
+ * @property {(snapshot: *) => Promise<{ dom: Node, cleanup: () => void }|null>} buildDiff
+ * @property {() => boolean} canRestore
+ * @property {(snapshot: *) => (void|Promise<void>)} restore
+ * @property {string} [shortcutHint]
+ * @property {() => Element[]} [compareAnchors] `[section, chat]` the compare popover covers.
+ */
+
+/** @type {VersionAdapter} */
+const canvasVersionAdapter = {
+  shortcutHint: SHORTCUT_HINT,
+
+  subscribePath(callback) {
+    return hashChange?.subscribe((state) => callback(buildDocPath(state)));
+  },
+
+  canWrite() {
+    return getExtensionsBridge().view?.editable ?? false;
+  },
+
+  subscribeCanWrite(callback) {
+    return canvasBus.editorHtmlState.subscribe(() => callback());
+  },
+
+  subscribeVersionCreated(callback) {
+    initVersionBridge();
+    return canvasBus.versionCreatedState.subscribe(callback);
+  },
+
+  loadVersion(path, entry) {
+    return fetchVersionHtml(path, entry);
+  },
+
+  previewDom(versionBody) {
+    return versionBody;
+  },
+
+  async buildDiff(versionBody) {
+    const { view } = getExtensionsBridge();
+    if (!view) return null;
+    return buildCompareDom({
+      htmlA: docToHtml(view),
+      htmlB: domToHtml(versionBody),
+      closeOnOutsideClick: false,
+    });
+  },
+
+  canRestore() {
+    return !!getExtensionsBridge().view;
+  },
+
+  restore(versionBody) {
+    const { view } = getExtensionsBridge();
+    if (!view) return;
+    const newDoc = PMDOMParser.fromSchema(view.state.schema).parse(versionBody);
+    const { doc } = view.state;
+    const tr = view.state.tr
+      .replaceWith(0, doc.content.size, newDoc.content)
+      .setMeta(trackingPluginKey, true);
+    view.dispatch(tr);
+  },
+};
+
 class EwCanvasVersions extends LitElement {
   static properties = {
     path: { type: String },
+    adapter: { attribute: false },
     _filter: { state: true },
     _imsEmail: { state: true },
     _versions: { state: true },
@@ -66,21 +139,25 @@ class EwCanvasVersions extends LitElement {
     _canWrite: { state: true },
   };
 
+  constructor() {
+    super();
+    this.adapter = canvasVersionAdapter;
+  }
+
   connectedCallback() {
     super.connectedCallback();
     this.shadowRoot.adoptedStyleSheets = [form, buttons, hints, style];
     this._filter = 'all';
-    this._canWrite = getExtensionsBridge().view?.editable ?? false;
-    this._unsubHtml = canvasBus.editorHtmlState.subscribe(() => {
-      this._canWrite = getExtensionsBridge().view?.editable ?? false;
+    const { adapter } = this;
+    this._canWrite = adapter.canWrite();
+    this._unsubHtml = adapter.subscribeCanWrite(() => {
+      this._canWrite = adapter.canWrite();
     });
     initIms().then((ims) => { this._imsEmail = ims?.email ?? null; });
-    initVersionBridge();
-    this._unsubVersion = canvasBus.versionCreatedState.subscribe(({ path }) => {
+    this._unsubVersion = adapter.subscribeVersionCreated(({ path }) => {
       if (path === this.path) this._refreshVersions();
     });
-    this._unsubHash = hashChange?.subscribe((state) => {
-      const next = buildDocPath(state);
+    this._unsubHash = adapter.subscribePath((next) => {
       if (next !== this.path) {
         this.path = next;
         this.handleCloseCompare();
@@ -205,19 +282,15 @@ class EwCanvasVersions extends LitElement {
   async handleRestoreConfirm() {
     const entry = this._restoreEntry;
     this._restoreEntry = null;
-    const { view } = getExtensionsBridge();
-    if (!view) return;
-    const versionBody = await fetchVersionHtml(this.path, entry);
-    if (!versionBody) {
+    if (!this.adapter.canRestore()) return;
+    const { path } = this;
+    const snapshot = await this.adapter.loadVersion(path, entry);
+    if (path !== this.path) return;
+    if (!snapshot) {
       showError('Could not load the selected version.');
       return;
     }
-    const newDoc = PMDOMParser.fromSchema(view.state.schema).parse(versionBody);
-    const { doc } = view.state;
-    const tr = view.state.tr
-      .replaceWith(0, doc.content.size, newDoc.content)
-      .setMeta(trackingPluginKey, true);
-    view.dispatch(tr);
+    await this.adapter.restore(snapshot);
     this.handleCloseCompare();
   }
 
@@ -228,8 +301,8 @@ class EwCanvasVersions extends LitElement {
 
   async _openCompare(entry, { forceSplit = false } = {}) {
     const trigger = this._focusTrigger;
-    const versionBody = await fetchVersionHtml(this.path, entry);
-    if (!versionBody) {
+    const snapshot = await this.adapter.loadVersion(this.path, entry);
+    if (!snapshot) {
       showError('Could not load the selected version.');
       return;
     }
@@ -238,7 +311,7 @@ class EwCanvasVersions extends LitElement {
     let diffDom = null;
     let cleanup = () => { };
     if (wantsSplit) {
-      const diff = await this._buildDiff(versionBody);
+      const diff = await this._buildDiff(snapshot);
       if (!diff) return;
       ({ dom: diffDom, cleanup } = diff);
     }
@@ -248,7 +321,9 @@ class EwCanvasVersions extends LitElement {
     if (forceSplit) this._compareSplit = true;
     const dateTime = `${entry.date}, ${entry.time}`;
     const label = entry.label ? `${entry.label} (${dateTime})` : dateTime;
-    this._compareCtx = { previewDom: versionBody, diffDom, cleanup, label, entry };
+    this._compareCtx = {
+      snapshot, previewDom: this.adapter.previewDom(snapshot), diffDom, cleanup, label, entry,
+    };
   }
 
   async handleCompare(e, entry) {
@@ -278,23 +353,16 @@ class EwCanvasVersions extends LitElement {
     e.currentTarget.focus();
   }
 
-  async _buildDiff(versionBody) {
-    const { view } = getExtensionsBridge();
-    if (!view) {
-      showError('Could not build the comparison. Please try again.');
-      return null;
-    }
-    return buildCompareDom({
-      htmlA: docToHtml(view),
-      htmlB: domToHtml(versionBody),
-      closeOnOutsideClick: false,
-    });
+  async _buildDiff(snapshot) {
+    const diff = await this.adapter.buildDiff(snapshot);
+    if (!diff) showError('Could not build the comparison. Please try again.');
+    return diff;
   }
 
   async handleToggleCompareSplit() {
     if (!this._compareCtx) return;
     if (!this._compareCtx.diffDom) {
-      const { dom: diffDom, cleanup } = await this._buildDiff(this._compareCtx.previewDom) ?? {};
+      const { dom: diffDom, cleanup } = await this._buildDiff(this._compareCtx.snapshot) ?? {};
       if (!diffDom) return;
       this._compareCtx = { ...this._compareCtx, diffDom, cleanup };
     }
@@ -484,7 +552,7 @@ class EwCanvasVersions extends LitElement {
               </svg>
             </button>` : nothing}
         </div>
-        ${this._canWrite ? html`<p class="da-hint">Press <kbd class="da-kbd">${SHORTCUT_HINT}</kbd> to add to version history while editing.</p>` : nothing}
+        ${this._canWrite && this.adapter.shortcutHint ? html`<p class="da-hint">Press <kbd class="da-kbd">${this.adapter.shortcutHint}</kbd> to add to version history while editing.</p>` : nothing}
         ${this._versions === undefined
         ? loading
         : html`<ul class="versionlist">
@@ -504,6 +572,7 @@ class EwCanvasVersions extends LitElement {
           label=${this._compareCtx.label}
           ?canWrite=${this._canWrite}
           ?split=${this._compareSplit}
+          .anchors=${this.adapter.compareAnchors && (() => this.adapter.compareAnchors())}
           @close=${this.handleCloseCompare}
           @restore=${this.handleRestoreFromCompare}
           @toggle-split=${this.handleToggleCompareSplit}>

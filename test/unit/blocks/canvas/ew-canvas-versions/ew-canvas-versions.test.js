@@ -894,7 +894,9 @@ describe('handleToggleCompareSplit', () => {
     await inst.updateComplete;
     const previewDom = document.createElement('div');
     const noop = () => { };
-    inst._compareCtx = { previewDom, diffDom: null, cleanup: noop, label: 'v1', entry: {} };
+    inst._compareCtx = {
+      snapshot: previewDom, previewDom, diffDom: null, cleanup: noop, label: 'v1', entry: {},
+    };
     inst._compareSplit = false;
     const fakeDiffDom = document.createElement('div');
     let buildCalls = 0;
@@ -955,5 +957,151 @@ describe('handleToggleCompareSplit', () => {
 
     expect(inst._compareCtx.diffDom).to.be.null;
     expect(inst._compareSplit).to.be.false;
+  });
+});
+
+describe('ew-canvas-versions with another editor adapter', () => {
+  let inst;
+  let pathCallback;
+  const calls = [];
+  const entry = { isVersion: true, label: 'v1', date: 'Jan 1', time: '10:00', users: [] };
+  const adapter = {
+    subscribePath(callback) { pathCallback = callback; return () => {}; },
+    canWrite: () => true,
+    subscribeCanWrite: () => () => {},
+    subscribeVersionCreated: () => () => {},
+    async loadVersion(path, { label }) {
+      calls.push(['load', path, label]);
+      return { json: label };
+    },
+    previewDom({ json }) {
+      const dom = document.createElement('div');
+      dom.textContent = `preview ${json}`;
+      return dom;
+    },
+    async buildDiff({ json }) {
+      calls.push(['diff', json]);
+      const dom = document.createElement('div');
+      dom.innerHTML = `<div><del>current</del><ins>${json}</ins></div>`;
+      return { dom, cleanup: () => {} };
+    },
+    canRestore: () => true,
+    async restore({ json }) { calls.push(['restore', json]); },
+  };
+
+  beforeEach(async () => {
+    calls.length = 0;
+    inst = document.createElement('ew-canvas-versions');
+    inst.adapter = adapter;
+    document.body.append(inst);
+    await inst.updateComplete;
+    Object.assign(inst, { path: '/org/site/doc.json', _versions: [entry] });
+    await inst.updateComplete;
+  });
+
+  afterEach(() => inst.remove());
+
+  it('previews and compares a version through the adapter', async () => {
+    await inst.handlePreview(new Event('click'), entry);
+    await inst.updateComplete;
+    const compare = inst.shadowRoot.querySelector('ew-canvas-compare');
+    await compare.updateComplete;
+    expect(compare.shadowRoot.querySelector('.ew-cc-body').textContent).to.equal('preview v1');
+
+    await inst.handleToggleCompareSplit();
+    await inst.updateComplete;
+    await compare.updateComplete;
+    expect([...compare.shadowRoot.querySelectorAll('.ew-cc-pane')].map((pane) => pane.textContent))
+      .to.deep.equal(['current', 'v1']);
+    expect(calls).to.deep.equal([['load', '/org/site/doc.json', 'v1'], ['diff', 'v1']]);
+  });
+
+  it('restores the loaded version through the adapter', async () => {
+    await inst.handlePreview(new Event('click'), entry);
+    inst.handleRestoreFromCompare();
+    await inst.handleRestoreConfirm();
+    expect(calls.at(-1)).to.deep.equal(['restore', 'v1']);
+    expect(inst._compareCtx).to.equal(null);
+  });
+
+  it('does not restore when the document changes while the version loads', async () => {
+    const { loadVersion } = adapter;
+    let finishLoad;
+    adapter.loadVersion = () => new Promise((resolve) => { finishLoad = resolve; });
+    try {
+      inst.handleRestoreClick(entry);
+      const restoring = inst.handleRestoreConfirm();
+      pathCallback('/org/site/other.json');
+      finishLoad({ json: 'v1' });
+      await restoring;
+    } finally {
+      adapter.loadVersion = loadVersion;
+    }
+    expect(calls.some(([name]) => name === 'restore')).to.equal(false);
+  });
+
+  it('does not load or restore when the adapter cannot restore', async () => {
+    adapter.canRestore = () => false;
+    try {
+      inst.handleRestoreClick(entry);
+      await inst.handleRestoreConfirm();
+    } finally {
+      adapter.canRestore = () => true;
+    }
+    expect(calls).to.deep.equal([]);
+  });
+
+  it('hides the shortcut hint when the editor has no shortcut', () => {
+    expect(inst.shadowRoot.querySelector('.da-hint')).to.equal(null);
+  });
+
+  it('follows the document the adapter reports', async () => {
+    await inst.handlePreview(new Event('click'), entry);
+    pathCallback('');
+    await inst.updateComplete;
+    expect(inst.path).to.equal('');
+    expect(inst._compareCtx).to.equal(null);
+  });
+});
+
+describe('canvas version adapter', () => {
+  let trackingPluginKey;
+  let makeView;
+  let canvasVersionAdapter;
+  const paragraph = (text) => ({ type: 'paragraph', content: [{ type: 'text', text }] });
+
+  before(async () => {
+    ({ trackingPluginKey } = await import('../../../../../blocks/canvas/editor-utils/prose-diff.js'));
+    ({ makeView } = await import('../test-helpers.js'));
+    // The panel's default adapter.
+    canvasVersionAdapter = document.createElement('ew-canvas-versions').adapter;
+  });
+
+  afterEach(() => { getExtensionsBridge().view = null; });
+
+  it('replaces the document with the version, untracked by the diff', () => {
+    const view = makeView({ type: 'doc', content: [paragraph('current')] });
+    let dispatched;
+    const { dispatch } = view;
+    view.dispatch = (tr) => {
+      dispatched = tr;
+      dispatch(tr);
+    };
+    getExtensionsBridge().view = view;
+    const version = document.createElement('div');
+    version.innerHTML = '<p>restored</p>';
+
+    expect(canvasVersionAdapter.canRestore()).to.equal(true);
+    canvasVersionAdapter.restore(version);
+
+    expect(view.state.doc.textContent).to.equal('restored');
+    expect(dispatched.getMeta(trackingPluginKey)).to.equal(true);
+  });
+
+  it('does not restore or compare without an editor', async () => {
+    const version = document.createElement('div');
+    expect(canvasVersionAdapter.canRestore()).to.equal(false);
+    expect(() => canvasVersionAdapter.restore(version)).not.to.throw();
+    expect(await canvasVersionAdapter.buildDiff(version)).to.equal(null);
   });
 });
