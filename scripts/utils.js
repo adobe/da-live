@@ -30,10 +30,6 @@ export function sanitizeName(name, preserveDots = true, allowUnderscores = true)
     .replace(/-$/g, '');
 }
 
-export function isValidSiteIdentifier(value) {
-  return typeof value === 'string' && /^[a-z0-9_-]+$/i.test(value);
-}
-
 export const PRODUCT_NAME = 'Experience Workspace';
 
 export function setPageTitle(name) {
