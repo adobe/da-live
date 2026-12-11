@@ -4,7 +4,6 @@ const { setNx, getNx2 } = await import('../../../../../scripts/utils.js');
 setNx('/test/fixtures/nx', { hostname: 'example.com' });
 
 const {
-  formatExternalBrief,
   buildHandleSelection,
   createDialogPanels,
 } = await import('../../../../../blocks/edit/da-assets/da-assets.js');
@@ -79,56 +78,6 @@ const ASSET = { 'repo:id': 'urn:aaid:aem:img-001', name: 'photo.jpg' };
 const IMAGE_HREF = 'https://delivery-p1-e1.adobeaemcloud.com/adobe/assets/urn:aaid:aem:img-001/as/photo.avif';
 const IMAGE_SELECTION = { href: IMAGE_HREF, isImage: true, alt: 'A photo' };
 const PDF_SELECTION = { href: 'https://delivery-p1-e1.adobeaemcloud.com/doc.pdf', isImage: false, alt: '' };
-
-// ---------------------------------------------------------------------------
-// formatExternalBrief
-// ---------------------------------------------------------------------------
-
-describe('formatExternalBrief', () => {
-  function makeDoc(text, h1Title = '') {
-    const nodes = [];
-    if (h1Title) {
-      nodes.push({
-        type: { name: 'heading' },
-        attrs: { level: 1 },
-        textContent: h1Title,
-        descendants: (fn) => { fn({ type: { name: 'text' }, textContent: h1Title }); },
-      });
-    }
-    return {
-      textContent: text,
-      descendants: (fn) => {
-        if (h1Title) {
-          fn({ type: { name: 'heading' }, attrs: { level: 1 }, textContent: h1Title });
-        }
-      },
-    };
-  }
-
-  it('returns empty string when document has no text content', () => {
-    const doc = makeDoc('');
-    expect(formatExternalBrief(doc)).to.equal('');
-  });
-
-  it('includes content text in brief', () => {
-    const doc = makeDoc('We sell great shoes.');
-    const brief = formatExternalBrief(doc);
-    expect(brief).to.include('We sell great shoes.');
-  });
-
-  it('includes h1 title in brief when present', () => {
-    const doc = makeDoc('We sell great shoes.', 'Our Products');
-    const brief = formatExternalBrief(doc);
-    expect(brief).to.include('Title: Our Products');
-  });
-
-  it('omits title line when no h1 is present', () => {
-    const doc = makeDoc('Some page content without a heading.');
-    const brief = formatExternalBrief(doc);
-    expect(brief).to.not.include('Title:');
-    expect(brief).to.include('Some page content without a heading.');
-  });
-});
 
 // ---------------------------------------------------------------------------
 // buildHandleSelection

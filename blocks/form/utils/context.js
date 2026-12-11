@@ -1,6 +1,7 @@
 import { convertHtmlToJson } from '../../../deps/da-sc-sdk/dist/index.js';
-import { fetchSourceHtml } from './da-api.js';
+import { fetchSourceHtml, fetchSourceText } from './da-api.js';
 import { loadSchemas } from './schemas.js';
+import { HTML_EXTENSION, JSON_EXTENSION } from './source.js';
 
 export { convertHtmlToJson };
 
@@ -37,28 +38,12 @@ export function isStructuredContentHtml(htmlString) {
   return hasTitle && hasSchemaName;
 }
 
-function isDocument(details) {
-  const fullpath = (details?.fullpath ?? '').trim();
-  if (fullpath.toLowerCase().endsWith('.html')) return true;
-
-  const sourceUrl = details?.sourceUrl;
-  if (!sourceUrl || typeof sourceUrl !== 'string') return false;
-
-  try {
-    return new URL(sourceUrl).pathname.toLowerCase().endsWith('.html');
-  } catch {
-    return false;
-  }
-}
-
 function displayPath(details) {
   const fullpath = (details?.fullpath ?? '').trim();
-  return fullpath.toLowerCase().endsWith('.html') ? fullpath.slice(0, -5) : fullpath;
-}
-
-async function loadHtml(details, fetchHtml) {
-  if (!details?.sourceUrl) return { error: 'Missing source URL.' };
-  return fetchHtml({ sourceUrl: details.sourceUrl });
+  const extension = details?.extension ?? '';
+  return extension && fullpath.toLowerCase().endsWith(extension)
+    ? fullpath.slice(0, -extension.length)
+    : fullpath;
 }
 
 function loadErrorToBlocker(result) {
@@ -77,76 +62,7 @@ function withBase(details, schemas) {
   };
 }
 
-// `fetchHtml` and `fetchSchemas` are injectable for testability; defaults are
-// the production network calls. Tests pass stubs without touching importmaps
-// or stubbing globals.
-export async function loadFormContext({
-  details,
-  fetchHtml = fetchSourceHtml,
-  fetchSchemas = loadSchemas,
-} = {}) {
-  const schemasPromise = fetchSchemas({
-    owner: details?.owner,
-    repo: details?.repo,
-  });
-
-  if (!isDocument(details)) {
-    const { schemas } = await schemasPromise;
-    return {
-      status: 'blocked',
-      blocker: { type: 'not-document' },
-      ...withBase(details, schemas),
-    };
-  }
-
-  const [siteSchemas, docResult] = await Promise.all([
-    schemasPromise,
-    loadHtml(details, fetchHtml),
-  ]);
-  const { schemas, outdated } = siteSchemas;
-
-  if (docResult.error) {
-    return {
-      status: 'blocked',
-      blocker: loadErrorToBlocker(docResult),
-      ...withBase(details, schemas),
-    };
-  }
-
-  if (siteSchemas.error) {
-    return {
-      status: 'blocked',
-      blocker: { type: 'load-failed' },
-      ...withBase(details, schemas),
-    };
-  }
-
-  const html = docResult?.html ?? '';
-  if (isEmptyDocumentHtml(html)) {
-    let status = 'select-schema';
-    if (!Object.keys(schemas).length) {
-      status = outdated.size ? 'outdated-schemas' : 'no-schemas';
-    }
-    return { status, ...withBase(details, schemas) };
-  }
-
-  if (!isStructuredContentHtml(html)) {
-    return {
-      status: 'blocked',
-      blocker: { type: 'not-form-content' },
-      ...withBase(details, schemas),
-    };
-  }
-
-  const { json, error: parseError } = convertHtmlToJson({ html });
-  if (parseError || !json) {
-    return {
-      status: 'blocked',
-      blocker: { type: 'load-failed' },
-      ...withBase(details, schemas),
-    };
-  }
-
+function resolveDocument({ json, schemas, outdated, details }) {
   const schemaName = json?.metadata?.schemaName;
   if (outdated.has(schemaName)) {
     return {
@@ -173,4 +89,123 @@ export async function loadFormContext({
     json,
     ...withBase(details, schemas),
   };
+}
+
+function emptyDocument({ schemas, outdated, details }) {
+  let status = 'select-schema';
+  if (!Object.keys(schemas).length) {
+    status = outdated.size ? 'outdated-schemas' : 'no-schemas';
+  }
+  return { status, ...withBase(details, schemas) };
+}
+
+// Parses the text of a `.json` document. An empty text or object is an empty document,
+// which leads to schema selection. Returns `undefined` for invalid JSON.
+function parseJsonText(text) {
+  if (!text?.trim()) return {};
+  try {
+    const json = JSON.parse(text);
+    return json && typeof json === 'object' && !Array.isArray(json) ? json : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+// The read result of a source document: an empty document, the document's JSON, or a
+// blocker.
+const EMPTY = { empty: true };
+const NOT_FORM_CONTENT = { blocker: { type: 'not-form-content' } };
+
+// An `.html` document is converted to JSON with the SDK.
+function parseHtmlSource({ html = '' }) {
+  if (isEmptyDocumentHtml(html)) return EMPTY;
+  if (!isStructuredContentHtml(html)) return NOT_FORM_CONTENT;
+
+  const { json, error } = convertHtmlToJson({ html });
+  if (error || !json) return { blocker: { type: 'load-failed' } };
+  return { json };
+}
+
+// A `.json` document (Helix 6) is read as is, without an HTML conversion.
+function parseJsonSource({ text }) {
+  const json = parseJsonText(text);
+  if (json && !Object.keys(json).length) return EMPTY;
+  if (!json?.metadata?.schemaName) return NOT_FORM_CONTENT;
+  return { json };
+}
+
+// How each source format is fetched and parsed, by the extension of the source. The site's
+// Helix 6 check picks the format, see `details.hlx6`. A missing `.json` document is a new
+// one, so it leads to schema selection like an empty one.
+const SOURCE_FORMATS = {
+  [HTML_EXTENSION]: {
+    fetch: ({ details, fetchHtml }) => (details.sourceUrl
+      ? fetchHtml({ sourceUrl: details.sourceUrl })
+      : { error: 'Missing source URL.' }),
+    parse: parseHtmlSource,
+    missingIsNew: false,
+  },
+  [JSON_EXTENSION]: {
+    fetch: ({ details, fetchJson }) => fetchJson({ path: details.fullpath }),
+    parse: parseJsonSource,
+    missingIsNew: true,
+  },
+};
+
+// `fetchHtml`, `fetchJson` and `fetchSchemas` are injectable for testability;
+// defaults are the production network calls. Tests pass stubs without touching
+// importmaps or stubbing globals.
+export async function loadFormContext({
+  details,
+  fetchHtml = fetchSourceHtml,
+  fetchJson = fetchSourceText,
+  fetchSchemas = loadSchemas,
+} = {}) {
+  const schemasPromise = fetchSchemas({
+    owner: details?.owner,
+    repo: details?.repo,
+  });
+
+  const format = details && SOURCE_FORMATS[details.hlx6 ? JSON_EXTENSION : HTML_EXTENSION];
+  if (!format) {
+    const { schemas } = await schemasPromise;
+    return {
+      status: 'blocked',
+      blocker: { type: 'not-document' },
+      ...withBase(details, schemas),
+    };
+  }
+
+  const [siteSchemas, sourceDocument] = await Promise.all([
+    schemasPromise,
+    format.fetch({ details, fetchHtml, fetchJson }),
+  ]);
+  const { schemas, outdated } = siteSchemas;
+  const isNew = format.missingIsNew && sourceDocument.error && sourceDocument.status === 404;
+
+  if (sourceDocument.error && !isNew) {
+    return {
+      status: 'blocked',
+      blocker: loadErrorToBlocker(sourceDocument),
+      ...withBase(details, schemas),
+    };
+  }
+
+  if (siteSchemas.error) {
+    return {
+      status: 'blocked',
+      blocker: { type: 'load-failed' },
+      ...withBase(details, schemas),
+    };
+  }
+
+  const { empty, blocker, json } = isNew ? EMPTY : format.parse(sourceDocument);
+  if (blocker) {
+    return { status: 'blocked', blocker, ...withBase(details, schemas) };
+  }
+  if (empty) {
+    return emptyDocument({ schemas, outdated, details });
+  }
+
+  return resolveDocument({ json, schemas, outdated, details });
 }

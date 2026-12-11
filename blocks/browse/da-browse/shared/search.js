@@ -2,6 +2,17 @@ import { getNx2Api } from '../../../../scripts/utils.js';
 
 const DEFAULT_LOCALES = ['langstore'];
 
+export const SITE_BUSY = 'Site busy, try again in a minute.';
+
+export const isBusy = ({ status }) => status === 429 || status === 0;
+
+const countOf = (count, noun) => `${count} ${noun}${count === 1 ? '' : 's'}`;
+
+export function describeUnread({ files, folders }) {
+  return [files && countOf(files, 'file'), folders && countOf(folders, 'folder')]
+    .filter(Boolean).join(' and ');
+}
+
 export function getLocales(translate) {
   const locales = new Set(DEFAULT_LOCALES);
 
@@ -17,14 +28,17 @@ export function getLocales(translate) {
   return locales;
 }
 
-export async function getSearchScope({ startPath, getBrowseItems }) {
+// pacedSource: the Helix 6 source whose 429s have already been waited out.
+export async function getSearchScope({ startPath, getBrowseItems, pacedSource }) {
   const isSiteFolder = startPath.split('/').length === 3;
   if (!isSiteFolder) {
     return { paths: [startPath], files: [] };
   }
 
-  const { source } = await getNx2Api();
+  const source = pacedSource ?? (await getNx2Api()).source;
   const resp = await source.get(`${startPath}/.da/translate.json`);
+  // Without the locales, the search would also crawl every locale folder.
+  if (pacedSource && resp.status === 429) throw new Error(SITE_BUSY);
   if (!resp.ok) {
     return { paths: [startPath], files: [] };
   }

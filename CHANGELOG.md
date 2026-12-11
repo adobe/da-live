@@ -1,3 +1,52 @@
+## [1.46.2](https://github.com/adobe/da-live/compare/v1.46.1...v1.46.2) (2026-12-11)
+
+
+### Bug Fixes
+
+* **preview:** validate site origin parts in one shared module ([#1862](https://github.com/adobe/da-live/issues/1862)) ([4a7fd6c](https://github.com/adobe/da-live/commit/4a7fd6c855803306ca7d60662115653a2088424f))
+
+## [1.46.1](https://github.com/adobe/da-live/compare/v1.46.0...v1.46.1) (2026-12-11)
+
+
+### Bug Fixes
+
+* **canvas:** refresh the assets rail brief when content changed since it rendered ([#1872](https://github.com/adobe/da-live/issues/1872)) ([ef175a6](https://github.com/adobe/da-live/commit/ef175a631c1fcaad2b94b01e24a026683289d2cb))
+
+# [1.46.0](https://github.com/adobe/da-live/compare/v1.45.1...v1.46.0) (2026-12-11)
+
+
+### Features
+
+* **canvas:** send content advisor brief from the AEM assets pickers ([#1864](https://github.com/adobe/da-live/issues/1864)) ([8c573a2](https://github.com/adobe/da-live/commit/8c573a2a821b9955389aa12567c767c437d4be6f))
+
+## [1.45.1](https://github.com/adobe/da-live/compare/v1.45.0...v1.45.1) (2026-12-10)
+
+
+### Bug Fixes
+
+* **form:** link the new schema editor from the form editor ([#1861](https://github.com/adobe/da-live/issues/1861)) ([4ab0af3](https://github.com/adobe/da-live/commit/4ab0af38d15bb72e502752818c4f19e9a9d71168))
+
+# [1.45.0](https://github.com/adobe/da-live/compare/v1.44.4...v1.45.0) (2026-12-10)
+
+
+### Features
+
+* **form:** support Helix 6 structured content stored as JSON ([#1842](https://github.com/adobe/da-live/issues/1842)) ([ec5898c](https://github.com/adobe/da-live/commit/ec5898c8287e1d18a41e6385464024bf00289e41))
+
+## [1.44.4](https://github.com/adobe/da-live/compare/v1.44.3...v1.44.4) (2026-12-10)
+
+
+### Bug Fixes
+
+* **browse:** pace content search on helix 6 sites and say when results are incomplete ([a5ab97f](https://github.com/adobe/da-live/commit/a5ab97fe25a03d78c72376ddec7665df50c6381e))
+
+## [1.44.3](https://github.com/adobe/da-live/compare/v1.44.2...v1.44.3) (2026-12-10)
+
+
+### Bug Fixes
+
+* keep hlx6 media bus image paths when inserting library content ([#1857](https://github.com/adobe/da-live/issues/1857)) ([79f926b](https://github.com/adobe/da-live/commit/79f926b639a3bf93d6ace97d7142939b5974426c))
+
 ## [1.44.2](https://github.com/adobe/da-live/compare/v1.44.1...v1.44.2) (2026-12-09)
 
 

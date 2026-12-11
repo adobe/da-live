@@ -2,16 +2,19 @@ import { LitElement, html, nothing } from 'da-lit';
 import { getNx, getNx2 } from '../../../scripts/utils.js';
 import { canvasBus } from '../utils/canvas-bus.js';
 import { createAssetRailSource } from '../drop/sources/asset-rail.js';
+import { getExtensionsBridge } from '../editor-utils/extensions-bridge.js';
 
 const nx2 = getNx2();
 const [
   { getRepositoryConfig },
   { buildAssetSelectorProps },
   { loadAssetSelector },
+  { formatExternalBrief },
 ] = await Promise.all([
   import(`${nx2}/utils/aem-assets/repository-config.js`),
   import(`${nx2}/utils/aem-assets/selector-props.js`),
   import(`${nx2}/utils/aem-assets/selector.js`),
+  import(`${nx2}/utils/aem-assets/external-brief.js`),
 ]);
 
 const { loadStyle } = await import(`${getNx()}/utils/utils.js`);
@@ -21,6 +24,12 @@ export const NOT_CONFIGURED_ERROR = 'AEM Assets is not configured for this site.
 export const SIGN_IN_ERROR = 'Sign in to browse AEM Assets.';
 
 const VIEW_ID = 'aem-assets-panel';
+
+/** Content Advisor brief for the open page; undefined until the editor view exists. */
+function getExternalBrief() {
+  const doc = getExtensionsBridge().view?.state.doc;
+  return doc && formatExternalBrief(doc);
+}
 
 /**
  * Renders the AEM asset selector in rail mode into `container`.
@@ -46,9 +55,11 @@ export async function renderAssetsRail({ container, org, site, isLive = () => tr
   if (error) return { error };
   if (!isLive()) return { skipped: true };
 
+  const externalBrief = getExternalBrief();
   const props = buildAssetSelectorProps({
     imsToken: token,
     repoConfig,
+    externalBrief,
     rail: true,
     dragAndDrop: true,
   });
@@ -65,7 +76,7 @@ export async function renderAssetsRail({ container, org, site, isLive = () => tr
     ...dragHandlers,
   });
 
-  return { token };
+  return { token, externalBrief };
 }
 
 class EwCanvasAssets extends LitElement {
@@ -119,16 +130,19 @@ class EwCanvasAssets extends LitElement {
     }
     this._error = undefined;
     this._token = result.token;
+    this._brief = result.externalBrief;
   }
 
   async _onViewState(activeId) {
     // Only this panel becoming visible, and only once a selector has already
-    // rendered successfully, warrants re-checking for a stale IMS token.
+    // rendered successfully, warrants re-checking for a stale IMS token or a
+    // brief that no longer matches the page (e.g. rendered before the doc synced).
     if (activeId !== VIEW_ID || !this._token) return;
     const { loadIms } = await import(`${getNx()}/utils/ims.js`);
     const ims = await loadIms();
     const token = ims?.accessToken?.token;
-    if (!token || token === this._token) return;
+    if (!token) return;
+    if (token === this._token && getExternalBrief() === this._brief) return;
     const container = this.shadowRoot.querySelector('.assets-rail');
     container.replaceChildren();
     await this._renderSelector();
