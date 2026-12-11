@@ -169,11 +169,12 @@ export function handleSave(jexcel, view) {
   debouncedSaveSheets(jexcel);
 }
 
-export async function showDaDialog({ title, body, confirmLabel }) {
+export async function showDaDialog({ title, body, confirmLabel, size }) {
   await import('../../shared/da-dialog/da-dialog.js');
   return new Promise((resolve) => {
     const daDialog = document.createElement('da-dialog');
     daDialog.title = title;
+    if (size) daDialog.size = size;
 
     let done = false;
     const finish = (result) => {
