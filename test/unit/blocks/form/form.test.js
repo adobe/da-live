@@ -309,3 +309,120 @@ describe('ew-form-editor', () => {
     expect(tags === undefined || tags.length === 0).to.equal(true);
   });
 });
+
+describe('ew-form-editor version history', () => {
+  // A ready form that saves through the real persistence, with every request answered by
+  // `respond(opts, saves)`. Returns the bodies of the saves.
+  async function mountSaving(respond = () => new Response('', { status: 200 })) {
+    const saves = [];
+    sinon.stub(window, 'fetch').callsFake(async (input, opts) => {
+      if (opts?.method === 'POST') saves.push(await opts.body.get('data').text());
+      return respond(opts, saves);
+    });
+    const el = await mountReady();
+    el._context = { ...el._context, schemas: { demo: demoSchema } };
+    el._start({ schema: demoSchema, json: el._context.json });
+    await el.updateComplete;
+    return { el, saves };
+  }
+
+  const restore = (json) => new Promise((resolve) => {
+    formEvents.restoreRequest.emit({ json, resolve });
+  });
+
+  it('broadcasts the open document, and none once it leaves the page', async () => {
+    const el = await mountReady();
+    let state;
+    const unsubscribe = formEvents.documentState.subscribe((documentState) => {
+      state = documentState;
+    });
+    expect(state).to.deep.equal({ path: '/adobe/demo/page.html', canWrite: true });
+    el.remove();
+    unsubscribe();
+    expect(state).to.equal(null);
+  });
+
+  it('saves a restored version before editing it', async () => {
+    const { el, saves } = await mountSaving();
+    const before = el._persistence;
+
+    expect(await restore(validDoc({ name: 'Grace' }))).to.be.true;
+    expect(saves).to.have.lengthOf(1);
+    expect(saves[0]).to.include('Grace');
+    expect(el._editor.getState().document.data.name).to.equal('Grace');
+    expect(el._persistence).to.not.equal(before);
+  });
+
+  it('keeps the document and saves its later changes when saving the version fails', async () => {
+    const failFirst = (opts, saved) => {
+      const status = opts?.method === 'POST' && saved.length === 1 ? 500 : 200;
+      return new Response('', { status });
+    };
+    const { el, saves } = await mountSaving(failFirst);
+
+    expect(await restore(validDoc({ name: 'Grace' }))).to.be.false;
+    expect(el._editor.getState().document.data.name).to.equal('Ada');
+
+    el._editor.setField('/data/name', 'Ada Lovelace');
+    await el._persistence.pause();
+    expect(saves).to.have.lengthOf(2);
+    expect(saves[1]).to.include('Ada Lovelace');
+  });
+
+  it('keeps saving the document when the version cannot be written', async () => {
+    const { el, saves } = await mountSaving();
+    const serializer = el._serializer();
+    sinon.stub(el, '_serializer').returns((state) => {
+      if (state.document.data.name === 'Grace') throw new Error('Cannot serialize');
+      return serializer(state);
+    });
+
+    expect(await restore(validDoc({ name: 'Grace' }))).to.be.false;
+    expect(saves).to.have.lengthOf(0);
+
+    el._editor.setField('/data/name', 'Ada Lovelace');
+    await el._persistence.pause();
+    expect(saves).to.have.lengthOf(1);
+    expect(saves[0]).to.include('Ada Lovelace');
+  });
+
+  it('answers a restore request that fails', async () => {
+    const { el } = await mountSaving();
+    sinon.stub(el, '_restore').rejects(new Error('Failed'));
+    expect(await restore(validDoc({ name: 'Grace' }))).to.be.false;
+  });
+
+  it('does not save the version when another document opens before it saves', async () => {
+    const { el, saves } = await mountSaving();
+    const { pause } = el._persistence;
+    el._persistence.pause = async () => {
+      await pause();
+      el._loadVersion += 1;
+    };
+
+    expect(await restore(validDoc({ name: 'Grace' }))).to.be.false;
+    expect(saves).to.have.lengthOf(0);
+  });
+
+  it('does not edit the version when another document opens while it saves', async () => {
+    const context = {};
+    const { el } = await mountSaving((opts) => {
+      if (opts?.method === 'POST') context.el._loadVersion += 1;
+      return new Response('', { status: 200 });
+    });
+    context.el = el;
+    const editor = el._editor;
+
+    expect(await restore(validDoc({ name: 'Grace' }))).to.be.false;
+    expect(el._editor).to.equal(editor);
+    expect(el._editor.getState().document.data.name).to.equal('Ada');
+  });
+
+  it('does not restore a version whose schema the site does not have', async () => {
+    const { el, saves } = await mountSaving();
+
+    expect(await restore({ metadata: { schemaName: 'gone' }, data: {} })).to.be.false;
+    expect(saves).to.have.lengthOf(0);
+    expect(el._editor.getState().document.data.name).to.equal('Ada');
+  });
+});

@@ -147,6 +147,50 @@ describe('attachPersistence', () => {
     expect(calls).to.have.lengthOf(1);
   });
 
+  it('pause() waits for the save in flight and holds later changes until resume()', async () => {
+    const editor = makeEditor();
+    const { save, calls, release } = makeSave();
+    const persistence = attachPersistence(editor, { path: '/x', save });
+
+    editor.setValues({ a: 1 });
+    persistence.notify();
+    editor.setValues({ a: 2 });
+    persistence.notify(); // pending behind save #1
+    let settled = false;
+    persistence.pause().then(() => { settled = true; });
+    await tick();
+    expect(settled).to.be.false;
+
+    release(0);
+    await tick();
+    expect(settled).to.be.true;
+    expect(calls).to.have.lengthOf(1); // the pending change waits for resume
+
+    editor.setValues({ a: 3 });
+    persistence.notify();
+    await tick();
+    expect(calls).to.have.lengthOf(1);
+
+    persistence.resume();
+    await tick();
+    expect(calls).to.have.lengthOf(2);
+    expect(calls[1].body).to.include('>3<');
+    release(1);
+    persistence.detach();
+  });
+
+  it('resume() does not save without a change', async () => {
+    const editor = makeEditor();
+    const { save, calls } = makeSave();
+    const persistence = attachPersistence(editor, { path: '/x', save });
+
+    await persistence.pause();
+    persistence.resume();
+    await tick();
+    expect(calls).to.have.lengthOf(0);
+    persistence.detach();
+  });
+
   it('does not crash when save throws — and stops the loop instead of retrying forever', async () => {
     const editor = makeEditor();
     const { save, calls, fail } = makeSave();
