@@ -1,6 +1,6 @@
 # Native canvas comparison
 
-The canvas comparison is a read-only, non-modal surface over the editor mount. The current editor stays mounted (temporarily inert), and the right-hand panel remains visible and interactive. `ew-comparison` owns the comparison renderer; version history imports it. Both use the shared HTML diff builder. The existing version-history modal is unchanged unless `embedded` is explicitly set.
+The canvas comparison is a read-only, non-modal surface over the editor mount. The current editor stays mounted (temporarily inert), and the right-hand panel remains visible and interactive. The comparison renderer, `ew-canvas-compare`, lives in `blocks/shared/version/`; `ew-comparison` and version history both import it. Both use the shared HTML diff builder. The existing version-history modal is unchanged unless `embedded` is explicitly set.
 
 ## Inputs
 

@@ -1,6 +1,6 @@
 import { LitElement, html, nothing } from 'da-lit';
 import { getNx, getNx2 } from '../../../scripts/utils.js';
-import { getRenderableSrc } from '../ew-editor-doc/prose-plugins/mediaBusImage.js';
+import { getRenderableSrc } from '../preview-url.js';
 
 const ICON_CLOSE = '/img/icons/s2-icon-close-20-n.svg';
 
@@ -8,15 +8,6 @@ const { loadStyle } = await import(`${getNx()}/utils/utils.js`);
 await import(`${getNx()}/blocks/shared/popover/popover.js`);
 const style = await loadStyle(import.meta.url);
 const buttons = await loadStyle(`${getNx2()}/styles/buttons.css`);
-
-function getCanvasSection() {
-  return document.querySelector('ew-canvas-header')?.parentElement
-    ?? document.querySelector('.nx-canvas-editor-mount');
-}
-
-function getChatPanel() {
-  return document.querySelector('aside.panel[data-position="before"]:not([hidden])');
-}
 
 class EwCanvasCompare extends LitElement {
   static properties = {
@@ -28,11 +19,19 @@ class EwCanvasCompare extends LitElement {
     split: { type: Boolean },
     embedded: { type: Boolean, reflect: true },
     currentLabel: { type: String },
+    // `() => Element[]`, the editor area the popover covers. Unused when embedded.
+    getArea: { attribute: false },
+    // Optional stylesheets for content the host editor renders, added to the popover's own.
+    styles: { attribute: false },
   };
+
+  _getArea() {
+    return (this.getArea?.() ?? []).filter(Boolean);
+  }
 
   connectedCallback() {
     super.connectedCallback();
-    this.shadowRoot.adoptedStyleSheets = [buttons, style];
+    this.shadowRoot.adoptedStyleSheets = [buttons, style, ...(this.styles ?? [])];
     this._onKeydown = (e) => {
       if (this.embedded) return;
       if (e.key === 'Escape') {
@@ -44,6 +43,12 @@ class EwCanvasCompare extends LitElement {
     document.addEventListener('keydown', this._onKeydown);
   }
 
+  willUpdate(changed) {
+    if (changed.has('styles')) {
+      this.shadowRoot.adoptedStyleSheets = [buttons, style, ...(this.styles ?? [])];
+    }
+  }
+
   get _popover() { return this.shadowRoot.querySelector('nx-popover'); }
 
   async firstUpdated() {
@@ -53,10 +58,10 @@ class EwCanvasCompare extends LitElement {
     popover.show();
     this._reposition();
 
-    const section = getCanvasSection();
-    if (section) {
+    const area = this._getArea();
+    if (area.length) {
       this._resizeObserver = new ResizeObserver(() => this._reposition());
-      this._resizeObserver.observe(section);
+      area.forEach((el) => this._resizeObserver.observe(el));
     }
 
     await popover.updateComplete;
@@ -85,15 +90,13 @@ class EwCanvasCompare extends LitElement {
   }
 
   _reposition() {
-    const section = getCanvasSection();
+    const rects = this._getArea().map((el) => el.getBoundingClientRect());
     const popover = this._popover;
-    if (!section || !popover) return;
-    const sectionRect = section.getBoundingClientRect();
-    const chatRect = getChatPanel()?.getBoundingClientRect();
-    const left = Math.min(sectionRect.left, chatRect?.left ?? Infinity);
-    const top = Math.min(sectionRect.top, chatRect?.top ?? Infinity);
-    const right = Math.max(sectionRect.right, chatRect?.right ?? -Infinity);
-    const bottom = Math.max(sectionRect.bottom, chatRect?.bottom ?? -Infinity);
+    if (!rects.length || !popover) return;
+    const left = Math.min(...rects.map((r) => r.left));
+    const top = Math.min(...rects.map((r) => r.top));
+    const right = Math.max(...rects.map((r) => r.right));
+    const bottom = Math.max(...rects.map((r) => r.bottom));
     Object.assign(popover.style, {
       top: `${top}px`,
       left: `${left}px`,
