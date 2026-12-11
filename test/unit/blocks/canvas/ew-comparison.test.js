@@ -9,28 +9,27 @@ const page = { org: 'example', site: 'site', path: 'page' };
 
 before(async () => {
   comparison = await import('../../../../blocks/canvas/ew-comparison/comparison.js');
-  await import('../../../../blocks/canvas/ew-comparison/ew-canvas-compare.js');
+  await import('../../../../blocks/shared/version/ew-canvas-compare.js');
 });
 
 describe('comparison renderer ownership', () => {
   it('loads the renderer from the comparison module', async () => {
-    await import('../../../../blocks/canvas/ew-comparison/ew-canvas-compare.js');
+    await import('../../../../blocks/shared/version/ew-canvas-compare.js');
     expect(customElements.get('ew-canvas-compare')).to.be.a('function');
   });
 
-  it('makes version history consume the comparison-owned renderer', async () => {
-    const source = await readFile({ path: '../../../../blocks/canvas/ew-canvas-versions/ew-canvas-versions.js' });
-    expect(source).to.include("import '../ew-comparison/ew-canvas-compare.js';");
-    expect(source).not.to.include("import './ew-canvas-compare.js';");
+  it('makes version history consume the shared renderer', async () => {
+    const source = await readFile({ path: '../../../../blocks/shared/version/ew-canvas-versions.js' });
+    expect(source).to.include("import './ew-canvas-compare.js';");
   });
 
   it('keeps the comparison component and renderer independent of version history', async () => {
     const source = await readFile({ path: '../../../../blocks/canvas/ew-comparison/ew-comparison.js' });
-    expect(source).to.include("import './ew-canvas-compare.js';");
-    expect(source).not.to.include('ew-canvas-versions/');
-    const renderer = await readFile({ path: '../../../../blocks/canvas/ew-comparison/ew-canvas-compare.js' });
-    expect(renderer).not.to.include('ew-canvas-versions/');
-    const stylesheet = await fetch('/blocks/canvas/ew-comparison/ew-canvas-compare.css');
+    expect(source).to.include("import '../../shared/version/ew-canvas-compare.js';");
+    expect(source).not.to.include('ew-canvas-versions');
+    const renderer = await readFile({ path: '../../../../blocks/shared/version/ew-canvas-compare.js' });
+    expect(renderer).not.to.include('ew-canvas-versions');
+    const stylesheet = await fetch('/blocks/shared/version/ew-canvas-compare.css');
     expect(stylesheet.ok).to.equal(true);
   });
 });
@@ -78,8 +77,11 @@ describe('version-history comparison consumer', () => {
   let popoverPrototype;
   let originalShow;
 
+  let canvasVersionAdapter;
+
   before(async () => {
-    await import('../../../../blocks/canvas/ew-canvas-versions/ew-canvas-versions.js');
+    await import('../../../../blocks/shared/version/ew-canvas-versions.js');
+    ({ canvasVersionAdapter } = await import('../../../../blocks/canvas/ew-canvas-versions/canvas-version-adapter.js'));
   });
 
   beforeEach(() => {
@@ -96,6 +98,7 @@ describe('version-history comparison consumer', () => {
 
   it('keeps the version preview modal, split toggle, focus trap, and close cleanup', async () => {
     versions = document.createElement('ew-canvas-versions');
+    versions.adapter = canvasVersionAdapter;
     document.body.append(versions);
     await versions.updateComplete;
     let cleaned = false;
@@ -188,7 +191,7 @@ describe('embedded existing comparison view', () => {
     document.body.append(element);
     await element.updateComplete;
     const sheet = new CSSStyleSheet();
-    sheet.replaceSync(await (await fetch('/blocks/canvas/ew-comparison/ew-canvas-compare.css')).text());
+    sheet.replaceSync(await (await fetch('/blocks/shared/version/ew-canvas-compare.css')).text());
     element.shadowRoot.adoptedStyleSheets = [sheet];
     const color = (selector) => getComputedStyle(
       element.shadowRoot.querySelector(selector),
@@ -217,7 +220,7 @@ describe('embedded existing comparison view', () => {
     document.body.append(element);
     await element.updateComplete;
     const sheet = new CSSStyleSheet();
-    sheet.replaceSync(await (await fetch('/blocks/canvas/ew-comparison/ew-canvas-compare.css')).text());
+    sheet.replaceSync(await (await fetch('/blocks/shared/version/ew-canvas-compare.css')).text());
     element.shadowRoot.adoptedStyleSheets = [sheet];
 
     const split = element.shadowRoot.querySelector('.ew-cc-split');
