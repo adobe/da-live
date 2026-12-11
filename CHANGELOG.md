@@ -1,3 +1,10 @@
+## [1.46.2](https://github.com/adobe/da-live/compare/v1.46.1...v1.46.2) (2026-12-11)
+
+
+### Bug Fixes
+
+* **preview:** validate site origin parts in one shared module ([#1862](https://github.com/adobe/da-live/issues/1862)) ([4a7fd6c](https://github.com/adobe/da-live/commit/4a7fd6c855803306ca7d60662115653a2088424f))
+
 ## [1.46.1](https://github.com/adobe/da-live/compare/v1.46.0...v1.46.1) (2026-12-11)
 
 
