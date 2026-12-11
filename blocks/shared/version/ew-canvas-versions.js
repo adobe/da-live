@@ -27,7 +27,7 @@ const { VERSION_EVENT } = await import(`${getNx2()}/utils/version-events.js`);
 
 let toastPromise;
 function loadToast() {
-  toastPromise ??= import(`${getNx()}/blocks/shared/toast/toast.js`);
+  toastPromise ??= import(`${getNx2()}/blocks/shared/toast/toast.js`);
   return toastPromise;
 }
 
