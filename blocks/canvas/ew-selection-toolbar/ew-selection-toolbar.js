@@ -80,6 +80,7 @@ class EwSelectionToolbar extends LitElement {
     super.disconnectedCallback();
     this._unsubLinkPick?.();
     this._unsubToolPanelView?.();
+    document.removeEventListener('keydown', this._onLinkPickKeydown);
   }
 
   get _picker() { return this.shadowRoot?.querySelector('nx-picker'); }
@@ -269,6 +270,7 @@ class EwSelectionToolbar extends LitElement {
     this._linkDialogOpen = false;
     this._linkPicking = true;
     canvasBus.linkPickRequest.emit({});
+    document.addEventListener('keydown', this._onLinkPickKeydown);
     document.dispatchEvent(new CustomEvent(
       PANEL_EVENT.OPEN,
       { detail: { section: 'tools', id: 'files' } },
@@ -283,7 +285,16 @@ class EwSelectionToolbar extends LitElement {
     else if (this._pickPanelShown) this._onLinkPicked({ cancelled: true });
   }
 
+  // Skips Escapes already handled (e.g. clearing the panel's filter) or meant for a dialog.
+  _onLinkPickKeydown = (e) => {
+    if (e.key !== 'Escape' || e.defaultPrevented) return;
+    if (e.composedPath().some((el) => el.tagName === 'DIALOG')) return;
+    e.preventDefault();
+    this._onLinkPicked({ cancelled: true });
+  };
+
   _endLinkPick() {
+    document.removeEventListener('keydown', this._onLinkPickKeydown);
     this._linkPicking = false;
     canvasBus.linkPickRequest.emit(null);
   }

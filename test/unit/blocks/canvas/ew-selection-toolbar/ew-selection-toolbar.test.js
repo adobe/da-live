@@ -329,6 +329,19 @@ describe('ew-selection-toolbar buttons', () => {
       expect(request).to.equal('unset');
     });
 
+    it('cancels on Escape unless something else handled it', async () => {
+      const handled = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
+      handled.preventDefault();
+      document.body.dispatchEvent(handled);
+      expect(toolbar._linkPicking).to.be.true;
+
+      document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+      await toolbar.updateComplete;
+      expect(toolbar._linkPicking).to.be.false;
+      expect(toolbar.linkDialogOpen).to.be.true;
+      expect(dialog().href).to.equal('/typed');
+    });
+
     it('cancels, keeping the typed URL, once the panel leaves Browse', async () => {
       canvasBus.toolPanelViewState.emit('outline');
       expect(toolbar._linkPicking).to.be.true;
