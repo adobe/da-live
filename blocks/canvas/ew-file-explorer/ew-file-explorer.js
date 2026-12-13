@@ -1,11 +1,12 @@
 import { LitElement, html, nothing } from 'da-lit';
 import { getNx, getNx2, getNx2Api } from '../../../scripts/utils.js';
-import { listFolder, itemHashPath, getAemUrl } from '../../shared/daFiles.js';
+import { listFolder, itemHashPath, getAemUrl, getSitePath } from '../../shared/daFiles.js';
 import { iconPathForExt } from '../../shared/icons.js';
 import { EMPTY_DOC, fetchDaConfigs, getEditorConfigs } from '../../shared/utils.js';
 import getEditPath, { EDITOR, getConfiguredEditor, toEditorName } from '../../shared/da-file-item/edit-path.js';
 import getSheet from '../../shared/sheet.js';
 import { chatTurnCompleted } from '../../shared/chat-panel.js';
+import { canvasBus } from '../utils/canvas-bus.js';
 import '../../shared/da-name-dialog/da-name-dialog.js';
 
 const { loadStyle, hashChange } = await import(`${getNx()}/utils/utils.js`);
@@ -89,6 +90,7 @@ class EwFileExplorer extends LitElement {
     _matchingFolders: { state: true },
     _categoryCrawling: { state: true },
     _createDialog: { state: true },
+    _picking: { state: true },
   };
 
   _loadGen = 0;
@@ -98,6 +100,7 @@ class EwFileExplorer extends LitElement {
     this._category ??= 'all';
     this.shadowRoot.adoptedStyleSheets = [buttons, style];
     this._unsubHash = hashChange.subscribe((state) => this._onHashChange(state));
+    this._unsubLinkPick = canvasBus.linkPickRequest.subscribe((req) => { this._picking = !!req; });
     // Remove this listener and its cleanup once da-agent-based chat is removed.
     this._onAgentChange = ({ detail }) => {
       if (detail?.scope !== 'file') return;
@@ -116,6 +119,7 @@ class EwFileExplorer extends LitElement {
   disconnectedCallback() {
     super.disconnectedCallback();
     this._unsubHash?.();
+    this._unsubLinkPick?.();
     this._unsubChatTurn?.();
     document.removeEventListener(CHAT_EVENT.AGENT_CHANGE, this._onAgentChange);
     this._clearSearch();
@@ -359,6 +363,10 @@ class EwFileExplorer extends LitElement {
       this._toggle(item.pathKey, item.path);
       return;
     }
+    if (this._picking) {
+      if (item.ext === 'html') canvasBus.linkPickState.emit({ href: getSitePath(item) });
+      return;
+    }
     if (item.ext === 'link') return;
     const { editorConfs } = this._editorContext ?? {};
     const configured = getConfiguredEditor(item.path, editorConfs, '');
@@ -564,9 +572,10 @@ class EwFileExplorer extends LitElement {
   }) {
     const isDir = item.type === 'directory';
     const selected = !isDir && item.ext === 'html' && this._selectedPath === itemHashPath(item);
+    const unpickable = this._picking && !isDir && item.ext !== 'html';
 
     return html`
-      <div role="row" class="row${isDir ? '' : ' file'}${selected ? ' selected' : ''}"
+      <div role="row" class="row${isDir ? '' : ' file'}${selected ? ' selected' : ''}${unpickable ? ' unpickable' : ''}"
         style="--depth: ${depth}"
         tabindex="-1"
         aria-label="${hint ? `${item.name}, ${hint}` : item.name}"
@@ -575,6 +584,7 @@ class EwFileExplorer extends LitElement {
         aria-expanded="${isDir ? expanded : nothing}"
         aria-selected="${selected}"
         aria-description="${description || nothing}"
+        aria-disabled="${unpickable || nothing}"
         @click="${() => this._onItemClick(item)}">
         <div class="row-cell" role="gridcell">
           <svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><use href="${iconPathForExt(item.ext)}#icon"></use></svg>
@@ -709,6 +719,12 @@ class EwFileExplorer extends LitElement {
     const tree = buildTree(this._cache ?? {}, this._treeRoot);
 
     return html`<div class="ew-file-explorer">
+      ${this._picking ? html`
+        <div class="pick-banner" role="status">
+          <span>Select a page to link</span>
+          <button type="button" class="nx-btn-outline nx-btn-sm pick-cancel"
+            @click=${() => canvasBus.linkPickState.emit({ cancelled: true })}>Cancel</button>
+        </div>` : nothing}
       <div class="search-bar" @focusin="${() => this._warmCrawl()}">
         <nx-search variant="quiet" size="s" placeholder="Filter files" label="Filter files"
           .value="${this._searchTerm ?? ''}"

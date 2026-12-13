@@ -2,6 +2,7 @@
 import { expect } from '@esm-bundle/chai';
 import { sendKeys } from '@web/test-runner-commands';
 import { setNx } from '../../../../../scripts/utils.js';
+import { canvasBus } from '../../../../../blocks/canvas/utils/canvas-bus.js';
 import { CHAT_EVENT } from '../../../../fixtures/nx/utils/chat.js';
 import { axAll, axFocused, axTree } from '../../../helpers/ax-tree.js';
 import { treegridCalls } from '../../../../fixtures/nx2/blocks/shared/utils/treegrid-nav.js';
@@ -1178,6 +1179,65 @@ describe('EwFileExplorer', () => {
       const [first] = el.shadowRoot.querySelectorAll('[role="row"]');
       first.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, composed: true }));
       expect(treegridCalls.filter((c) => c.name === 'keydown').at(-1).args[1].root).to.equal(el.shadowRoot);
+    });
+  });
+
+  describe('link pick mode', () => {
+    let picked;
+    let unsub;
+
+    beforeEach(async () => {
+      el._org = 'org';
+      el._site = 'site';
+      el._treeRoot = '/org/site';
+      el._cache = {
+        '/org/site': [
+          { name: 'docs', path: '/org/site/docs' },
+          { name: 'page.html', path: '/org/site/page.html', ext: 'html' },
+          { name: 'data.json', path: '/org/site/data.json', ext: 'json' },
+        ],
+        '/org/site/docs': [
+          { name: 'index.html', path: '/org/site/docs/index.html', ext: 'html' },
+        ],
+      };
+      el._expanded = new Set(['org/site', 'org/site/docs']);
+      picked = [];
+      unsub = canvasBus.linkPickState.subscribe((d) => picked.push(d));
+      canvasBus.linkPickRequest.emit({});
+      await el.updateComplete;
+    });
+
+    afterEach(() => {
+      unsub();
+      canvasBus.linkPickRequest.emit(null);
+    });
+
+    const row = (name) => [...el.shadowRoot.querySelectorAll('[role="row"]')]
+      .find((r) => r.querySelector('.label').textContent.trim() === name);
+
+    it('picks pages as root-relative URLs instead of opening them', () => {
+      const { hash } = window.location;
+      row('page.html').click();
+      row('index.html').click();
+      expect(picked).to.deep.equal([{ href: '/page' }, { href: '/docs/' }]);
+      expect(window.location.hash).to.equal(hash);
+    });
+
+    it('ignores non-page files and keeps folders expandable', () => {
+      expect(row('data.json').getAttribute('aria-disabled')).to.equal('true');
+      row('data.json').click();
+      row('docs').click();
+      expect(picked).to.deep.equal([]);
+      expect(el._expanded.has('org/site/docs')).to.be.false;
+    });
+
+    it('cancels from the banner and leaves pick mode when the request ends', async () => {
+      el.shadowRoot.querySelector('.pick-cancel').click();
+      expect(picked).to.deep.equal([{ cancelled: true }]);
+      canvasBus.linkPickRequest.emit(null);
+      await el.updateComplete;
+      expect(el.shadowRoot.querySelector('.pick-banner')).to.be.null;
+      expect(row('data.json').hasAttribute('aria-disabled')).to.be.false;
     });
   });
 

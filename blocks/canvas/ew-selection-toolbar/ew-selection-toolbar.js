@@ -9,6 +9,7 @@ import {
   isImageNodeSelected,
 } from '../editor-utils/command-helpers.js';
 import { toolbarController } from '../editor-utils/toolbar-controller.js';
+import { canvasBus } from '../utils/canvas-bus.js';
 import {
   clearKeyboardFocus,
   focusFirstItem,
@@ -60,6 +61,7 @@ class EwSelectionToolbar extends LitElement {
     _linkHref: { state: true },
     _linkText: { state: true },
     _anchorTitle: { state: true },
+    _linkPicking: { state: true },
     _altDialogOpen: { state: true },
     _altText: { state: true },
     _hasAemAssets: { state: true },
@@ -69,6 +71,15 @@ class EwSelectionToolbar extends LitElement {
   connectedCallback() {
     super.connectedCallback();
     this.shadowRoot.adoptedStyleSheets = [styles];
+    const { linkPickState, toolPanelViewState } = canvasBus;
+    this._unsubLinkPick = linkPickState.subscribe((detail) => this._onLinkPicked(detail));
+    this._unsubToolPanelView = toolPanelViewState.subscribe((id) => this._onToolPanelView(id));
+  }
+
+  disconnectedCallback() {
+    super.disconnectedCallback();
+    this._unsubLinkPick?.();
+    this._unsubToolPanelView?.();
   }
 
   get _picker() { return this.shadowRoot?.querySelector('nx-picker'); }
@@ -113,6 +124,7 @@ class EwSelectionToolbar extends LitElement {
   get isInteracting() {
     return (this._picker?.open ?? false)
       || (this._altDialogOpen ?? false)
+      || (this._linkPicking ?? false)
       || this._menus.some((m) => m.open);
   }
 
@@ -243,6 +255,54 @@ class EwSelectionToolbar extends LitElement {
 
   get linkDialogOpen() { return this._linkDialogOpen ?? false; }
 
+  /* ---- Link picking (Browse panel) ---- */
+
+  // The dialog is modal, so it steps aside while the Browse panel is used to pick a page.
+  _onLinkDialogBrowse(e) {
+    const { href, text, title } = e.detail;
+    this._linkHref = href;
+    this._linkText = text;
+    this._anchorTitle = title;
+    const { state } = this.view;
+    this._pickOrigin = { doc: state.doc, selection: state.selection };
+    this._pickPanelShown = this._toolPanelView === 'files';
+    this._linkDialogOpen = false;
+    this._linkPicking = true;
+    canvasBus.linkPickRequest.emit({});
+    document.dispatchEvent(new CustomEvent(
+      PANEL_EVENT.OPEN,
+      { detail: { section: 'tools', id: 'files' } },
+    ));
+  }
+
+  // Closing the panel or switching away from Browse cancels the pick.
+  _onToolPanelView(id) {
+    this._toolPanelView = id;
+    if (!this._linkPicking) return;
+    if (id === 'files') this._pickPanelShown = true;
+    else if (this._pickPanelShown) this._onLinkPicked({ cancelled: true });
+  }
+
+  _endLinkPick() {
+    this._linkPicking = false;
+    canvasBus.linkPickRequest.emit(null);
+  }
+
+  _onLinkPicked(detail) {
+    if (!this._linkPicking) return;
+    this._endLinkPick();
+    if (detail?.href) this._linkHref = detail.href;
+    // Clicking in the panel can't move the editor selection, but clicking in the editor
+    // meanwhile can; restore it unless the document changed underneath.
+    const { doc, selection } = this._pickOrigin ?? {};
+    this._pickOrigin = null;
+    const { state } = this.view;
+    if (state.doc === doc && !state.selection.eq(selection)) {
+      this.view.dispatch(state.tr.setSelection(selection));
+    }
+    this._linkDialogOpen = true;
+  }
+
   /* ---- Alt text dialog ---- */
 
   openAltDialog() {
@@ -329,6 +389,11 @@ class EwSelectionToolbar extends LitElement {
   }
 
   /* ---- Rendering ---- */
+
+  willUpdate(changed) {
+    // A new editor view (e.g. another page opened) invalidates the pending link.
+    if (this._linkPicking && changed.has('view') && changed.get('view')) this._endLinkPick();
+  }
 
   updated(changed) {
     this._syncBlockTypePicker();
@@ -485,6 +550,8 @@ class EwSelectionToolbar extends LitElement {
         .href=${this._linkHref ?? ''}
         .text=${this._linkText ?? ''}
         .anchorTitle=${this._anchorTitle ?? ''}
+        browsable
+        @da-link-browse=${this._onLinkDialogBrowse}
         @da-link-submit=${this._onLinkDialogSubmit}
         @close=${this._closeLinkDialog}
       ></da-link-dialog>

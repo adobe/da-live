@@ -144,6 +144,25 @@ describe('da-link-dialog', () => {
     expect(el._urlError).to.equal('');
   });
 
+  it('shows a Browse button only when browsable', async () => {
+    await mount({ open: true });
+    expect(el.shadowRoot.querySelector('.link-browse')).to.be.null;
+    el.browsable = true;
+    await el.updateComplete;
+    expect(el.shadowRoot.querySelector('.link-browse')).to.exist;
+  });
+
+  it('emits da-link-browse with the values typed so far', async () => {
+    await mount({ open: true, browsable: true, showTitle: true });
+    let detail = null;
+    el.addEventListener('da-link-browse', (e) => { detail = e.detail; });
+    el.shadowRoot.querySelector('input[name="link-href"]').value = ' /draft ';
+    el.shadowRoot.querySelector('input[name="link-text"]').value = 'Text';
+    el.shadowRoot.querySelector('input[name="link-title"]').value = 'Tip';
+    el.shadowRoot.querySelector('.link-browse').click();
+    expect(detail).to.deep.equal({ href: '/draft', text: 'Text', title: 'Tip' });
+  });
+
   it('emits close when Cancel button is clicked', async () => {
     await mount({ open: true });
     let cancelled = false;
