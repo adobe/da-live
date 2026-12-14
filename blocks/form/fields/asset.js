@@ -814,15 +814,21 @@ class FormAsset extends LitElement {
    */
   _renderUrl() {
     const { base, stem, tail } = splitHrefForDisplay(this.value);
+    // The query can be long, as with delivery parameters. It gives way first, so the
+    // file name stays readable.
+    const queryStart = tail.search(/[?#]/);
+    const ext = queryStart === -1 ? tail : tail.slice(0, queryStart);
+    const query = queryStart === -1 ? '' : tail.slice(queryStart);
     const stemSpan = html`<span class="asset-url-stem">${stem}</span>`;
-    const tailSpan = html`<span class="asset-url-tail">${tail}</span>`;
+    const tailSpan = html`<span class="asset-url-tail">${ext}</span>`;
     const fileSpan = html`<span class="asset-url-file">${stemSpan}${tailSpan}</span>`;
+    const querySpan = query ? html`<span class="asset-url-query">${query}</span>` : nothing;
     // Only a file name with an extension stands alone. Other last segments, such as a
     // video's `play` or a query, need the URL before them to mean anything.
     const nameOnly = tail.startsWith('.');
     const baseSpan = nameOnly ? nothing : html`<span class="asset-url-base">${base}</span>`;
     return html`<span class="asset-url" title=${base + stem + tail}
-      >${baseSpan}${fileSpan}</span>`;
+      >${baseSpan}${fileSpan}${querySpan}</span>`;
   }
 
   /**

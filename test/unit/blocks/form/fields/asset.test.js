@@ -275,6 +275,8 @@ describe('ew-form-asset', () => {
   it('shows the file name with its delivery query, and the URL when there is no extension', async () => {
     const field = await mount({ value: 'https://x.test/as/hero.webp?preferwebp=true' });
     expect(query(field, '.asset-url').textContent).to.equal('hero.webp?preferwebp=true');
+    expect(query(field, '.asset-url-tail').textContent).to.equal('.webp');
+    expect(query(field, '.asset-url-query').textContent).to.equal('?preferwebp=true');
     field.value = 'https://x.test/is/image/acme/hero';
     await field.updateComplete;
     expect(query(field, '.asset-url').textContent).to.equal('https://x.test/is/image/acme/hero');

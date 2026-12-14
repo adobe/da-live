@@ -138,7 +138,8 @@
 /* Long URLs shorten only their path while the file name fits, so it stays readable. A file
    name wider than the row shortens its stem and keeps the extension. */
 .asset-url-base,
-.asset-url-stem {
+.asset-url-stem,
+.asset-url-query {
   min-width: 0;
   overflow: hidden;
   white-space: nowrap;
