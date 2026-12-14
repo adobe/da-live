@@ -1,5 +1,5 @@
 import { fetchDaConfigs, getFirstSheet } from './utils.js';
-import { isValidSiteIdentifier } from '../../scripts/utils.js';
+import { getSiteOrigin, isValidSiteIdentifier } from './site-origin.js';
 
 /** The hostname form used by both the preview proxy and AEM delivery hosts. */
 export function normalizeBranch(branch = 'main') {
@@ -7,14 +7,11 @@ export function normalizeBranch(branch = 'main') {
 }
 
 export function getPreviewOrigin(org, repo, branch = 'main') {
-  if (!isValidSiteIdentifier(org) || !isValidSiteIdentifier(repo)) {
-    throw new Error('Invalid site context');
-  }
   const hostname = window?.location?.hostname ?? '';
   const domain = hostname.endsWith('aem.page') || hostname.endsWith('localhost')
     ? 'stage-preview.da.live'
     : 'preview.da.live';
-  return `https://${normalizeBranch(branch)}--${repo}--${org}.${domain}`;
+  return getSiteOrigin({ org, site: repo, ref: normalizeBranch(branch), domain });
 }
 
 export async function fetchWysiwygBranch({ org, site, path }) {

@@ -1,3 +1,45 @@
+# [1.47.0](https://github.com/adobe/da-live/compare/v1.46.4...v1.47.0) (2026-12-14)
+
+
+### Features
+
+* redesign the asset picker widget ([#1855](https://github.com/adobe/da-live/issues/1855)) ([62b0d24](https://github.com/adobe/da-live/commit/62b0d24cab40e0b2120cb2a367bd988a5be4f2a7))
+
+## [1.46.4](https://github.com/adobe/da-live/compare/v1.46.3...v1.46.4) (2026-12-14)
+
+
+### Bug Fixes
+
+* wait for the preview origin before requesting asset previews ([#1856](https://github.com/adobe/da-live/issues/1856)) ([7f586c5](https://github.com/adobe/da-live/commit/7f586c5ac0ea9da36d326a202ae54273d934165c))
+
+## [1.46.3](https://github.com/adobe/da-live/compare/v1.46.2...v1.46.3) (2026-12-11)
+
+
+### Bug Fixes
+
+* **edit:** skip enforced preflight for sheets and configs ([#1876](https://github.com/adobe/da-live/issues/1876)) ([ed5e062](https://github.com/adobe/da-live/commit/ed5e0626dcbed3852ab3cd73081f0f4c69e9142b))
+
+## [1.46.2](https://github.com/adobe/da-live/compare/v1.46.1...v1.46.2) (2026-12-11)
+
+
+### Bug Fixes
+
+* **preview:** validate site origin parts in one shared module ([#1862](https://github.com/adobe/da-live/issues/1862)) ([4a7fd6c](https://github.com/adobe/da-live/commit/4a7fd6c855803306ca7d60662115653a2088424f))
+
+## [1.46.1](https://github.com/adobe/da-live/compare/v1.46.0...v1.46.1) (2026-12-11)
+
+
+### Bug Fixes
+
+* **canvas:** refresh the assets rail brief when content changed since it rendered ([#1872](https://github.com/adobe/da-live/issues/1872)) ([ef175a6](https://github.com/adobe/da-live/commit/ef175a631c1fcaad2b94b01e24a026683289d2cb))
+
+# [1.46.0](https://github.com/adobe/da-live/compare/v1.45.1...v1.46.0) (2026-12-11)
+
+
+### Features
+
+* **canvas:** send content advisor brief from the AEM assets pickers ([#1864](https://github.com/adobe/da-live/issues/1864)) ([8c573a2](https://github.com/adobe/da-live/commit/8c573a2a821b9955389aa12567c767c437d4be6f))
+
 ## [1.45.1](https://github.com/adobe/da-live/compare/v1.45.0...v1.45.1) (2026-12-10)
 
 
