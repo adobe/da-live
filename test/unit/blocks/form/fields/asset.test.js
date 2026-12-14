@@ -25,7 +25,7 @@ const aem = (overrides = {}) => source({ id: 'aem-assets', label: 'AEM Assets', 
 
 async function mount(options = {}) {
   const field = document.createElement('ew-form-asset');
-  Object.assign(field, { label: 'Hero image', assetType: 'image', sources: [upload(), aem()], ...options });
+  Object.assign(field, { label: 'Hero image', assetType: 'image', sources: [upload(), aem()], previewOrigin: 'https://main--site--org.aem.page', ...options });
   document.body.append(field);
   mounted.push(field);
   await field.updateComplete;
@@ -54,6 +54,7 @@ const query = (field, selector) => field.shadowRoot.querySelector(selector);
 const button = (field, name) => [...field.shadowRoot.querySelectorAll('button')]
   .find((element) => element.textContent.trim() === name || element.getAttribute('aria-label') === name);
 const menu = (field) => query(field, 'nx-menu');
+const option = (field, id) => query(field, `.asset-option[data-source="${id}"]`);
 const box = (field) => query(field, '.asset');
 const heightOf = (element) => element.getBoundingClientRect().height;
 const message = (field) => query(field, '.form-field-error, .form-field-description');
@@ -85,41 +86,55 @@ function answerFilePicker(field, file) {
 }
 
 describe('ew-form-asset', () => {
-  it('shows the label, required marker and an empty row', async () => {
+  it('shows the label and required marker', async () => {
     const field = await mount({ required: true });
     expect(query(field, 'label').textContent).to.include('Hero image');
     expect(query(field, '.form-required')).to.exist;
-    expect(query(field, '.asset-placeholder').textContent).to.equal('No asset selected');
     expect(query(field, 'nx-dialog')).to.equal(null);
   });
 
-  it('offers every available source in a menu anchored to the trigger end', async () => {
+  it('offers every available source in a menu of the empty field', async () => {
     const field = await mount();
     expect(menu(field).items).to.deep.equal([
-      { id: 'upload', label: 'Upload' },
-      { id: 'aem-assets', label: 'AEM Assets' },
+      { id: 'upload', label: 'Upload', icon: 'upload' },
+      { id: 'aem-assets', label: 'Browse AEM Assets', icon: 'cloud' },
     ]);
     expect(menu(field).getAttribute('placement')).to.equal('below-end');
+    expect(query(field, '.asset-hint').textContent.trim()).to.equal('Drag and drop here or');
+    expect(query(field, '.asset-option-label').textContent.trim()).to.equal('Select');
+  });
+
+  it('exposes the menu state on the button inside the select trigger', async () => {
+    const field = await mount();
+    const trigger = query(field, 'ew-form-button[slot="trigger"]');
+    // The real `nx-menu` sets these on its slotted trigger.
+    trigger.setAttribute('aria-haspopup', 'menu');
+    trigger.setAttribute('aria-expanded', 'false');
+    await trigger.updateComplete;
+    const inner = trigger.shadowRoot.querySelector('button');
+    expect(inner.getAttribute('aria-haspopup')).to.equal('menu');
+    expect(inner.getAttribute('aria-expanded')).to.equal('false');
   });
 
   it('opens a single source directly', async () => {
     const select = sinon.fake.resolves(CANCELLED);
     const field = await mount({ sources: [aem({ select })] });
     expect(menu(field)).to.equal(null);
-    button(field, 'Select').click();
+    query(field, '.asset-option').click();
     await settle(field);
     expect(select.calledOnce).to.be.true;
   });
 
   it('waits for sources to load without explaining anything yet', async () => {
     const field = await mount({ sources: undefined });
-    expect(button(field, 'Select').disabled).to.be.true;
+    expect(query(field, '.asset-empty-row')).to.exist;
+    expect(query(field, '.asset-source-trigger')).to.equal(null);
     expect(message(field)).to.equal(null);
   });
 
-  it('disables Select and explains why when no source is available', async () => {
+  it('shows nothing to select and explains why when no source is available', async () => {
     const field = await mount({ sources: [] });
-    expect(button(field, 'Select').disabled).to.be.true;
+    expect(query(field, '.asset-source-trigger')).to.equal(null);
     expect(message(field).textContent).to.equal('No source is available for this field.');
   });
 
@@ -132,7 +147,7 @@ describe('ew-form-asset', () => {
     const select = sinon.fake.resolves(CANCELLED);
     const field = await mount({ assetType: 'file', sources: [imageUpload(), aem({ select })] });
     expect(menu(field)).to.equal(null);
-    button(field, 'Select').click();
+    query(field, '.asset-option').click();
     await settle(field);
     expect(select.calledOnce).to.be.true;
   });
@@ -140,65 +155,81 @@ describe('ew-form-asset', () => {
   it('tells the source which asset type the field takes', async () => {
     const select = sinon.fake.resolves(CANCELLED);
     const field = await mount({ assetType: 'image', sources: [aem({ select })] });
-    button(field, 'Select').click();
+    query(field, '.asset-option').click();
     await settle(field);
     expect(select.firstCall.args[0]).to.deep.equal({ assetType: 'image' });
   });
 
   it('explains that files need AEM Assets when it is not set up', async () => {
     const field = await mount({ assetType: 'file', sources: [imageUpload()] });
-    expect(button(field, 'Select').disabled).to.be.true;
+    expect(query(field, '.asset-source-trigger')).to.equal(null);
     expect(message(field).textContent)
       .to.equal('Files can only be selected from AEM Assets, which is not set up for this site.');
   });
 
-  it('starts as a single row and expands to the preview panel for an image', async () => {
+  it('is 64px high as a short card and expands to the preview panel for an image', async () => {
     const field = await mount();
-    const emptyBox = heightOf(box(field));
+    expect(heightOf(box(field))).to.equal(64);
+    expect(field.hasAttribute('compact')).to.be.true;
     expect(query(field, '.asset-preview')).to.equal(null);
-    expect(box(field).classList.contains('has-preview')).to.be.false;
-    expect(emptyBox).to.be.lessThan(100);
     field.value = './media_abc.png';
     await field.updateComplete;
-    expect(query(field, '.asset-preview')).to.exist;
+    expect(query(field, '.asset-file-type')).to.exist;
+    expect(field.hasAttribute('compact')).to.be.false;
+    expect(box(field).classList.contains('has-preview')).to.be.true;
     expect(heightOf(box(field))).to.be.greaterThan(200);
   });
 
-  it('keeps a file field as a single row, even for an image', async () => {
+  it('keeps a file field a short card with a file icon, even for an image', async () => {
     const field = await mount({ assetType: 'file', value: './media_abc.png' });
-    expect(query(field, '.asset-preview')).to.equal(null);
+    expect(query(field, '.asset-preview-icon')).to.exist;
+    expect(query(field, '.asset-preview img')).to.equal(null);
     expect(box(field).classList.contains('has-preview')).to.be.false;
-    expect(heightOf(box(field))).to.be.lessThan(100);
-    expect(query(field, '.asset-url').textContent).to.equal('./media_abc.png');
+    expect(heightOf(box(field))).to.equal(64);
+    expect(query(field, '.asset-preview').getBoundingClientRect().width).to.equal(28);
+    expect(query(field, '.asset-url').textContent).to.equal('media_abc.png');
+    expect(query(field, '.asset-url').title).to.equal('./media_abc.png');
   });
 
-  it('keeps an image field as a single row while its value has an error', async () => {
+  it('keeps an image field a short card while its value has an error', async () => {
     const field = await mount({ value: 'not a url', error: 'The source is not valid.' });
-    expect(query(field, '.asset-preview')).to.equal(null);
+    expect(query(field, '.asset-preview-icon')).to.exist;
     expect(box(field).classList.contains('has-preview')).to.be.false;
+    expect(heightOf(box(field))).to.equal(64);
   });
 
   it('shows a generic file label in the panel when the picked image name has no extension', async () => {
     const select = sinon.fake.resolves({ href: 'https://x.test/hero.png', name: 'Hero' });
     const field = await mount({ sources: [aem({ select })] });
-    button(field, 'Select').click();
+    query(field, '.asset-option').click();
     await settle(field);
     expect(query(field, '.asset-file-type').textContent).to.equal('file');
   });
 
-  it('collapses to the file row when an image preview fails to load', async () => {
+  it('collapses to the short card when an image preview fails to load', async () => {
     const field = await mount({ value: 'https://x.test/missing.png' });
     const img = query(field, '.asset-preview img');
     await new Promise((resolve) => { img.addEventListener('error', resolve, { once: true }); });
     await field.updateComplete;
-    expect(query(field, '.asset-preview')).to.equal(null);
-    expect(query(field, '.asset-url').textContent).to.equal('https://x.test/missing.png');
+    expect(query(field, '.asset-preview img')).to.equal(null);
+    expect(query(field, '.asset-preview-icon')).to.exist;
+    expect(heightOf(box(field))).to.equal(64);
+    expect(query(field, '.asset-url').textContent).to.equal('missing.png');
+  });
+
+  it('requests no preview before the preview origin is known', async () => {
+    const field = await mount({ value: 'https://x.test/photo.png', previewOrigin: undefined });
+    const before = query(field, '.asset-preview img');
+    field.previewOrigin = 'https://main--site--org.aem.page';
+    await field.updateComplete;
+    expect(before).to.equal(null);
+    expect(query(field, '.asset-preview img').getAttribute('src')).to.equal('https://x.test/photo.png');
   });
 
   it('shows the stored URL with Copy, Replace and Remove as icons in the row', async () => {
     const field = await mount({ assetType: 'file', value: 'https://x.test/files/data%20sheet.pdf' });
     const row = query(field, '.asset-row');
-    expect(query(field, '.asset-url').textContent).to.equal('https://x.test/files/data sheet.pdf');
+    expect(query(field, '.asset-url').textContent).to.equal('data sheet.pdf');
     expect(query(field, '.asset-url').title).to.equal('https://x.test/files/data sheet.pdf');
     expect(menu(field).querySelector('[slot="trigger"]').getAttribute('aria-label')).to.equal('Replace');
     expect(row.contains(menu(field))).to.be.true;
@@ -215,37 +246,52 @@ describe('ew-form-asset', () => {
     expect(row.contains(query(field, '.asset-copy'))).to.be.true;
   });
 
-  it('offers only a quiet Select button in an empty field', async () => {
+  it('offers only the select action in an empty field', async () => {
     const field = await mount();
-    expect(button(field, 'Select').classList.contains('asset-select')).to.be.true;
     expect(button(field, 'Replace')).to.equal(undefined);
     expect(button(field, 'Remove')).to.equal(undefined);
     expect(query(field, '.asset-copy')).to.equal(null);
   });
 
-  it('cuts only the path of a long URL while the whole file name stays readable', async () => {
+  it('shows the file name of an image, with the whole URL as its title', async () => {
     const href = `https://content.da.live/${'org/site/players/'.repeat(4)}.sample/racket.jpg`;
     const field = await mount({ value: href });
-    const base = query(field, '.asset-url-base');
-    const stem = query(field, '.asset-url-stem');
-    const tail = query(field, '.asset-url-tail');
-    expect(base.scrollWidth).to.be.greaterThan(base.clientWidth);
-    expect(stem.textContent).to.equal('racket');
-    expect(stem.scrollWidth).to.equal(stem.clientWidth);
-    expect(tail.textContent).to.equal('.jpg');
-    expect(tail.scrollWidth).to.equal(tail.clientWidth);
+    const url = query(field, '.asset-url');
+    expect(url.textContent).to.equal('racket.jpg');
+    expect(url.title).to.equal(href);
+    expect(query(field, '.asset-url-base')).to.equal(null);
   });
 
-  it('cuts a long URL in its path and file name but keeps the extension visible', async () => {
+  it('shows the whole text of a value that has no file name', async () => {
+    const field = await mount({ value: 'https://x.test/folder/' });
+    expect(query(field, '.asset-url').textContent).to.equal('https://x.test/folder/');
+  });
+
+  it('keeps the URL before a query without a file name', async () => {
+    const field = await mount({ value: 'https://x.test/folder/?v=1' });
+    expect(query(field, '.asset-url').textContent).to.equal('https://x.test/folder/?v=1');
+  });
+
+  it('shows the file name with its delivery query, and the URL when there is no extension', async () => {
+    const field = await mount({ value: 'https://x.test/as/hero.webp?preferwebp=true' });
+    expect(query(field, '.asset-url').textContent).to.equal('hero.webp?preferwebp=true');
+    expect(query(field, '.asset-url-tail').textContent).to.equal('.webp');
+    expect(query(field, '.asset-url-query').textContent).to.equal('?preferwebp=true');
+    field.value = 'https://x.test/is/image/acme/hero';
+    await field.updateComplete;
+    expect(query(field, '.asset-url').textContent).to.equal('https://x.test/is/image/acme/hero');
+  });
+
+  it('shows only the file name on a file field and keeps its extension visible when cut', async () => {
     const longName = `${'very-long-file-name-'.repeat(10)}final.pdf`;
     const href = `https://x.test/${'folder/'.repeat(10)}${longName}`;
     const field = await mount({ assetType: 'file', value: href });
     const url = query(field, '.asset-url');
     const stem = query(field, '.asset-url-stem');
     const tail = query(field, '.asset-url-tail');
-    expect(url.textContent).to.equal(href);
+    expect(url.textContent).to.equal(longName);
     expect(url.title).to.equal(href);
-    expect(query(field, '.asset-url-base').clientWidth).to.be.lessThan(40);
+    expect(query(field, '.asset-url-base')).to.equal(null);
     expect(stem.scrollWidth).to.be.greaterThan(stem.clientWidth);
     expect(tail.textContent).to.equal('.pdf');
     expect(tail.getBoundingClientRect().right).to.be.at.most(url.getBoundingClientRect().right);
@@ -279,7 +325,7 @@ describe('ew-form-asset', () => {
   });
 
   it('resolves Media Bus previews against the preview origin once it is known', async () => {
-    const field = await mount({ value: './media_a.png' });
+    const field = await mount({ value: './media_a.png', previewOrigin: undefined });
     expect(query(field, '.asset-preview img')).to.equal(null);
     field.previewOrigin = 'https://main--site--example.preview.da.live';
     await field.updateComplete;
@@ -294,13 +340,107 @@ describe('ew-form-asset', () => {
     const input = answerFilePicker(field, pdf);
     const changes = recordChanges(field);
 
-    button(field, 'Select').click();
+    query(field, '.asset-option').click();
     await settle(field);
 
     expect(input.accept).to.equal('image/png,application/pdf');
     expect(select.calledOnceWith(sinon.match({ file: pdf }))).to.be.true;
     expect(changes).to.deep.equal(['https://x.test/spec.pdf']);
-    expect(query(field, '.asset-url').textContent).to.equal('https://x.test/spec.pdf');
+    expect(query(field, '.asset-url').textContent).to.equal('spec.pdf');
+  });
+
+  describe('drop zone', () => {
+    const png = () => new File(['png'], 'hero.png', { type: 'image/png' });
+
+    function drag(field, type, files = [png()]) {
+      const transfer = new DataTransfer();
+      files.forEach((file) => transfer.items.add(file));
+      const init = { dataTransfer: transfer, bubbles: true, cancelable: true, composed: true };
+      const event = new DragEvent(type, init);
+      box(field).dispatchEvent(event);
+      return event;
+    }
+
+    it('highlights the field while a file is dragged over it and clears it on leave', async () => {
+      const field = await mount();
+      expect(drag(field, 'dragover').defaultPrevented).to.be.true;
+      await field.updateComplete;
+      expect(box(field).classList.contains('is-dragging')).to.be.true;
+      drag(field, 'dragleave');
+      await field.updateComplete;
+      expect(box(field).classList.contains('is-dragging')).to.be.false;
+    });
+
+    it('uploads a dropped file without opening the file picker', async () => {
+      const file = png();
+      const select = sinon.fake.resolves({ href: 'https://x.test/hero.png', name: 'hero.png' });
+      const field = await mount({ sources: [upload({ select }), aem()] });
+      const input = answerFilePicker(field, undefined);
+      const changes = recordChanges(field);
+
+      drag(field, 'drop', [file]);
+      await settle(field);
+
+      expect(input.click.called).to.be.false;
+      expect(select.calledOnceWith(sinon.match({ file }))).to.be.true;
+      expect(changes).to.deep.equal(['https://x.test/hero.png']);
+      expect(box(field).classList.contains('is-dragging')).to.be.false;
+    });
+
+    it('replaces the value of a filled field', async () => {
+      const select = sinon.fake.resolves({ href: 'https://x.test/new.png', name: 'new.png' });
+      const field = await mount({ value: 'https://x.test/old.png', sources: [upload({ select })] });
+      drag(field, 'drop');
+      await settle(field);
+      expect(field.value).to.equal('https://x.test/new.png');
+    });
+
+    it('shows the error of the upload source for a dropped file it refuses', async () => {
+      const select = sinon.fake.resolves({ error: 'This file type is not supported.' });
+      const field = await mount({ sources: [upload({ select })] });
+      drag(field, 'drop');
+      await settle(field);
+      expect(message(field).textContent).to.equal('This file type is not supported.');
+      expect(field.value).to.not.be.ok;
+    });
+
+    it('ignores drags that carry no files', async () => {
+      const field = await mount();
+      const event = new DragEvent('dragover', { dataTransfer: new DataTransfer(), bubbles: true, cancelable: true });
+      box(field).dispatchEvent(event);
+      expect(event.defaultPrevented).to.be.false;
+    });
+
+    it('offers no drop on read-only fields', async () => {
+      const field = await mount({ disabled: true });
+      expect(drag(field, 'dragover').defaultPrevented).to.be.false;
+    });
+
+    it('offers no drop without an upload source', async () => {
+      const field = await mount({ sources: [aem()] });
+      expect(query(field, '.asset-hint')).to.equal(null);
+      expect(drag(field, 'dragover').defaultPrevented).to.be.false;
+    });
+
+    it('offers no drop while a selection is pending', async () => {
+      const { select, resolve } = deferredSelect();
+      const field = await mount({ sources: [upload({ select })] });
+      drag(field, 'drop');
+      await field.updateComplete;
+      expect(drag(field, 'dragover').defaultPrevented).to.be.false;
+
+      resolve(CANCELLED);
+      await settle(field);
+    });
+
+    it('marks only the fields that take drops with a dashed card', async () => {
+      const droppable = await mount();
+      const noUpload = await mount({ sources: [aem()] });
+      const readOnly = await mount({ disabled: true });
+      expect(box(droppable).classList.contains('accepts-drop')).to.be.true;
+      expect(box(noUpload).classList.contains('accepts-drop')).to.be.false;
+      expect(box(readOnly).classList.contains('accepts-drop')).to.be.false;
+    });
   });
 
   it('does nothing when the file picker is cancelled', async () => {
@@ -308,14 +448,14 @@ describe('ew-form-asset', () => {
     const field = await mount({ sources: [upload({ select })] });
     answerFilePicker(field, undefined);
     const changes = recordChanges(field);
-    button(field, 'Select').click();
+    query(field, '.asset-option').click();
     await settle(field);
     expect(select.called).to.be.false;
     expect(changes).to.deep.equal([]);
     expect(query(field, '[role="alert"]')).to.equal(null);
   });
 
-  it('commits only a finished result and shows progress meanwhile', async () => {
+  it('commits only a finished result and disables the actions meanwhile', async () => {
     const { select: pendingSelect, resolve } = deferredSelect();
     const field = await mount({
       value: './media_old.png',
@@ -324,7 +464,6 @@ describe('ew-form-asset', () => {
     const changes = recordChanges(field);
     await pick(field, 'aem-assets');
     expect(field.value).to.equal('./media_old.png');
-    expect(query(field, '.asset-source-trigger .nx-loading-spinner[aria-hidden="true"]')).to.exist;
     expect(button(field, 'Replace').disabled).to.be.true;
     expect(button(field, 'Remove').disabled).to.be.true;
     expect(button(field, 'Copy URL').disabled).to.be.false;
@@ -332,7 +471,6 @@ describe('ew-form-asset', () => {
     resolve({ href: 'https://x.test/new.pdf', name: 'new.pdf' });
     await settle(field);
     expect(changes).to.deep.equal(['https://x.test/new.pdf']);
-    expect(query(field, '.nx-loading-spinner')).to.equal(null);
   });
 
   it('announces progress from a status outside the buttons and the busy group', async () => {
@@ -352,29 +490,36 @@ describe('ew-form-asset', () => {
     expect(status.textContent).to.equal('');
   });
 
-  it('shows progress inside the Select button without moving it', async () => {
+  it('disables the chosen option and shows a spinner while its selection is pending', async () => {
     const { select: pendingSelect, resolve } = deferredSelect();
-    const field = await mount({ sources: [upload(), aem({ select: pendingSelect })] });
-    const select = query(field, '.asset-select');
-    const before = select.getBoundingClientRect();
-    await pick(field, 'aem-assets');
+    const field = await mount({ sources: [aem({ select: pendingSelect })] });
+    expect(query(field, '.nx-loading-spinner')).to.equal(null);
+    option(field, 'aem-assets').click();
+    await field.updateComplete;
+    expect(option(field, 'aem-assets').disabled).to.be.true;
+    expect(option(field, 'aem-assets').querySelector('.nx-loading-spinner')).to.exist;
+    // The label stays a direct child, so the button keeps its slotted icon styles.
+    expect(option(field, 'aem-assets').querySelector(':scope > .asset-option-label')).to.exist;
+    expect(box(field).getAttribute('aria-busy')).to.equal('true');
 
-    const pending = query(field, '.asset-select');
-    const after = pending.getBoundingClientRect();
-    const spinner = pending.querySelector('.nx-loading-spinner');
-    const center = ({ left, top, width, height }) => [left + width / 2, top + height / 2];
-    const [spinnerX, spinnerY] = center(spinner.getBoundingClientRect());
-    const [buttonX, buttonY] = center(after);
-    expect(pending.disabled).to.be.true;
-    expect([after.left, after.width, after.height])
-      .to.deep.equal([before.left, before.width, before.height]);
-    expect(Math.abs(spinnerX - buttonX)).to.be.below(1);
-    expect(Math.abs(spinnerY - buttonY)).to.be.below(1);
+    resolve(CANCELLED);
+    await settle(field);
+    expect(option(field, 'aem-assets').disabled).to.be.false;
+    expect(query(field, '.nx-loading-spinner')).to.equal(null);
+  });
+
+  it('shows a spinner on the replace button of a filled field while it is pending', async () => {
+    const { select: pendingSelect, resolve } = deferredSelect();
+    const field = await mount({
+      value: 'https://x.test/old.png',
+      sources: [upload(), aem({ select: pendingSelect })],
+    });
+    await pick(field, 'aem-assets');
+    expect(button(field, 'Replace').querySelector('.nx-loading-spinner')).to.exist;
 
     resolve(CANCELLED);
     await settle(field);
     expect(query(field, '.nx-loading-spinner')).to.equal(null);
-    expect(query(field, '.asset-select').disabled).to.be.false;
   });
 
   it('keeps the old value when a source cancels, reports an error or throws', async () => {
@@ -407,7 +552,7 @@ describe('ew-form-asset', () => {
 
   it('rejects a result without a usable URL', async () => {
     const field = await mount({ sources: [aem({ select: async () => ({ name: 'hero.png' }) })] });
-    button(field, 'Select').click();
+    query(field, '.asset-option').click();
     await settle(field);
     expect(query(field, '[role="alert"]').textContent).to.equal('The selected file did not return a usable URL.');
     expect(field.value).to.equal(undefined);
@@ -417,7 +562,7 @@ describe('ew-form-asset', () => {
     const { select: pendingSelect, resolve } = deferredSelect();
     const field = await mount({ sources: [aem({ select: pendingSelect })] });
     const changes = recordChanges(field);
-    button(field, 'Select').click();
+    query(field, '.asset-option').click();
     await field.updateComplete;
 
     field.value = 'https://x.test/moved-item.pdf';
@@ -427,8 +572,7 @@ describe('ew-form-asset', () => {
 
     expect(changes).to.deep.equal([]);
     expect(field.value).to.equal('https://x.test/moved-item.pdf');
-    expect(query(field, '.asset-url').textContent).to.equal('https://x.test/moved-item.pdf');
-    expect(query(field, '.nx-loading-spinner')).to.equal(null);
+    expect(query(field, '.asset-url').textContent).to.equal('moved-item.pdf');
   });
 
   it('asks for confirmation and keeps the value on Cancel', async () => {
@@ -468,8 +612,8 @@ describe('ew-form-asset', () => {
     await settle(field);
     expect(query(field, 'nx-dialog')).to.equal(null);
     expect(changes).to.deep.equal([undefined]);
-    expect(query(field, '.asset-placeholder')).to.exist;
-    expect(field.shadowRoot.activeElement).to.equal(button(field, 'Select'));
+    expect(query(field, '.asset-empty-row')).to.exist;
+    expect(field.shadowRoot.activeElement).to.equal(query(field, '.asset-source-trigger'));
   });
 
   describe('alt text', () => {
@@ -556,7 +700,7 @@ describe('ew-form-asset', () => {
     it('takes the alt text of a selected image from its source', async () => {
       const select = sinon.fake.resolves({ href: './media_new.png', name: 'new.png', alt: 'A runner' });
       const field = await mount({ acceptsAltText: true, sources: [aem({ select })] });
-      button(field, 'Select').click();
+      query(field, '.asset-option').click();
       await settle(field);
       expect(field.altText).to.equal('A runner');
     });
@@ -574,7 +718,7 @@ describe('ew-form-asset', () => {
     it('takes no alt text on a field without it, such as a file field', async () => {
       const select = sinon.fake.resolves({ href: './media_new.png', name: 'new.png', alt: 'A runner' });
       const field = await mount({ sources: [aem({ select })] });
-      button(field, 'Select').click();
+      query(field, '.asset-option').click();
       await settle(field);
       expect(field.altText).to.equal(undefined);
     });
@@ -664,7 +808,7 @@ describe('ew-form-asset', () => {
     const { select: pendingSelect, resolve } = deferredSelect();
     const field = await mount({ sources: [aem({ select: pendingSelect })] });
     const changes = recordChanges(field);
-    button(field, 'Select').click();
+    query(field, '.asset-option').click();
     field.remove();
     resolve({ href: './media_late.png' });
     await nextTask();
