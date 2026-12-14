@@ -187,15 +187,17 @@
   cursor: not-allowed;
 }
 
-/* A busy trigger keeps its size, because its content stays in the layout under the spinner. */
+/*
+ * A busy trigger keeps its size, because its content stays in the layout under the spinner.
+ * The content is hidden with opacity, so the label still names the button.
+ */
 .asset-source-trigger.is-pending {
   position: relative;
   opacity: 1;
   cursor: progress;
 
-  .asset-trigger-content {
-    display: contents;
-    visibility: hidden;
+  > :not(.nx-loading-spinner) {
+    opacity: 0;
   }
 
   .nx-loading-spinner {

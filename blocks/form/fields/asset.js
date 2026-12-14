@@ -606,8 +606,7 @@ class FormAsset extends LitElement {
     if (!this._pending) {
       return content;
     }
-    return html`<span class="asset-trigger-content">${content}</span>
-      <span class="nx-loading-spinner" aria-hidden="true"></span>`;
+    return html`${content}<span class="nx-loading-spinner" aria-hidden="true"></span>`;
   }
 
   /**
@@ -674,8 +673,10 @@ class FormAsset extends LitElement {
   _renderDropHint() {
     const iconName = this.assetType === 'image' ? 'image' : 'file';
     return html`
-      <span class="asset-hint">${icon(iconName, 'asset-hint-icon')}${LABELS.dropHint}</span>
-      <span class="asset-or">${LABELS.or}</span>
+      <span class="asset-hint">
+        ${icon(iconName, 'asset-hint-icon')}
+        <span class="asset-hint-text">${LABELS.dropHint} ${LABELS.or}</span>
+      </span>
     `;
   }
 

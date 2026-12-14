@@ -100,7 +100,7 @@ describe('ew-form-asset', () => {
       { id: 'aem-assets', label: 'Browse AEM Assets', icon: 'cloud' },
     ]);
     expect(menu(field).getAttribute('placement')).to.equal('below-end');
-    expect(query(field, '.asset-hint').textContent.trim()).to.equal('Drag and drop here');
+    expect(query(field, '.asset-hint').textContent.trim()).to.equal('Drag and drop here or');
     expect(query(field, '.asset-option-label').textContent.trim()).to.equal('Select');
   });
 
@@ -270,6 +270,14 @@ describe('ew-form-asset', () => {
   it('keeps the URL before a query without a file name', async () => {
     const field = await mount({ value: 'https://x.test/folder/?v=1' });
     expect(query(field, '.asset-url').textContent).to.equal('https://x.test/folder/?v=1');
+  });
+
+  it('shows the file name with its delivery query, and the URL when there is no extension', async () => {
+    const field = await mount({ value: 'https://x.test/as/hero.webp?preferwebp=true' });
+    expect(query(field, '.asset-url').textContent).to.equal('hero.webp?preferwebp=true');
+    field.value = 'https://x.test/is/image/acme/hero';
+    await field.updateComplete;
+    expect(query(field, '.asset-url').textContent).to.equal('https://x.test/is/image/acme/hero');
   });
 
   it('shows only the file name on a file field and keeps its extension visible when cut', async () => {
@@ -488,6 +496,8 @@ describe('ew-form-asset', () => {
     await field.updateComplete;
     expect(option(field, 'aem-assets').disabled).to.be.true;
     expect(option(field, 'aem-assets').querySelector('.nx-loading-spinner')).to.exist;
+    // The label stays a direct child, so the button keeps its slotted icon styles.
+    expect(option(field, 'aem-assets').querySelector(':scope > .asset-option-label')).to.exist;
     expect(box(field).getAttribute('aria-busy')).to.equal('true');
 
     resolve(CANCELLED);
