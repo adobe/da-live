@@ -37,7 +37,8 @@ async function showError(text) {
 }
 
 /**
- * Connects the version history to the editor it serves; set it as the `adapter` property.
+ * Connects the version history to the editor it serves. Set it as the `adapter` field before
+ * the element connects; it is read once and is not reactive.
  * A snapshot is whatever `loadVersion` returns for an entry; the element only passes it
  * back to the adapter.
  * @typedef {object} VersionAdapter
@@ -58,7 +59,6 @@ async function showError(text) {
 class EwCanvasVersions extends LitElement {
   static properties = {
     path: { type: String },
-    adapter: { attribute: false },
     _filter: { state: true },
     _imsEmail: { state: true },
     _versions: { state: true },
@@ -78,7 +78,7 @@ class EwCanvasVersions extends LitElement {
     this._filter = 'all';
     const { adapter } = this;
     this._canWrite = adapter.canWrite();
-    this._unsubHtml = adapter.subscribeCanWrite(() => {
+    this._unsubscribeCanWrite = adapter.subscribeCanWrite(() => {
       this._canWrite = adapter.canWrite();
     });
     initIms().then((ims) => { this._imsEmail = ims?.email ?? null; });
@@ -86,7 +86,7 @@ class EwCanvasVersions extends LitElement {
       if (detail?.path === this.path) this._refreshVersions();
     };
     document.addEventListener(VERSION_EVENT.CREATED, this._onVersionCreated);
-    this._unsubHash = adapter.subscribePath((next) => {
+    this._unsubscribePath = adapter.subscribePath((next) => {
       if (next !== this.path) {
         this.path = next;
         this.handleCloseCompare();
@@ -101,8 +101,8 @@ class EwCanvasVersions extends LitElement {
 
   disconnectedCallback() {
     super.disconnectedCallback();
-    this._unsubHash?.();
-    this._unsubHtml?.();
+    this._unsubscribePath?.();
+    this._unsubscribeCanWrite?.();
     document.removeEventListener(VERSION_EVENT.CREATED, this._onVersionCreated);
     this._loadRequest = (this._loadRequest ?? 0) + 1;
     this._refreshing = false;
