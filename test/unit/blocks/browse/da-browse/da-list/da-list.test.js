@@ -762,12 +762,14 @@ describe('DaList helpers', () => {
       el.disconnectedCallback();
     });
 
-    it('Shows site busy on a TypeError', async () => {
+    it('Shows the listing error on a TypeError without pausing the site', async () => {
       listResponse = () => { throw new TypeError('Failed to fetch'); };
       const el = makeList();
       el.fullpath = '/busyorg/busytype';
       await el.getList();
-      expect(el._emptyMessage).to.match(/^Site busy, trying again in \d+ s$/);
+      expect(el._directoryError).to.equal('Directory listing failed: Failed to fetch');
+      const limit = await getSiteLimiter({ org: 'busyorg', site: 'busytype' });
+      expect(limit.pausedFor()).to.equal(0);
       el.disconnectedCallback();
     });
 
@@ -1067,12 +1069,11 @@ describe('DaList helpers', () => {
       expect(el._emptyMessage).to.equal('Empty');
     });
 
-    it('Keeps its token when every try fails to fetch', async () => {
+    it('Returns no token after one try when a page fails to fetch', async () => {
       listResponse = () => { throw new TypeError('Failed to fetch'); };
       const el = makeBusyList('busyfetch');
-      expect(await tickUntilDone(el.loadMore())).to.deep.equal({ added: 0, token: 'tok' });
-      expect(requests).to.deep.equal(['tok', 'tok', 'tok']);
-      expect(el._continuationToken).to.equal('tok');
+      expect(await tickUntilDone(el.loadMore())).to.deep.equal({ added: 0, token: null });
+      expect(requests).to.deep.equal(['tok']);
     });
 
     it('Stops waiting for the pause when the folder changes', async () => {
@@ -2009,7 +2010,7 @@ describe('DaList delete confirmation', () => {
     expect(dialog.title).to.equal("Couldn't count the items to delete");
     expect(getDisabled(el)).to.equal(true);
     expect(getYesInput(el)).to.equal(null);
-    expect(dialog.textContent).to.include("Site busy, so some folders couldn't be listed.");
+    expect(dialog.textContent).to.include("Some folders couldn't be listed.");
   });
 
   it('below threshold, no unpublish: no YES input, button enabled, lead question shown alongside the checkbox', async () => {
