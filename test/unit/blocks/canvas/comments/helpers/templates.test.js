@@ -1,6 +1,6 @@
 import { expect } from '@esm-bundle/chai';
 import { render } from 'da-lit';
-import { renderCommentMenu } from '../../../../../../blocks/canvas/comments/helpers/templates.js';
+import { renderCommentMenu, renderListView } from '../../../../../../blocks/canvas/comments/helpers/templates.js';
 
 function menuItemIds(panel, { isRoot = true, canEdit = true, isResolved = false } = {}) {
   const host = document.createElement('div');
@@ -32,5 +32,26 @@ describe('comments helpers/templates renderCommentMenu', () => {
 
   it('never offers "Add to chat" on a reply', () => {
     expect(menuItemIds({ currentUser: { id: 'u' } }, { isRoot: false })).to.not.include('chat');
+  });
+});
+
+describe('comments helpers/templates renderListView', () => {
+  const listText = (loadError, visibleThreads = []) => {
+    const host = document.createElement('div');
+    const panel = { _activeTab: 'active', controller: { loadError } };
+    render(renderListView(panel, { visibleThreads, tabCounts: { active: 0, resolved: 0 } }), host);
+    return host.querySelector('.ew-comments-list').textContent.replace(/\s+/g, ' ').trim();
+  };
+
+  it('says comments could not be loaded instead of saying there are none', () => {
+    const text = listText(true);
+    expect(text).to.include("Couldn't load comments");
+    expect(text).to.not.include('No comments yet');
+  });
+
+  it('says there are no comments when they loaded', () => {
+    const text = listText(false);
+    expect(text).to.include('No comments yet');
+    expect(text).to.not.include("Couldn't load comments");
   });
 });

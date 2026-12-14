@@ -663,3 +663,83 @@ describe('comments controller availability', () => {
     expect(withoutStore.available).to.equal(false);
   });
 });
+
+describe('comments controller — changed ids over awareness', () => {
+  const user = { id: 'u1', name: 'U' };
+  const sent = (awareness) => awareness.getStates().get(1).comments;
+
+  function setup(initial = []) {
+    const testStore = makeStore(initial);
+    const calls = { refresh: 0, refreshIds: [] };
+    testStore.refresh = () => {
+      calls.refresh += 1;
+      return Promise.resolve();
+    };
+    testStore.refreshIds = (ids) => {
+      calls.refreshIds.push(ids);
+      return Promise.resolve();
+    };
+    const awareness = makeAwareness(1);
+    const controller = createCommentsController({ commentsStore: testStore, wsProvider: { awareness } });
+    return { testStore, awareness, controller, calls };
+  }
+
+  it('sends the id of a new comment to other editors', async () => {
+    const { awareness, controller } = setup();
+    const id = await controller.createRootComment({ user, anchor: {}, body: 'hi' });
+    expect(sent(awareness).changed).to.deep.equal([id]);
+    expect(sent(awareness).deleted).to.deep.equal([]);
+    controller.destroy();
+  });
+
+  it('sends the id of an edited comment', async () => {
+    const { awareness, controller } = setup([['c1', { id: 'c1', threadId: null, body: 'a' }]]);
+    await controller.editComment({ commentId: 'c1', body: 'b' });
+    expect(sent(awareness).changed).to.deep.equal(['c1']);
+    controller.destroy();
+  });
+
+  it('sends the ids of a deleted thread', async () => {
+    const { awareness, controller } = setup([
+      ['root', { id: 'root', threadId: null }],
+      ['r1', { id: 'r1', threadId: 'root' }],
+    ]);
+    await controller.deleteComment({ commentId: 'root' });
+    expect(sent(awareness).changed).to.deep.equal([]);
+    expect(sent(awareness).deleted).to.deep.equal(['r1', 'root']);
+    controller.destroy();
+  });
+
+  it('gives every broadcast its own version', async () => {
+    const { awareness, controller } = setup([['root', { id: 'root', threadId: null }]]);
+    await controller.createReply({ threadId: 'root', user, body: '1' });
+    const first = sent(awareness).version;
+    await controller.createReply({ threadId: 'root', user, body: '2' });
+    expect(sent(awareness).version).to.not.equal(first);
+    controller.destroy();
+  });
+
+  it('reads only the comments a remote editor names', () => {
+    const { awareness, controller, calls } = setup();
+    awareness.simulateRemote(2, { comments: { version: 5, changed: ['a'], deleted: ['b'] } });
+    expect(calls.refreshIds).to.deep.equal([{ changed: ['a'], deleted: ['b'] }]);
+    expect(calls.refresh).to.equal(0);
+    controller.destroy();
+  });
+
+  it('reloads everything when a remote editor sends no ids', () => {
+    const { awareness, controller, calls } = setup();
+    awareness.simulateRemote(2, { comments: { version: 5 } });
+    expect(calls.refresh).to.equal(1);
+    expect(calls.refreshIds).to.deep.equal([]);
+    controller.destroy();
+  });
+
+  it('passes on whether the store could load the comments', () => {
+    const { testStore, controller } = setup();
+    expect(controller.loadError).to.equal(false);
+    testStore.loadError = true;
+    expect(controller.loadError).to.equal(true);
+    controller.destroy();
+  });
+});

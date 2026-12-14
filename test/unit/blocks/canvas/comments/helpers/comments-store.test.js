@@ -1,12 +1,30 @@
 import { expect } from '@esm-bundle/chai';
-import { setNx } from '../../../../../../scripts/utils.js';
+import { stub } from 'sinon';
+import { setNx, getNx2Api } from '../../../../../../scripts/utils.js';
 
-let createCommentsStore;
+setNx('/test/fixtures/nx', { hostname: 'example.com' });
+
+const { createCommentsStore } = await import('../../../../../../blocks/canvas/comments/helpers/comments-store.js');
+
+// nx2 api.js pings `/ping/{org}/{site}` to tell Helix 6 sites from legacy ones and caches the
+// answer, so prime it once and keep the pings out of the request lists below. Each paced test
+// uses its own Helix 6 site, so it gets a fresh per-site limiter.
+async function primeHlx6Cache(orgSitePairs, headers = {}) {
+  const tempStub = stub(window, 'fetch').callsFake(async () => new Response('', { status: 200, headers }));
+  try {
+    const { isHlx6 } = await getNx2Api();
+    await Promise.all(orgSitePairs.map(([org, site]) => isHlx6(org, site)));
+  } finally {
+    tempStub.restore();
+  }
+}
 
 before(async () => {
-  // On a stage host nx2 resolves stage-admin while da-live's DA_ORIGIN stays on prod.
-  setNx('/test/fixtures/stage/nx', { hostname: 'example.com' });
-  ({ createCommentsStore } = await import('../../../../../../blocks/canvas/comments/helpers/comments-store.js'));
+  await primeHlx6Cache([['o', 'r']]);
+  await primeHlx6Cache(
+    ['h6a', 'h6b', 'h6c', 'h6d', 'h6e'].map((site) => ['h6o', site]),
+    { 'x-api-upgrade-available': 'true' },
+  );
 });
 
 let originalFetch;
@@ -21,22 +39,35 @@ function restoreFetch() {
   originalFetch = null;
 }
 
+const fileId = (url) => new URL(url).pathname.split('/').pop().replace('.json', '');
+const isList = (url) => url.includes('/list/') || new URL(url).pathname.endsWith('/');
+
+// Answers lists the way each backend does: da-admin with `name` and `ext`, the Helix 6 source
+// bus with file names and content types, and a 404 for a folder that is missing or empty.
+function listResponse(url, ids) {
+  if (url.includes('/list/')) {
+    return Response.json(ids.map((id) => ({ path: `/o/r/${id}.json`, name: id, ext: 'json' })));
+  }
+  if (!ids.length) return new Response(null, { status: 404 });
+  return Response.json(ids.map((id) => ({ name: `${id}.json`, 'content-type': 'application/json' })));
+}
+
 function makeServerMock({ failNext = false, onCall } = {}) {
   const serverData = new Map();
   let shouldFail = failNext;
   mockFetch(async ({ url, opts }) => {
     const method = opts?.method || 'GET';
-    onCall?.({ url, method });
-    const id = url.split('/').pop().replace('.json', '');
+    onCall?.({ url, method, opts });
+    const id = fileId(url);
 
     if (method === 'POST') {
       if (shouldFail) {
         shouldFail = false;
         return new Response(null, { status: 500 });
       }
-      const text = await opts.body.get('data').text();
+      const text = typeof opts.body === 'string' ? opts.body : await opts.body.get('data').text();
       serverData.set(id, JSON.parse(text));
-      return new Response(null, { status: 200 });
+      return new Response(null, { status: 201 });
     }
     if (method === 'DELETE') {
       if (shouldFail) {
@@ -44,15 +75,10 @@ function makeServerMock({ failNext = false, onCall } = {}) {
         return new Response(null, { status: 500 });
       }
       serverData.delete(id);
-      return new Response(null, { status: 200 });
+      return new Response(null, { status: 204 });
     }
-    if (url.includes('/list/')) {
-      const list = [...serverData.keys()].map((k) => ({ name: `${k}.json` }));
-      return new Response(JSON.stringify(list), { status: 200 });
-    }
-    if (serverData.has(id)) {
-      return new Response(JSON.stringify(serverData.get(id)), { status: 200 });
-    }
+    if (isList(url)) return listResponse(url, [...serverData.keys()]);
+    if (serverData.has(id)) return Response.json(serverData.get(id));
     return new Response(null, { status: 404 });
   });
   return serverData;
@@ -86,6 +112,7 @@ describe('comments-store: store basics', () => {
     await store.load();
     expect(fired).to.equal(1);
     expect(store.loaded).to.equal(true);
+    expect(store.loadError).to.equal(false);
   });
 
   it('get returns undefined for missing ids', () => {
@@ -122,22 +149,100 @@ describe('comments-store: store basics', () => {
   });
 });
 
-describe('comments-store: admin origin', () => {
+describe('comments-store: source API', () => {
   afterEach(() => restoreFetch());
 
-  it('sends comment requests to the same DA admin origin as the rest of Canvas', async () => {
+  it('sends legacy comment requests through nx2 to DA admin', async () => {
     const calls = [];
-    makeServerMock({ onCall: ({ url, method }) => calls.push(`${method} ${url}`) });
+    makeServerMock({ onCall: ({ url, method }) => calls.push(`${method} ${url.replace(/\?nocache=\d+$/, '')}`) });
     const store = createCommentsStore({ docId: 'doc-1', owner: 'o', repo: 'r' });
 
     await store.set('a', { id: 'a', body: 'hi' });
     await store.load();
 
     expect(calls).to.deep.equal([
-      'POST https://stage-admin.da.live/source/o/r/.da/comments/doc-1/a.json',
-      'GET https://stage-admin.da.live/list/o/r/.da/comments/doc-1/',
-      'GET https://stage-admin.da.live/source/o/r/.da/comments/doc-1/a.json',
+      'POST https://admin.da.live/source/o/r/.da/comments/doc-1/a.json',
+      'GET https://admin.da.live/list/o/r/.da/comments/doc-1',
+      'GET https://admin.da.live/source/o/r/.da/comments/doc-1/a.json',
     ]);
+  });
+
+  it('sends Helix 6 comment requests straight to the source API', async () => {
+    const calls = [];
+    let posted;
+    makeServerMock({
+      onCall: ({ url, method, opts }) => {
+        calls.push(`${method} ${url.replace(/\?nocache=\d+$/, '')}`);
+        if (method === 'POST') posted = opts;
+      },
+    });
+    const store = createCommentsStore({ docId: 'DOC1', owner: 'h6o', repo: 'h6a' });
+
+    await store.set('a', { id: 'a', body: 'hi' });
+    await store.load();
+
+    expect(calls).to.deep.equal([
+      'POST https://api.aem.live/h6o/sites/h6a/source/.da/comments/DOC1/a.json',
+      'GET https://api.aem.live/h6o/sites/h6a/source/.da/comments/DOC1/',
+      'GET https://api.aem.live/h6o/sites/h6a/source/.da/comments/DOC1/a.json',
+    ]);
+    expect(posted.body).to.equal('{"id":"a","body":"hi"}');
+    expect(posted.headers['Content-Type']).to.equal('application/json');
+    expect(store.get('a')).to.deep.equal({ id: 'a', body: 'hi' });
+  });
+
+  it('reads a 404 list from the Helix 6 source API as no comments', async () => {
+    makeServerMock();
+    const store = createCommentsStore({ docId: 'DOC1', owner: 'h6o', repo: 'h6b' });
+    await store.load();
+    expect(store.loaded).to.equal(true);
+    expect(store.loadError).to.equal(false);
+    expect(store.size).to.equal(0);
+  });
+
+  it('waits out a 429 on Helix 6 for its retry-after and then loads', async () => {
+    let tries = 0;
+    mockFetch(({ url }) => {
+      if (isList(url)) return listResponse(url, ['a']);
+      tries += 1;
+      if (tries === 1) return new Response(null, { status: 429, headers: { 'retry-after': '1' } });
+      return Response.json({ id: 'a', body: 'A' });
+    });
+    const store = createCommentsStore({ docId: 'DOC1', owner: 'h6o', repo: 'h6c' });
+    const start = Date.now();
+    await store.load();
+    expect(Date.now() - start).to.be.at.least(900);
+    expect(tries).to.equal(2);
+    expect(store.get('a').body).to.equal('A');
+    expect(store.loadError).to.equal(false);
+  });
+
+  it('paces Helix 6 reads', async () => {
+    const starts = [];
+    mockFetch(({ url }) => {
+      starts.push(Date.now());
+      if (isList(url)) return listResponse(url, ['a', 'b']);
+      return Response.json({ id: fileId(url), body: 'x' });
+    });
+    const store = createCommentsStore({ docId: 'DOC1', owner: 'h6o', repo: 'h6d' });
+    await store.load();
+    expect(store.size).to.equal(2);
+    expect(starts.length).to.equal(3);
+    expect(starts[1] - starts[0]).to.be.at.least(300);
+    expect(starts[2] - starts[1]).to.be.at.least(300);
+  });
+
+  it('reads legacy comments without pacing', async () => {
+    const starts = [];
+    mockFetch(({ url }) => {
+      starts.push(Date.now());
+      if (isList(url)) return listResponse(url, ['a', 'b']);
+      return Response.json({ id: fileId(url), body: 'x' });
+    });
+    const store = createCommentsStore({ docId: 'doc-1', owner: 'o', repo: 'r' });
+    await store.load();
+    expect(store.size).to.equal(2);
+    expect(starts[2] - starts[0]).to.be.below(300);
   });
 });
 
@@ -150,7 +255,7 @@ describe('comments-store: store writes', () => {
   });
   afterEach(() => restoreFetch());
 
-  it('set POSTs to the correct URL then reloads — value is in store after await', async () => {
+  it('set POSTs to the correct URL — value is in store after await', async () => {
     makeServerMock({ onCall: ({ url, method }) => fetchCalls.push({ url, method }) });
     store = createCommentsStore({ docId: 'doc-1', owner: 'o', repo: 'r' });
     let fired = 0;
@@ -183,7 +288,7 @@ describe('comments-store: store writes', () => {
     expect(fired).to.equal(0);
   });
 
-  it('delete DELETEs the correct URL then reloads — value removed after await', async () => {
+  it('delete DELETEs the correct URL — value removed after await', async () => {
     makeServerMock({ onCall: ({ url, method }) => fetchCalls.push({ url, method }) });
     store = createCommentsStore({ docId: 'doc-1', owner: 'o', repo: 'r' });
     await store.set('a', { id: 'a', body: 'hi' });
@@ -252,20 +357,11 @@ describe('comments-store: store load and refresh', () => {
   beforeEach(() => { fetchCalls = []; });
   afterEach(() => restoreFetch());
 
-  it('load lists then fetches each comment in parallel', async () => {
+  it('load lists then fetches each comment', async () => {
     track(({ url }) => {
-      if (url.includes('/list/')) {
-        return new Response(JSON.stringify([
-          { name: 'a.json' },
-          { name: 'b.json' },
-        ]), { status: 200 });
-      }
-      if (url.endsWith('/a.json')) {
-        return new Response(JSON.stringify({ id: 'a', body: 'A' }), { status: 200 });
-      }
-      if (url.endsWith('/b.json')) {
-        return new Response(JSON.stringify({ id: 'b', body: 'B' }), { status: 200 });
-      }
+      if (isList(url)) return listResponse(url, ['a', 'b']);
+      if (fileId(url) === 'a') return Response.json({ id: 'a', body: 'A' });
+      if (fileId(url) === 'b') return Response.json({ id: 'b', body: 'B' });
       return new Response(null, { status: 404 });
     });
 
@@ -276,19 +372,17 @@ describe('comments-store: store load and refresh', () => {
     expect(store.get('a').body).to.equal('A');
     expect(store.get('b').body).to.equal('B');
 
-    const urls = fetchCalls.map((c) => c.url);
-    expect(urls.some((u) => u.includes('/list/o/r/.da/comments/doc-1/'))).to.be.true;
-    expect(urls.some((u) => u.endsWith('/a.json'))).to.be.true;
-    expect(urls.some((u) => u.endsWith('/b.json'))).to.be.true;
+    const paths = fetchCalls.map((c) => new URL(c.url).pathname);
+    expect(paths).to.include('/list/o/r/.da/comments/doc-1');
+    expect(paths).to.include('/source/o/r/.da/comments/doc-1/a.json');
+    expect(paths).to.include('/source/o/r/.da/comments/doc-1/b.json');
   });
 
   it('load fires observer once after the full load', async () => {
     track(({ url }) => {
-      if (url.includes('/list/')) {
-        return new Response(JSON.stringify([{ name: 'a.json' }, { name: 'b.json' }]), { status: 200 });
-      }
-      const id = url.split('/').pop().replace('.json', '');
-      return new Response(JSON.stringify({ id, body: id.toUpperCase() }), { status: 200 });
+      if (isList(url)) return listResponse(url, ['a', 'b']);
+      const id = fileId(url);
+      return Response.json({ id, body: id.toUpperCase() });
     });
     store = createCommentsStore({ docId: 'doc-1', owner: 'o', repo: 'r' });
     let fired = 0;
@@ -297,13 +391,59 @@ describe('comments-store: store load and refresh', () => {
     expect(fired).to.equal(1);
   });
 
+  it('says comments could not be loaded when the list fails', async () => {
+    track(() => new Response(null, { status: 500 }));
+    store = createCommentsStore({ docId: 'doc-1', owner: 'o', repo: 'r' });
+    let fired = 0;
+    store.observe(() => { fired += 1; });
+    await store.load();
+    expect(store.loaded).to.equal(true);
+    expect(store.loadError).to.equal(true);
+    expect(fired).to.equal(1);
+  });
+
+  it('says comments could not be loaded when a comment read fails, and keeps the others', async () => {
+    track(({ url }) => {
+      if (isList(url)) return listResponse(url, ['a', 'b']);
+      if (fileId(url) === 'a') return new Response(null, { status: 500 });
+      return Response.json({ id: 'b', body: 'B' });
+    });
+    store = createCommentsStore({ docId: 'doc-1', owner: 'o', repo: 'r' });
+    await store.load();
+    expect(store.loadError).to.equal(true);
+    expect(store.get('b').body).to.equal('B');
+  });
+
+  it('keeps the loaded comments when a refresh fails, and clears the error on the next one', async () => {
+    track(({ url }) => {
+      if (isList(url)) return listResponse(url, ['a']);
+      return Response.json({ id: 'a', body: 'A' });
+    });
+    store = createCommentsStore({ docId: 'doc-1', owner: 'o', repo: 'r' });
+    await store.load();
+
+    let fired = 0;
+    store.observe(() => { fired += 1; });
+    track(() => new Response(null, { status: 503 }));
+    await store.refresh();
+    expect(store.get('a').body).to.equal('A');
+    expect(store.loadError).to.equal(true);
+    expect(fired).to.equal(1);
+
+    track(({ url }) => {
+      if (isList(url)) return listResponse(url, ['a']);
+      return Response.json({ id: 'a', body: 'A' });
+    });
+    await store.refresh();
+    expect(store.loadError).to.equal(false);
+    expect(fired).to.equal(2);
+  });
+
   it('refresh fetches new ids and drops removed ids', async () => {
     track(({ url }) => {
-      if (url.includes('/list/')) {
-        return new Response(JSON.stringify([{ name: 'a.json' }, { name: 'b.json' }]), { status: 200 });
-      }
-      const id = url.split('/').pop().replace('.json', '');
-      return new Response(JSON.stringify({ id, body: `${id}-v1` }), { status: 200 });
+      if (isList(url)) return listResponse(url, ['a', 'b']);
+      const id = fileId(url);
+      return Response.json({ id, body: `${id}-v1` });
     });
     store = createCommentsStore({ docId: 'doc-1', owner: 'o', repo: 'r' });
     await store.load();
@@ -313,13 +453,9 @@ describe('comments-store: store load and refresh', () => {
     store.observe(() => { fired += 1; });
 
     track(({ url }) => {
-      if (url.includes('/list/')) {
-        return new Response(JSON.stringify([{ name: 'b.json' }, { name: 'c.json' }]), { status: 200 });
-      }
-      if (url.endsWith('/c.json')) {
-        return new Response(JSON.stringify({ id: 'c', body: 'c-v1' }), { status: 200 });
-      }
-      return new Response(JSON.stringify({ id: 'b', body: 'b-v1' }), { status: 200 });
+      if (isList(url)) return listResponse(url, ['b', 'c']);
+      const id = fileId(url);
+      return Response.json({ id, body: `${id}-v1` });
     });
 
     await store.refresh();
@@ -331,10 +467,8 @@ describe('comments-store: store load and refresh', () => {
 
   it('refresh re-fetches existing ids and picks up remote edits', async () => {
     track(({ url }) => {
-      if (url.includes('/list/')) {
-        return new Response(JSON.stringify([{ name: 'a.json' }]), { status: 200 });
-      }
-      return new Response(JSON.stringify({ id: 'a', body: 'A-v1' }), { status: 200 });
+      if (isList(url)) return listResponse(url, ['a']);
+      return Response.json({ id: 'a', body: 'A-v1' });
     });
     store = createCommentsStore({ docId: 'doc-1', owner: 'o', repo: 'r' });
     await store.load();
@@ -344,10 +478,8 @@ describe('comments-store: store load and refresh', () => {
     store.observe(() => { fired += 1; });
 
     track(({ url }) => {
-      if (url.includes('/list/')) {
-        return new Response(JSON.stringify([{ name: 'a.json' }]), { status: 200 });
-      }
-      return new Response(JSON.stringify({ id: 'a', body: 'A-v2' }), { status: 200 });
+      if (isList(url)) return listResponse(url, ['a']);
+      return Response.json({ id: 'a', body: 'A-v2' });
     });
     await store.refresh();
     expect(store.get('a').body).to.equal('A-v2');
@@ -356,10 +488,8 @@ describe('comments-store: store load and refresh', () => {
 
   it('refresh does not fire observers when nothing changed', async () => {
     track(({ url }) => {
-      if (url.includes('/list/')) {
-        return new Response(JSON.stringify([{ name: 'a.json' }]), { status: 200 });
-      }
-      return new Response(JSON.stringify({ id: 'a', body: 'A-v1' }), { status: 200 });
+      if (isList(url)) return listResponse(url, ['a']);
+      return Response.json({ id: 'a', body: 'A-v1' });
     });
     store = createCommentsStore({ docId: 'doc-1', owner: 'o', repo: 'r' });
     await store.load();
@@ -368,5 +498,82 @@ describe('comments-store: store load and refresh', () => {
     store.observe(() => { fired += 1; });
     await store.refresh();
     expect(fired).to.equal(0);
+  });
+
+  it('keeps a comment saved while a load runs', async () => {
+    let releaseList;
+    const listGate = new Promise((resolve) => { releaseList = resolve; });
+    track(async ({ url, opts }) => {
+      if ((opts?.method || 'GET') === 'POST') return new Response(null, { status: 201 });
+      if (isList(url)) {
+        await listGate;
+        return listResponse(url, ['a']);
+      }
+      return Response.json({ id: 'a', body: 'A' });
+    });
+    store = createCommentsStore({ docId: 'doc-1', owner: 'o', repo: 'r' });
+    const loading = store.load();
+    await store.set('n', { id: 'n', body: 'new' });
+    releaseList();
+    await loading;
+    expect(store.get('a').body).to.equal('A');
+    expect(store.get('n').body).to.equal('new');
+  });
+});
+
+describe('comments-store: refreshIds', () => {
+  let store;
+  let fetchCalls;
+
+  function track(handler) {
+    mockFetch(({ url, opts }) => {
+      fetchCalls.push({ url, method: opts?.method || 'GET' });
+      return handler({ url, opts });
+    });
+  }
+
+  beforeEach(async () => {
+    fetchCalls = [];
+    track(({ url }) => {
+      if (isList(url)) return listResponse(url, ['a', 'b', 'c']);
+      const id = fileId(url);
+      return Response.json({ id, body: `${id}-v1` });
+    });
+    store = createCommentsStore({ docId: 'doc-1', owner: 'o', repo: 'r' });
+    await store.load();
+    fetchCalls = [];
+  });
+  afterEach(() => restoreFetch());
+
+  it('reads only the changed comments and drops the deleted ones', async () => {
+    track(({ url }) => {
+      const id = fileId(url);
+      return Response.json({ id, body: `${id}-v2` });
+    });
+    let fired = 0;
+    store.observe(() => { fired += 1; });
+
+    await store.refreshIds({ changed: ['a', 'd'], deleted: ['c'] });
+
+    expect(fetchCalls.map((c) => fileId(c.url)).sort()).to.deep.equal(['a', 'd']);
+    expect(store.get('a').body).to.equal('a-v2');
+    expect(store.get('b').body).to.equal('b-v1');
+    expect(store.get('c')).to.be.undefined;
+    expect(store.get('d').body).to.equal('d-v2');
+    expect(fired).to.equal(1);
+  });
+
+  it('drops a changed comment that is gone', async () => {
+    track(() => new Response(null, { status: 404 }));
+    await store.refreshIds({ changed: ['a'] });
+    expect(store.get('a')).to.be.undefined;
+    expect(store.size).to.equal(2);
+  });
+
+  it('does nothing before the first load', async () => {
+    const fresh = createCommentsStore({ docId: 'doc-2', owner: 'o', repo: 'r' });
+    await fresh.refreshIds({ changed: ['a'], deleted: ['b'] });
+    expect(fetchCalls.length).to.equal(0);
+    expect(fresh.loaded).to.equal(false);
   });
 });
