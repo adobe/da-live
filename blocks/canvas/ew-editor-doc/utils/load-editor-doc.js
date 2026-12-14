@@ -15,8 +15,10 @@ export function sessionErrorFromResponse(resp) {
   return { ok: false, error: `Could not load the document (${status})${reason}` };
 }
 
-// Legacy DA sends x-da-id, the Helix 6 source API x-doc-id.
-const docIdOf = (resp) => resp?.headers?.get?.('x-da-id') ?? resp?.headers?.get?.('x-doc-id') ?? null;
+// Legacy DA sends x-da-id, the Helix 6 source API x-doc-id. The Helix 6 ID is an uppercase
+// ULID; it is lowercased because the source API rejects folder paths with uppercase letters.
+const docIdOf = (resp) => resp?.headers?.get?.('x-da-id')
+  ?? resp?.headers?.get?.('x-doc-id')?.toLowerCase() ?? null;
 
 export function sessionFromResponse(resp, token) {
   const permissions = resp.permissions || ['read'];
