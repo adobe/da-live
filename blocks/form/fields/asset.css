@@ -1,7 +1,7 @@
 :host {
   --asset-preview-height: 194px;
   --asset-row-height: 48px;
-  --asset-card-height: 64px;
+  --asset-card-height: var(--form-asset-card-height, 64px);
   --asset-tile-size: 46px;
   --asset-file-icon-size: 28px;
   --asset-padding: 8px;
@@ -24,7 +24,7 @@
   grid-template-columns: var(--asset-file-icon-size) minmax(0, 1fr);
   align-items: center;
   gap: var(--s2-spacing-200);
-  height: var(--asset-card-height);
+  min-height: var(--asset-card-height);
   padding: var(--asset-padding) var(--s2-spacing-300);
   border: 1px solid var(--s2-gray-300);
   border-radius: var(--s2-corner-radius-500);
@@ -35,7 +35,7 @@
   grid-template: var(--asset-preview-height) var(--asset-row-height) / minmax(0, 1fr);
   align-items: stretch;
   gap: 0;
-  height: auto;
+  min-height: 0;
   padding: 0;
   overflow: hidden;
 }
@@ -187,6 +187,24 @@
   cursor: not-allowed;
 }
 
+/* A busy trigger keeps its size, because its content stays in the layout under the spinner. */
+.asset-source-trigger.is-pending {
+  position: relative;
+  opacity: 1;
+  cursor: progress;
+
+  .asset-trigger-content {
+    display: contents;
+    visibility: hidden;
+  }
+
+  .nx-loading-spinner {
+    position: absolute;
+    inset: 0;
+    margin: auto;
+  }
+}
+
 .asset-icon-button:focus-visible {
   outline: 2px solid var(--s2-blue-800);
   outline-offset: 4px;
@@ -217,6 +235,10 @@
 .asset:has(> .asset-empty-row) {
   grid-template-columns: minmax(0, 1fr);
   align-items: center;
+}
+
+/* A dashed border marks a field that takes dropped files. */
+.asset.accepts-drop:has(> .asset-empty-row) {
   border-style: dashed;
 }
 

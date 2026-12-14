@@ -104,6 +104,18 @@ describe('ew-form-asset', () => {
     expect(query(field, '.asset-option-label').textContent.trim()).to.equal('Select');
   });
 
+  it('exposes the menu state on the button inside the select trigger', async () => {
+    const field = await mount();
+    const trigger = query(field, 'ew-form-button[slot="trigger"]');
+    // The real `nx-menu` sets these on its slotted trigger.
+    trigger.setAttribute('aria-haspopup', 'menu');
+    trigger.setAttribute('aria-expanded', 'false');
+    await trigger.updateComplete;
+    const inner = trigger.shadowRoot.querySelector('button');
+    expect(inner.getAttribute('aria-haspopup')).to.equal('menu');
+    expect(inner.getAttribute('aria-expanded')).to.equal('false');
+  });
+
   it('opens a single source directly', async () => {
     const select = sinon.fake.resolves(CANCELLED);
     const field = await mount({ sources: [aem({ select })] });
@@ -255,6 +267,11 @@ describe('ew-form-asset', () => {
     expect(query(field, '.asset-url').textContent).to.equal('https://x.test/folder/');
   });
 
+  it('keeps the URL before a query without a file name', async () => {
+    const field = await mount({ value: 'https://x.test/folder/?v=1' });
+    expect(query(field, '.asset-url').textContent).to.equal('https://x.test/folder/?v=1');
+  });
+
   it('shows only the file name on a file field and keeps its extension visible when cut', async () => {
     const longName = `${'very-long-file-name-'.repeat(10)}final.pdf`;
     const href = `https://x.test/${'folder/'.repeat(10)}${longName}`;
@@ -272,12 +289,12 @@ describe('ew-form-asset', () => {
       .to.be.at.most(query(field, '.asset-actions').getBoundingClientRect().left);
   });
 
-  it('shows an AEM video player as its player name', async () => {
+  it('shows an AEM video player URL cut in its path, with the player name visible', async () => {
     const player = `https://delivery-p1-e1.adobeaemcloud.com/adobe/assets/urn:aaid:aem:${'a1b2'.repeat(9)}/play`;
     const field = await mount({ assetType: 'file', value: player });
     const url = query(field, '.asset-url');
     const stem = query(field, '.asset-url-stem');
-    expect(url.textContent).to.equal('play');
+    expect(url.textContent).to.equal(player);
     expect(url.title).to.equal(player);
     expect(stem.textContent).to.equal('play');
     expect(stem.getBoundingClientRect().right).to.be.at.most(url.getBoundingClientRect().right);
@@ -384,17 +401,35 @@ describe('ew-form-asset', () => {
       expect(event.defaultPrevented).to.be.false;
     });
 
-    it('offers no drop on read-only fields, without an upload source or while busy', async () => {
-      const { select } = deferredSelect();
-      const readOnly = await mount({ disabled: true });
+    it('offers no drop on read-only fields', async () => {
+      const field = await mount({ disabled: true });
+      expect(drag(field, 'dragover').defaultPrevented).to.be.false;
+    });
+
+    it('offers no drop without an upload source', async () => {
+      const field = await mount({ sources: [aem()] });
+      expect(query(field, '.asset-hint')).to.equal(null);
+      expect(drag(field, 'dragover').defaultPrevented).to.be.false;
+    });
+
+    it('offers no drop while a selection is pending', async () => {
+      const { select, resolve } = deferredSelect();
+      const field = await mount({ sources: [upload({ select })] });
+      drag(field, 'drop');
+      await field.updateComplete;
+      expect(drag(field, 'dragover').defaultPrevented).to.be.false;
+
+      resolve(CANCELLED);
+      await settle(field);
+    });
+
+    it('marks only the fields that take drops with a dashed card', async () => {
+      const droppable = await mount();
       const noUpload = await mount({ sources: [aem()] });
-      const busy = await mount({ sources: [upload({ select })] });
-      expect(query(noUpload, '.asset-hint')).to.equal(null);
-      busy._pending = true;
-      await busy.updateComplete;
-      [readOnly, noUpload, busy].forEach((field) => {
-        expect(drag(field, 'dragover').defaultPrevented).to.be.false;
-      });
+      const readOnly = await mount({ disabled: true });
+      expect(box(droppable).classList.contains('accepts-drop')).to.be.true;
+      expect(box(noUpload).classList.contains('accepts-drop')).to.be.false;
+      expect(box(readOnly).classList.contains('accepts-drop')).to.be.false;
     });
   });
 
@@ -445,16 +480,34 @@ describe('ew-form-asset', () => {
     expect(status.textContent).to.equal('');
   });
 
-  it('disables the chosen option while its selection is pending', async () => {
+  it('disables the chosen option and shows a spinner while its selection is pending', async () => {
     const { select: pendingSelect, resolve } = deferredSelect();
     const field = await mount({ sources: [aem({ select: pendingSelect })] });
+    expect(query(field, '.nx-loading-spinner')).to.equal(null);
     option(field, 'aem-assets').click();
     await field.updateComplete;
     expect(option(field, 'aem-assets').disabled).to.be.true;
+    expect(option(field, 'aem-assets').querySelector('.nx-loading-spinner')).to.exist;
+    expect(box(field).getAttribute('aria-busy')).to.equal('true');
 
     resolve(CANCELLED);
     await settle(field);
     expect(option(field, 'aem-assets').disabled).to.be.false;
+    expect(query(field, '.nx-loading-spinner')).to.equal(null);
+  });
+
+  it('shows a spinner on the replace button of a filled field while it is pending', async () => {
+    const { select: pendingSelect, resolve } = deferredSelect();
+    const field = await mount({
+      value: 'https://x.test/old.png',
+      sources: [upload(), aem({ select: pendingSelect })],
+    });
+    await pick(field, 'aem-assets');
+    expect(button(field, 'Replace').querySelector('.nx-loading-spinner')).to.exist;
+
+    resolve(CANCELLED);
+    await settle(field);
+    expect(query(field, '.nx-loading-spinner')).to.equal(null);
   });
 
   it('keeps the old value when a source cancels, reports an error or throws', async () => {

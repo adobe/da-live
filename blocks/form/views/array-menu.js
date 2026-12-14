@@ -93,6 +93,8 @@ class ArrayMenu extends LitElement {
   _remove(e) {
     e.stopPropagation();
     if (!this._canRemove()) return;
+    // The dropdown is open, so this closes it. The dialog does not need it.
+    this._emit('array-menu-toggle', { pointer: this.pointer });
     this._confirmingRemove = true;
   }
 
@@ -102,6 +104,7 @@ class ArrayMenu extends LitElement {
 
   _onRemoveDialogClose() {
     this._confirmingRemove = false;
+    this.shadowRoot.querySelector('.menu-trigger')?.focus();
   }
 
   _confirmRemove() {

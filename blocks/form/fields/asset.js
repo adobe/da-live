@@ -17,9 +17,10 @@ const [{ loadStyle }] = await Promise.all([
 ]);
 
 /** The stylesheets of the field and of nx2 forms, adopted by its shadow root. */
-const [style, formStyle] = await Promise.all([
+const [style, formStyle, spinnerStyle] = await Promise.all([
   loadStyle(import.meta.url),
   loadStyle(`${nx2}/styles/form.css`),
+  loadStyle(`${nx2}/styles/spinner.css`),
 ]);
 
 /** The tag name the field is registered as. */
@@ -148,7 +149,7 @@ class FormAsset extends LitElement {
   /** Adopts the field stylesheets once the shadow root exists. */
   connectedCallback() {
     super.connectedCallback();
-    this.shadowRoot.adoptedStyleSheets = [defaults, formStyle, style];
+    this.shadowRoot.adoptedStyleSheets = [defaults, formStyle, spinnerStyle, style];
   }
 
   /** Drops a running selection and the open dialogs when the field leaves the page. */
@@ -422,6 +423,27 @@ class FormAsset extends LitElement {
   }
 
   /**
+   * Answers whether the field takes dropped files, which its empty state signals.
+   * @returns {boolean} Whether the field offers an upload and is editable.
+   */
+  get _acceptsDrops() {
+    return !this.disabled && !!this._dropSource;
+  }
+
+  /**
+   * Lists the classes of the card.
+   * @returns {string} The classes, which tell its layout and state.
+   */
+  get _cardClass() {
+    return [
+      'asset',
+      this.compact ? '' : 'has-preview',
+      this._dragging ? 'is-dragging' : '',
+      this._acceptsDrops ? 'accepts-drop' : '',
+    ].filter(Boolean).join(' ');
+  }
+
+  /**
    * Answers whether a drag carries files the field can take now.
    * @param {DragEvent} event The drag event.
    * @returns {boolean} Whether the field accepts the drop.
@@ -461,21 +483,12 @@ class FormAsset extends LitElement {
   }
 
   /**
-   * Selects from the available source with the id.
-   * @param {string} sourceId The id of the source.
-   * @returns {Promise<void>} Settles once the selection is applied or superseded.
-   */
-  _selectFromId(sourceId) {
-    return this._selectFrom(this._availableSources.find(({ id }) => id === sourceId));
-  }
-
-  /**
    * Selects from the source the author chose in a source menu.
    * @param {CustomEvent<{ id: string }>} event The menu's `select` event, which carries the
    *   id of the source.
    */
   _onSourceSelect({ detail: { id } }) {
-    this._selectFromId(id);
+    this._selectFrom(this._availableSources.find((source) => source.id === id));
   }
 
   /** Asks the author to confirm clearing the field. */
@@ -584,6 +597,20 @@ class FormAsset extends LitElement {
   }
 
   /**
+   * Adds the spinner to a busy trigger. The spinner is only visual, the status outside
+   * the buttons announces progress.
+   * @param {import('da-lit').TemplateResult} content The trigger content.
+   * @returns {import('da-lit').TemplateResult} The content, with the spinner while busy.
+   */
+  _renderTriggerContent(content) {
+    if (!this._pending) {
+      return content;
+    }
+    return html`<span class="asset-trigger-content">${content}</span>
+      <span class="nx-loading-spinner" aria-hidden="true"></span>`;
+  }
+
+  /**
    * Names an option: the one that takes local files uploads, the others browse their source.
    * @param {object} source The source, see `createAssetSources`.
    * @returns {string} The label.
@@ -599,11 +626,12 @@ class FormAsset extends LitElement {
    */
   _renderSourceButton(source) {
     return html`
-      <ew-form-button variant="secondary" class="asset-option asset-source-trigger"
-        data-source=${source.id} ?disabled=${!this._canChange}
-        @click=${() => this._canChange && this._selectFrom(source)}>
-        ${icon(SOURCE_ICONS[source.id] ?? 'replace', 'asset-option-icon')}
-        <span class="asset-option-label">${this._optionLabel(source)}</span>
+      <ew-form-button variant="secondary" data-source=${source.id}
+        class="asset-option asset-source-trigger${this._pending ? ' is-pending' : ''}"
+        ?disabled=${!this._canChange} @click=${() => this._selectFrom(source)}>
+        ${this._renderTriggerContent(html`
+          ${icon(SOURCE_ICONS[source.id] ?? 'replace', 'asset-option-icon')}
+          <span class="asset-option-label">${this._optionLabel(source)}</span>`)}
       </ew-form-button>
     `;
   }
@@ -629,9 +657,11 @@ class FormAsset extends LitElement {
       <nx-menu placement=${MENU_PLACEMENT} .items=${this._sourceItems}
         @select=${this._onSourceSelect}>
         <ew-form-button slot="trigger" variant="secondary"
-          class="asset-option asset-source-trigger" ?disabled=${!this._canChange}>
-          <span class="asset-option-label">${LABELS.select}</span>
-          ${icon('chevronDown', 'asset-option-icon')}
+          class="asset-option asset-source-trigger${this._pending ? ' is-pending' : ''}"
+          ?disabled=${!this._canChange}>
+          ${this._renderTriggerContent(html`
+            <span class="asset-option-label">${LABELS.select}</span>
+            ${icon('chevronDown', 'asset-option-icon')}`)}
         </ew-form-button>
       </nx-menu>
     `;
@@ -711,11 +741,11 @@ class FormAsset extends LitElement {
     const hasMenu = this._availableSources.length > 1;
     const button = html`
       <button type="button" slot=${hasMenu ? 'trigger' : nothing}
-        class="asset-source-trigger asset-icon-button"
+        class="asset-source-trigger asset-icon-button${this._pending ? ' is-pending' : ''}"
         title=${LABELS.replace} aria-label=${LABELS.replace}
         ?disabled=${!this._canChange || !source}
         @click=${hasMenu ? undefined : () => this._selectFrom(source)}
-        >${icon('replace')}</button>
+        >${this._renderTriggerContent(icon('replace'))}</button>
     `;
     if (!hasMenu) {
       return button;
@@ -786,7 +816,9 @@ class FormAsset extends LitElement {
     const stemSpan = html`<span class="asset-url-stem">${stem}</span>`;
     const tailSpan = html`<span class="asset-url-tail">${tail}</span>`;
     const fileSpan = html`<span class="asset-url-file">${stemSpan}${tailSpan}</span>`;
-    const nameOnly = stem || tail;
+    // Only a file name with an extension stands alone. Other last segments, such as a
+    // video's `play` or a query, need the URL before them to mean anything.
+    const nameOnly = tail.startsWith('.');
     const baseSpan = nameOnly ? nothing : html`<span class="asset-url-base">${base}</span>`;
     return html`<span class="asset-url" title=${base + stem + tail}
       >${baseSpan}${fileSpan}</span>`;
@@ -888,7 +920,7 @@ class FormAsset extends LitElement {
     return html`
       <div class="form-field${invalid ? ' has-error' : ''}">
         ${this._renderLabel()}
-        <div class="asset${this.compact ? '' : ' has-preview'}${this._dragging ? ' is-dragging' : ''}"
+        <div class=${this._cardClass}
           role="group" aria-labelledby=${this.label ? 'asset-label' : nothing}
           aria-busy=${this._pending ? 'true' : 'false'}
           @dragenter=${this._onDragOver} @dragover=${this._onDragOver}
