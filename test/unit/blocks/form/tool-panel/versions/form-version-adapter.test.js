@@ -155,4 +155,14 @@ describe('formVersionAdapter', () => {
     expect(adapter.getCompareArea()[0]).to.equal(block);
     block.remove();
   });
+
+  it('has no compare area without the form editor, even with the chat open', () => {
+    const chat = document.createElement('aside');
+    chat.className = 'panel';
+    chat.dataset.position = 'before';
+    document.body.append(chat);
+
+    expect(adapter.getCompareArea()).to.deep.equal([]);
+    chat.remove();
+  });
 });

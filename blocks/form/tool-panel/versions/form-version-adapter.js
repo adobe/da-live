@@ -128,6 +128,7 @@ export const formVersionAdapter = {
     const editor = document.querySelector('ew-form-editor');
     const form = editor?.closest('.form') ?? editor;
     const chat = document.querySelector('aside.panel[data-position="before"]:not([hidden])');
-    return [form, chat];
+    // Without the editor there is nothing to compare over; the chat alone is not a target.
+    return form ? [form, chat] : [];
   },
 };
