@@ -54,7 +54,8 @@ export const canvasVersionAdapter = {
     const section = document.querySelector('ew-canvas-header')?.parentElement
       ?? document.querySelector('.nx-canvas-editor-mount');
     const chat = document.querySelector('aside.panel[data-position="before"]:not([hidden])');
-    return [section, chat];
+    // Without the editor there is nothing to compare over; the chat alone is not a target.
+    return section ? [section, chat] : [];
   },
 
   restore(versionBody) {

@@ -1190,6 +1190,9 @@ describe('canvas version adapter', () => {
       expect(canvasVersionAdapter.getCompareArea()).to.deep.equal([section, chat]);
       chat.hidden = true;
       expect(canvasVersionAdapter.getCompareArea()).to.deep.equal([section, null]);
+      chat.hidden = false;
+      section.remove();
+      expect(canvasVersionAdapter.getCompareArea()).to.deep.equal([]);
     } finally {
       section.remove();
       chat.remove();
