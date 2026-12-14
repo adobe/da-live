@@ -1048,6 +1048,80 @@ describe('ew-canvas-versions with another editor adapter', () => {
     expect(calls.some(([name]) => name === 'restore')).to.equal(false);
   });
 
+  it('does not restore when the panel closes while the version loads', async () => {
+    const { loadVersion } = adapter;
+    let finishLoad;
+    adapter.loadVersion = () => new Promise((resolve) => { finishLoad = resolve; });
+    try {
+      inst.handleRestoreClick(entry);
+      const restoring = inst.handleRestoreConfirm();
+      inst.remove();
+      finishLoad({ json: 'v1' });
+      await restoring;
+    } finally {
+      adapter.loadVersion = loadVersion;
+    }
+    expect(calls.some(([name]) => name === 'restore')).to.equal(false);
+  });
+
+  it('leaves the next document alone when it changes during restore', async () => {
+    const { toasts } = await import(`${getNx2()}/blocks/shared/toast/toast.js`);
+    toasts.length = 0;
+    const { restore } = adapter;
+    let finishRestore;
+    adapter.restore = () => new Promise((resolve) => { finishRestore = resolve; });
+    try {
+      await inst.handlePreview(new Event('click'), entry);
+      inst.handleRestoreFromCompare();
+      const restoring = inst.handleRestoreConfirm();
+      await nextFrame();
+      pathCallback('/org/site/other.json');
+      await inst.handlePreview(new Event('click'), entry);
+      const nextCompare = inst._compareCtx;
+      finishRestore(false);
+      await restoring;
+      expect(inst._compareCtx).to.equal(nextCompare);
+      await nextFrame();
+      expect(toasts.length).to.equal(0);
+    } finally {
+      adapter.restore = restore;
+    }
+  });
+
+  it('does not open a version that finishes loading after the document changes', async () => {
+    const { loadVersion } = adapter;
+    let finishLoad;
+    adapter.loadVersion = () => new Promise((resolve) => { finishLoad = resolve; });
+    try {
+      const opening = inst.handlePreview(new Event('click'), entry);
+      pathCallback('/org/site/other.json');
+      finishLoad({ json: 'v1' });
+      await opening;
+    } finally {
+      adapter.loadVersion = loadVersion;
+    }
+    expect(inst._compareCtx).to.equal(null);
+  });
+
+  it('drops a side-by-side diff that finishes after the compare closes', async () => {
+    const { buildDiff } = adapter;
+    let finishDiff;
+    let cleaned = false;
+    adapter.buildDiff = () => new Promise((resolve) => { finishDiff = resolve; });
+    try {
+      await inst.handlePreview(new Event('click'), entry);
+      const toggling = inst.handleToggleCompareSplit();
+      inst.handleCloseCompare();
+      finishDiff({ dom: document.createElement('div'), cleanup: () => { cleaned = true; } });
+      await toggling;
+    } finally {
+      adapter.buildDiff = buildDiff;
+    }
+    expect(inst._compareCtx).to.equal(null);
+    expect(inst._compareSplit).to.not.equal(true);
+    expect(cleaned).to.equal(true);
+  });
+
   it('reports a failed restore and keeps the compare open', async () => {
     const { toasts } = await import(`${getNx2()}/blocks/shared/toast/toast.js`);
     toasts.length = 0;

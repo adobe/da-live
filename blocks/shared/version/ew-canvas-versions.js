@@ -208,17 +208,25 @@ class EwCanvasVersions extends LitElement {
     this._restoreEntry = null;
   }
 
+  // Whether `path` is still the open document. Once disconnected, `this.path` no longer
+  // follows the editor, so a result that arrives then belongs to no known document.
+  _isCurrent(path) {
+    return path === this.path && this.isConnected;
+  }
+
   async handleRestoreConfirm() {
     const entry = this._restoreEntry;
     this._restoreEntry = null;
     const { path } = this;
     const snapshot = await this.adapter.loadVersion(path, entry);
-    if (path !== this.path) return;
+    if (!this._isCurrent(path)) return;
     if (!snapshot) {
       showError('Could not load the selected version.');
       return;
     }
-    if (!await this.adapter.restore(snapshot)) {
+    const restored = await this.adapter.restore(snapshot);
+    if (!this._isCurrent(path)) return;
+    if (!restored) {
       showError('Could not restore the selected version.');
       return;
     }
@@ -232,7 +240,9 @@ class EwCanvasVersions extends LitElement {
 
   async _openCompare(entry, { forceSplit = false } = {}) {
     const trigger = this._focusTrigger;
-    const snapshot = await this.adapter.loadVersion(this.path, entry);
+    const { path } = this;
+    const snapshot = await this.adapter.loadVersion(path, entry);
+    if (!this._isCurrent(path)) return;
     if (!snapshot) {
       showError('Could not load the selected version.');
       return;
@@ -242,7 +252,7 @@ class EwCanvasVersions extends LitElement {
     let diffDom = null;
     let cleanup = () => { };
     if (wantsSplit) {
-      const diff = await this._buildDiff(snapshot);
+      const diff = await this._buildDiff(snapshot, () => this._isCurrent(path));
       if (!diff) return;
       ({ dom: diffDom, cleanup } = diff);
     }
@@ -284,18 +294,24 @@ class EwCanvasVersions extends LitElement {
     e.currentTarget.focus();
   }
 
-  async _buildDiff(snapshot) {
+  // `isCurrent` reports whether the result is still wanted; a stale diff is discarded silently.
+  async _buildDiff(snapshot, isCurrent) {
     const diff = await this.adapter.buildDiff(snapshot);
+    if (!isCurrent()) {
+      diff?.cleanup?.();
+      return null;
+    }
     if (!diff) showError('Could not build the comparison. Please try again.');
     return diff;
   }
 
   async handleToggleCompareSplit() {
-    if (!this._compareCtx) return;
-    if (!this._compareCtx.diffDom) {
-      const { dom: diffDom, cleanup } = await this._buildDiff(this._compareCtx.snapshot) ?? {};
-      if (!diffDom) return;
-      this._compareCtx = { ...this._compareCtx, diffDom, cleanup };
+    const ctx = this._compareCtx;
+    if (!ctx) return;
+    if (!ctx.diffDom) {
+      const diff = await this._buildDiff(ctx.snapshot, () => this._compareCtx === ctx);
+      if (!diff) return;
+      this._compareCtx = { ...ctx, diffDom: diff.dom, cleanup: diff.cleanup };
     }
     this._compareSplit = !this._compareSplit;
   }
