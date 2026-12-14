@@ -41,7 +41,8 @@ function lastPathSegment(href) {
 
 /**
  * Resolves the URL an image previews from. Media bus paths only load from the site's
- * preview origin.
+ * preview origin. The origin is known once the preview sign-in settled, so no image
+ * requests before then fail as unauthenticated.
  * @param {object} options The asset reference.
  * @param {string} options.href The stored asset URL.
  * @param {string} [options.previewOrigin] The site's preview origin.
@@ -49,7 +50,10 @@ function lastPathSegment(href) {
  *   or for a value that is no web URL.
  */
 function resolvePreviewHref({ href, previewOrigin }) {
-  const url = parseHref(href, previewOrigin ? `${previewOrigin}/` : undefined);
+  if (!previewOrigin) {
+    return undefined;
+  }
+  const url = parseHref(href, `${previewOrigin}/`);
   return WEB_PROTOCOLS.includes(url?.protocol) ? url.href : undefined;
 }
 
