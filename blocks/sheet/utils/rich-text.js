@@ -18,13 +18,24 @@ function keepDialogOnMenuEscape(e) {
 }
 
 // Both load before the dialog is built, so it shows a few frames after it is added
-export const loadEditor = () => Promise.all([
+const loadEditor = () => Promise.all([
   import('../../form/fields/rich-text.js'),
   import('../../shared/da-dialog/da-dialog.js'),
 ]);
 
+// One editor at a time: `loading` covers loading it, then its dialog is on the page. Once
+// loaded, the dialog is added before any other key or click can run.
+let loading = false;
+const isOpen = () => loading || !!document.querySelector('da-dialog ew-form-rich-text');
+
 export default async function editRichText(sheet, x, y) {
-  await loadEditor();
+  if (isOpen()) return;
+  loading = true;
+  try {
+    await loadEditor();
+  } finally {
+    loading = false;
+  }
   // The grid was reloaded while the editor loaded
   if (!sheet.el?.isConnected) return;
   const key = sheet.getValueFromCoords(x, 0);

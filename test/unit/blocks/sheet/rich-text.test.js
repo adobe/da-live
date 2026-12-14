@@ -77,6 +77,15 @@ describe('editRichText', () => {
     await done;
   });
 
+  it('opens one editor when asked again while it loads', async () => {
+    const first = editRichText(sheet, 1, 1);
+    await editRichText(sheet, 1, 1);
+    const dialog = await waitFor(() => dialogs().at(-1)?.querySelector('ew-form-rich-text') && dialogs().at(-1));
+    expect(dialogs()).to.have.lengthOf(1);
+    dialog.close();
+    await first;
+  });
+
   it('writes the edited HTML and gives the cell back its focus on save', async () => {
     const { done, dialog, field } = await openDialog(sheet, 1, 1);
     field.value = '<h2>Title</h2><p><u>Hi</u></p>';
@@ -119,15 +128,20 @@ describe('editRichText', () => {
     await done;
   });
 
-  it('leaves the cell as it was on save without changes, and on cancel', async () => {
-    const first = await openDialog(sheet, 1, 1);
-    first.dialog.action.click();
-    await first.done;
+  it('leaves the cell as it was on save without changes', async () => {
+    const { done, dialog } = await openDialog(sheet, 1, 1);
+    dialog.action.click();
+    await done;
 
-    const second = await openDialog(sheet, 1, 1);
-    second.field.value = '<p>Changed</p>';
-    second.dialog.close();
-    await second.done;
+    expect(sheet.writes).to.deep.equal([]);
+    expect(window.jspreadsheet.current).to.equal(sheet);
+  });
+
+  it('leaves the cell as it was on cancel', async () => {
+    const { done, dialog, field } = await openDialog(sheet, 1, 1);
+    field.value = '<p>Changed</p>';
+    dialog.close();
+    await done;
 
     expect(sheet.writes).to.deep.equal([]);
     expect(window.jspreadsheet.current).to.equal(sheet);

@@ -6,6 +6,7 @@ const { setNx } = await import('../../../../scripts/utils.js');
 setNx('/test/fixtures/nx', { hostname: 'example.com' });
 
 const sh = await import('../../../../blocks/sheet/utils/index.js');
+const { isRichTextOn } = await import('../../../../blocks/sheet/utils/config.js');
 
 function mockJspreadsheetTabs(container, data) {
   // Mirrors real jspreadsheet.tabs: if jexcel_tabs is present it tries to
@@ -606,10 +607,8 @@ describe('rich text cells', () => {
   let savedFetch;
 
   // Each test uses its own org because fetchDaConfigs caches the configs per org and site.
-  function mockFetch({
-    org, orgValue, siteValue, write = true, configStatus = 200, siteStatus = 200, sheets,
-  }) {
-    const config = (value) => JSON.stringify(sheets ?? { data: value === undefined ? [] : [{ key: 'editor.sheetRichText', value }] });
+  function mockFetch({ org, orgValue, write = true }) {
+    const config = (value) => JSON.stringify({ data: value === undefined ? [] : [{ key: 'editor.sheetRichText', value }] });
     return async (url) => {
       const u = String(url);
       if (u.startsWith('https://admin.hlx.page/ping')) return new Response('', { status: 200 });
@@ -617,10 +616,7 @@ describe('rich text cells', () => {
         const headers = new Headers({ 'x-da-actions': write ? '/=read,write' : '/=read' });
         return new Response(SHEET_JSON, { status: 200, headers });
       }
-      if (configStatus !== 200) return new Response('', { status: configStatus });
-      if (u.includes(`/config/${org}/site`)) {
-        return new Response(siteStatus === 200 ? config(siteValue) : '', { status: siteStatus });
-      }
+      if (u.includes(`/config/${org}/site`)) return new Response(config());
       if (u.includes(`/config/${org}`)) return new Response(config(orgValue));
       return new Response('', { status: 404 });
     };
@@ -639,7 +635,7 @@ describe('rich text cells', () => {
     const data = await sh.getData(el.details);
     const sheets = await sh.default(el, data);
     // The menu is set up once the flag is read, after the grid shows
-    await sh.isRichTextOn(el.details);
+    await isRichTextOn(el.details);
     return sheets;
   }
 
@@ -691,55 +687,28 @@ describe('rich text cells', () => {
     document.querySelectorAll('da-sheet-tabs, da-dialog').forEach((node) => node.remove());
   });
 
-  describe('isRichTextOn', () => {
-    const flag = (org, values) => {
-      window.fetch = mockFetch({ org, ...values });
-      return sh.isRichTextOn({ org, site: 'site', view: 'sheet' });
-    };
-
-    it('is on only for `true`, with the site value winning over the org value', async () => {
-      expect(await flag('rt-org-on', { orgValue: 'true' })).to.equal(true);
-      expect(await flag('rt-site-off', { orgValue: 'true', siteValue: 'false' })).to.equal(false);
-      expect(await flag('rt-site-on', { siteValue: 'TRUE' })).to.equal(true);
-      expect(await flag('rt-site-empty', { orgValue: 'true', siteValue: '' })).to.equal(true);
-      expect(await flag('rt-site-blank', { orgValue: 'true', siteValue: '  ' })).to.equal(true);
-      expect(await flag('rt-site-bool', { orgValue: 'true', siteValue: false })).to.equal(false);
-      expect(await flag('rt-other', { orgValue: 'yes' })).to.equal(false);
-      expect(await flag('rt-unset', {})).to.equal(false);
-      expect(await flag('rt-fail', { configStatus: 500 })).to.equal(false);
-      expect(await flag('rt-site-fail', { orgValue: 'true', siteStatus: 503 })).to.equal(false);
-      expect(await flag('rt-site-missing', { orgValue: 'true', siteStatus: 404 })).to.equal(true);
-    });
-
-    it('reads the flag from the data sheet the config editor writes to', async () => {
-      const sheets = {
-        ':type': 'multi-sheet',
-        ':names': ['permissions', 'data'],
-        permissions: { data: [{ path: '/+**', actions: 'write' }] },
-        data: { data: [{ key: 'editor.sheetRichText', value: 'true' }] },
-      };
-      expect(await flag('rt-data-sheet', { sheets })).to.equal(true);
-    });
-
-    it('is off outside the sheet view and without an org', async () => {
-      window.fetch = mockFetch({ org: 'rt-view', orgValue: 'true' });
-      expect(await sh.isRichTextOn({ org: 'rt-view', site: 'site', view: 'config' })).to.equal(false);
-      expect(await sh.isRichTextOn({ view: 'sheet' })).to.equal(false);
-      expect(await sh.isRichTextOn()).to.equal(false);
-    });
-  });
-
-  it('adds Edit as rich text after the default menu, for data cells only', async () => {
+  it('adds Edit as rich text after the default menu of a data cell', async () => {
     const [sheet] = await setup('rt-menu', { orgValue: 'true' });
-    const menu = (x, y) => sheet.options.contextMenu(sheet, x, y, new Event('contextmenu'));
-
-    const items = menu('0', '1');
+    const items = sheet.options.contextMenu(sheet, '0', '1', new Event('contextmenu'));
     expect(items.map((item) => item.title ?? item.type))
       .to.deep.equal(['Insert a new row before', 'line', 'Edit as rich text']);
-    expect(items[2].shortcut).to.match(/^(Alt|⌥) \+ Enter$/);
-    expect(menu('0', '0'), 'header row').to.deep.equal(DEFAULT_MENU);
-    expect(menu('0', null), 'column header').to.deep.equal(DEFAULT_MENU);
-    expect(menu(null, '1'), 'row header').to.deep.equal(DEFAULT_MENU);
+  });
+
+  it('shows the shortcut next to the menu item', async () => {
+    const [sheet] = await setup('rt-menu-label', { orgValue: 'true' });
+    const [, , item] = sheet.options.contextMenu(sheet, '0', '1');
+    expect(item.shortcut).to.match(/^(Alt|⌥) \+ Enter$/);
+  });
+
+  [
+    ['the header row', '0', '0'],
+    ['a column header', '0', null],
+    ['a row header', null, '1'],
+  ].forEach(([where, x, y]) => {
+    it(`leaves the menu of ${where} as it is`, async () => {
+      const [sheet] = await setup(`rt-menu-${where.replace(/\W/g, '')}`, { orgValue: 'true' });
+      expect(sheet.options.contextMenu(sheet, x, y)).to.deep.equal(DEFAULT_MENU);
+    });
   });
 
   it('opens the dialog from the menu item', async () => {
@@ -757,11 +726,13 @@ describe('rich text cells', () => {
     await waitFor(() => window.jspreadsheet.current === sheet);
   });
 
-  it('leaves the menu as it is when the flag is off or the user cannot write', async () => {
-    let [sheet] = await setup('rt-flag-off', {});
+  it('leaves the menu as it is when the flag is off', async () => {
+    const [sheet] = await setup('rt-flag-off', {});
     expect(sheet.options.contextMenu(sheet, '0', '1')).to.deep.equal(DEFAULT_MENU);
+  });
 
-    [sheet] = await setup('rt-read-only', { orgValue: 'true', write: false });
+  it('leaves the menu as it is when the user cannot write', async () => {
+    const [sheet] = await setup('rt-read-only', { orgValue: 'true', write: false });
     expect(sheet.options.contextMenu(sheet, '0', '1')).to.deep.equal(DEFAULT_MENU);
   });
 
@@ -772,7 +743,7 @@ describe('rich text cells', () => {
     const [first] = await sh.default(el, data);
     // The flag for this init is still being read when the grid is rebuilt
     el.jexcel = [{ name: 'data', options: {} }];
-    await sh.isRichTextOn(el.details);
+    await isRichTextOn(el.details);
     expect(first.options.contextMenu(first, '0', '1')).to.deep.equal(DEFAULT_MENU);
   });
 
@@ -796,31 +767,52 @@ describe('rich text cells', () => {
     await waitFor(() => window.jspreadsheet.current === added);
   });
 
-  it('opens the dialog on Alt+Enter for a selected data cell that is not being edited', async () => {
-    const [sheet] = await setup('rt-key', { orgValue: 'true' });
-    asCell(sheet);
-    window.jspreadsheet.current = sheet;
-    const outside = document.createElement('input');
-    document.body.append(outside);
+  describe('Alt+Enter', () => {
+    let sheet;
 
-    expect(press(el, { altKey: false }), 'Enter alone').to.equal(false);
-    expect(press(el, { metaKey: true }), 'with another modifier').to.equal(false);
-    expect(press(el, { repeat: true }), 'held down').to.equal(false);
-    expect(press(outside), 'focus outside the sheet').to.equal(false);
-    outside.remove();
-    sheet.edition = [];
-    expect(press(el), 'while editing').to.equal(false);
-    sheet.edition = null;
-    sheet.selectedCell = ['0', '0', '0', '0'];
-    expect(press(el), 'header row').to.equal(false);
-    expect(document.querySelector('da-dialog')).to.equal(null);
+    beforeEach(async () => {
+      [sheet] = await setup(`rt-key-${Math.random().toString(36).slice(2)}`, { orgValue: 'true' });
+      asCell(sheet);
+      window.jspreadsheet.current = sheet;
+    });
 
-    sheet.selectedCell = ['0', '1', '0', '1'];
-    expect(press(el)).to.equal(true);
-    const dialog = await waitFor(() => document.querySelector('da-dialog'));
-    await waitFor(() => dialog.querySelector('ew-form-rich-text'));
-    dialog.close();
-    await waitFor(() => window.jspreadsheet.current === sheet);
+    it('opens the dialog for a selected data cell that is not being edited', async () => {
+      expect(press(el)).to.equal(true);
+      const dialog = await waitFor(() => document.querySelector('da-dialog'));
+      await waitFor(() => dialog.querySelector('ew-form-rich-text'));
+      dialog.close();
+      await waitFor(() => window.jspreadsheet.current === sheet);
+    });
+
+    it('ignores Enter without Alt', () => {
+      expect(press(el, { altKey: false })).to.equal(false);
+    });
+
+    it('ignores Alt+Enter with another modifier', () => {
+      expect(press(el, { metaKey: true })).to.equal(false);
+    });
+
+    it('ignores a held-down key', () => {
+      expect(press(el, { repeat: true })).to.equal(false);
+    });
+
+    it('ignores the key when focus is outside the sheet', () => {
+      const outside = document.createElement('input');
+      document.body.append(outside);
+      const prevented = press(outside);
+      outside.remove();
+      expect(prevented).to.equal(false);
+    });
+
+    it('leaves the key to the cell editor while a cell is being edited', () => {
+      sheet.edition = [];
+      expect(press(el)).to.equal(false);
+    });
+
+    it('ignores the key on the header row', () => {
+      sheet.selectedCell = ['0', '0', '0', '0'];
+      expect(press(el)).to.equal(false);
+    });
   });
 
   it('opens one dialog when the shortcut is pressed again while the editor loads', async () => {

@@ -107,7 +107,7 @@ export const TABS = [
         label: 'Sheet editor',
         scopes: BOTH,
         store: config(SHEETS.data),
-        docs: 'https://www.aem.live/docs/sheet-rich-text',
+        docs: 'https://www.aem.live/docs/ew/authoring/editing-sheets',
         panel: sheetEditor,
       },
     ],

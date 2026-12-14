@@ -9,25 +9,21 @@ export const hasRichText = (sheet) => richTextSheets.has(sheet);
 // Row 0 holds the column keys, so it is never rich text.
 const isDataCell = (x, y) => x != null && y != null && Number(y) > 0;
 
-// One editor at a time: `loading` covers the load, then the open dialog is on the page. Once the
-// code has loaded, the dialog is added before any other key or click can run.
+// Covers loading rich-text.js; rich-text.js keeps one editor open at a time from there.
 async function openRichText(sheet, x, y) {
-  if (loading || document.querySelector('da-dialog ew-form-rich-text')) return;
+  if (loading) return;
   // jspreadsheet acts on keys anywhere on the page while a sheet is current
   const lib = window.jspreadsheet;
   if (lib.current === sheet) lib.current = null;
   loading = true;
   try {
-    const { default: editRichText, loadEditor } = await import('./rich-text.js');
-    await loadEditor();
-    loading = false;
+    const { default: editRichText } = await import('./rich-text.js')
+      .finally(() => { loading = false; });
     await editRichText(sheet, Number(x), Number(y));
   } catch (e) {
     // eslint-disable-next-line no-console
     console.error('Could not open the rich text editor', e);
     if (sheet.el?.isConnected) lib.current = sheet;
-  } finally {
-    loading = false;
   }
 }
 
