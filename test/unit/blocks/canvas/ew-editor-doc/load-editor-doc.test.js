@@ -31,10 +31,10 @@ describe('resolveEditorDocSession docId', () => {
     expect(session.permissions).to.deep.equal(['read']);
   });
 
-  it('returns docId from the Helix 6 x-doc-id header', async () => {
+  it('returns docId from the Helix 6 x-doc-id header in lowercase', async () => {
     const resp = new Response('<html></html>', { status: 200, headers: { 'x-doc-id': '01KJDB' } });
     const { sessionFromResponse } = await import('../../../../../blocks/canvas/ew-editor-doc/utils/load-editor-doc.js');
-    expect(sessionFromResponse(resp, 't').docId).to.equal('01KJDB');
+    expect(sessionFromResponse(resp, 't').docId).to.equal('01kjdb');
   });
 
   it('prefers x-da-id when both headers are there', async () => {
@@ -75,7 +75,7 @@ describe('createdDocId', () => {
       return Promise.resolve(new Response(null, { status: 200, headers: { 'x-doc-id': '01KJDB' } }));
     };
     const { createdDocId } = await import('../../../../../blocks/canvas/ew-editor-doc/utils/load-editor-doc.js');
-    expect(await createdDocId(sourceUrl, new Response(null, { status: 201 }))).to.equal('01KJDB');
+    expect(await createdDocId(sourceUrl, new Response(null, { status: 201 }))).to.equal('01kjdb');
     expect(calls).to.deep.equal([`HEAD ${sourceUrl}`]);
   });
 
