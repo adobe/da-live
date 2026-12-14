@@ -25,8 +25,15 @@ export function createCommentsStore({ docId, owner: org, repo: site }) {
   let loaded = false;
   let loadError = false;
   let loading = null;
-  // Comments saved or deleted while a full load runs (null once deleted), so the load keeps them.
-  let written = null;
+  let reloadAgain = null;
+  // Counts saves and deletes, so a read that started before one doesn't undo it.
+  let writes = 0;
+  const lastWrite = new Map();
+  const wroteSince = (id, start) => (lastWrite.get(id) ?? 0) > start;
+  const noteWrite = (id) => {
+    writes += 1;
+    lastWrite.set(id, writes);
+  };
   let sourcePromise = null;
 
   const dir = `/.da/comments/${docId}`;
@@ -55,7 +62,8 @@ export function createCommentsStore({ docId, owner: org, repo: site }) {
   // The comment ids, or null when the list couldn't be read.
   async function list() {
     try {
-      const result = await request((source) => source.list({ org, site, path: dir, opts: { cache: 'no-store' } }));
+      const opts = { cache: 'no-store' };
+      const result = await request((source) => source.list({ org, site, path: dir, opts }));
       // The Helix 6 source bus answers 404 for a folder that is missing or empty.
       if (!result.ok) return result.status === 404 ? [] : null;
       return result.items.filter((item) => item.ext === 'json').map((item) => item.name);
@@ -72,47 +80,57 @@ export function createCommentsStore({ docId, owner: org, repo: site }) {
   }
 
   async function reloadAll() {
-    written = new Map();
-    try {
-      const ids = await list();
-      if (!ids) {
-        settle({ changed: false, error: true });
-        return;
-      }
-      const values = await Promise.all(ids.map(read));
-      const next = new Map();
-      let error = false;
-      values.forEach((value, i) => {
-        const id = ids[i];
-        if (value === null) {
-          error = true;
-          if (map.has(id)) next.set(id, map.get(id));
-        } else if (value) {
-          next.set(id, value);
-        }
-      });
-      written.forEach((value, id) => (value ? next.set(id, value) : next.delete(id)));
-
-      const changed = !sameComments(next, map);
-      map.clear();
-      next.forEach((value, id) => map.set(id, value));
-      settle({ changed, error });
-    } finally {
-      written = null;
+    const start = writes;
+    const ids = await list();
+    if (!ids) {
+      settle({ changed: false, error: true });
+      return;
     }
+    const values = await Promise.all(ids.map(read));
+    const next = new Map();
+    let error = false;
+    values.forEach((value, i) => {
+      const id = ids[i];
+      if (value === null) {
+        error = true;
+        if (map.has(id)) next.set(id, map.get(id));
+      } else if (value) {
+        next.set(id, value);
+      }
+    });
+    // Saves and deletes made during the load win over what the load read.
+    lastWrite.forEach((_, id) => {
+      if (!wroteSince(id, start)) return;
+      if (map.has(id)) next.set(id, map.get(id));
+      else next.delete(id);
+    });
+
+    const changed = !sameComments(next, map);
+    map.clear();
+    next.forEach((value, id) => map.set(id, value));
+    settle({ changed, error });
   }
 
-  const reload = () => {
-    loading ??= reloadAll().finally(() => { loading = null; });
-    return loading;
-  };
+  // A reload asked for during another one runs again after it: the running one may have read
+  // its list before the change.
+  function reload() {
+    if (!loading) {
+      loading = reloadAll().finally(() => { loading = null; });
+      return loading;
+    }
+    reloadAgain ??= loading.catch(() => {}).then(() => {
+      reloadAgain = null;
+      return reload();
+    });
+    return reloadAgain;
+  }
 
   async function remove(id) {
     const resp = await request((source) => source.delete({ org, site, path: pathOf(id) }));
     if (!resp.ok) {
       throw new Error(`[comments] delete ${id} failed: ${resp.status}`);
     }
-    written?.set(id, null);
+    noteWrite(id);
     return map.delete(id);
   }
 
@@ -136,7 +154,7 @@ export function createCommentsStore({ docId, owner: org, repo: site }) {
       if (!resp.ok) {
         throw new Error(`[comments] set ${id} failed: ${resp.status}`);
       }
-      written?.set(id, value);
+      noteWrite(id);
       const changed = JSON.stringify(map.get(id)) !== JSON.stringify(value);
       map.set(id, value);
       if (changed) fire();
@@ -162,12 +180,13 @@ export function createCommentsStore({ docId, owner: org, repo: site }) {
     async refreshIds({ changed = [], deleted = [] } = {}) {
       if (loading) await loading;
       if (!loaded) return;
+      const start = writes;
       const values = await Promise.all(changed.map(read));
       let dirty = false;
-      deleted.forEach((id) => { if (map.delete(id)) dirty = true; });
+      deleted.forEach((id) => { if (!wroteSince(id, start) && map.delete(id)) dirty = true; });
       values.forEach((value, i) => {
         const id = changed[i];
-        if (value === null) return;
+        if (value === null || wroteSince(id, start)) return;
         if (value === undefined) {
           if (map.delete(id)) dirty = true;
           return;

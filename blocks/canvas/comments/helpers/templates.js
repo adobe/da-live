@@ -247,7 +247,9 @@ export function renderListView(panel, viewModel) {
           `)}
         </div>
       ` : nothing}
-      ${loadError ? html`<p class="ew-comments-empty" role="alert">Couldn't load comments</p>` : nothing}
+      ${loadError ? html`
+        <p class="ew-comments-empty" role="alert">Couldn't load ${visibleThreads.length ? 'some ' : ''}comments</p>
+      ` : nothing}
       ${visibleThreads.length > 0 ? html`
         <ul class="ew-comments-threads-list">
           ${visibleThreads.map((thread) => renderThreadPreview(panel, thread))}

@@ -137,7 +137,10 @@ export function createCommentsController({ commentsStore: store, wsProvider }) {
         healed.push(id);
       });
       if (!writes.length) return;
-      Promise.allSettled(writes).then((results) => broadcastChange({ changed: healed.filter((_, i) => results[i].status === 'fulfilled') }));
+      Promise.allSettled(writes).then((results) => {
+        const changed = healed.filter((_, i) => results[i].status === 'fulfilled');
+        if (changed.length) broadcastChange({ changed });
+      });
     },
 
     async createRootComment({ user, anchor, body, now = Date.now() }) {
