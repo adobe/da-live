@@ -665,7 +665,7 @@ describe('SearchEngine', () => {
       globalThis.__crawlMock = previousCrawl;
     });
 
-    it('reads files through the nx2 source at two counted requests each and paces folder lists', async () => {
+    it('reads files through the nx2 source at cost 2 and paces folder lists', async () => {
       const files = ['page', 'other']
         .map((name) => ({ path: `/h6org/h6site/${name}.html`, name, ext: 'html' }));
       let crawlConf;
@@ -864,7 +864,7 @@ describe('SearchEngine', () => {
       expect(searchEngine.unread).to.deep.equal({ files: 1, folders: 0, busy: false });
     });
 
-    it('paces replace reads and writes at two counted requests each and waits out a 429', async () => {
+    it('paces replace reads and writes at cost 2 and waits out a 429', async () => {
       const url = `${AEM_API}/h6org/sites/h6site/source/page.html`;
       searchEngine._limit = limit;
       searchEngine._term = 'old';

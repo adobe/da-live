@@ -17,7 +17,6 @@ import {
   initIms,
 } from '../../../shared/utils.js';
 import { renderEmptyList, NOT_PERMITTED } from '../../../shared/empty-list.js';
-import { isBusy } from '../shared/search.js';
 import { createVersion } from '../../../shared/version/version-actions.js';
 
 export const MAX_DELETE_COUNT = 1000;
@@ -201,14 +200,13 @@ export default class DaListBase extends LitElement {
     clearTimeout(this._busyTimer);
     this._pageController?.abort();
     const path = this.fullpath;
-    let limit;
     try {
       this._directoryError = undefined;
       this._continuationToken = null;
       const { source, isHlx6 } = await getNx2Api();
       const [org, site] = sanitizePathParts(path);
       this._isHlx6 = site ? await isHlx6(org, site) : false;
-      limit = this._isHlx6 ? await getPathLimiter(path) : undefined;
+      const limit = this._isHlx6 ? await getPathLimiter(path) : undefined;
       if (this._busy?.path !== path) this._busy = undefined;
       if (limit?.pausedFor()) return this.showBusy({ limit, path, tried: false });
       const list = await source.list(path);
@@ -236,11 +234,6 @@ export default class DaListBase extends LitElement {
       this.scheduleAutoCheck();
       return ordered;
     } catch (error) {
-      // A 429 on the preflight of a Helix 6 call reaches fetch as a TypeError.
-      if (limit && error instanceof TypeError) {
-        limit.pause(BUSY_MS);
-        return this.showBusy({ limit, path });
-      }
       this._directoryError = `Directory listing failed: ${error.message}`;
       this._emptyMessage = NOT_PERMITTED;
       this.resetListItemPaths([]);
@@ -326,10 +319,9 @@ export default class DaListBase extends LitElement {
     const controller = new AbortController();
     this._pageController = controller;
     this._isLoadingMore = true;
-    let limit;
     try {
       const { source } = await getNx2Api();
-      limit = this._isHlx6 ? await getPathLimiter(path) : undefined;
+      const limit = this._isHlx6 ? await getPathLimiter(path) : undefined;
       const list = () => source.list(path, { continuationToken: requestToken });
       const retry = limit && await getPacedRetry({ limit });
       const page = retry ? await retry(list, { signal: controller.signal, cost: 2 }) : await list();
@@ -373,8 +365,7 @@ export default class DaListBase extends LitElement {
 
       if (!this._bulkLoading && !this._allPagesLoaded) this.scheduleAutoCheck();
       return { added: uniqueAdded, token: this._continuationToken };
-    } catch (error) {
-      if (limit && error instanceof TypeError) return { added: 0, token: requestToken };
+    } catch {
       // ignore load-more errors for now
     } finally {
       this._isLoadingMore = false;
@@ -681,7 +672,8 @@ export default class DaListBase extends LitElement {
         if (this._confirm?.type !== 'delete' || this._deleteCrawl !== crawlInstance) return;
         this._deleteCount = allFiles.length;
         const listErrors = crawlInstance.getListErrors?.() ?? [];
-        this._deleteCountIncomplete = Boolean(limit && listErrors.some(isBusy));
+        this._deleteCountIncomplete = Boolean(limit
+          && listErrors.some(({ status }) => status === 429 || status === 0));
       } finally {
         if (this._confirm?.type === 'delete') {
           this._deleteCountLoading = false;
@@ -1203,7 +1195,7 @@ export default class DaListBase extends LitElement {
     if (exceedsMax) {
       body = html`<p>This selection contains more than ${MAX_DELETE_COUNT} items. Bulk deletions of this size aren't supported here — please contact your administrator to proceed.</p>`;
     } else if (incomplete) {
-      body = html`<p>Site busy, so some folders couldn't be listed. Close this and try again in a minute to see how many items will be deleted.</p>`;
+      body = html`<p>Some folders couldn't be listed. Close this and try again in a minute to see how many items will be deleted.</p>`;
     } else {
       body = this._confirmContent;
     }

@@ -885,6 +885,20 @@ describe('DaList helpers', () => {
       expect(el._deleteCountIncomplete).to.equal(false);
     });
 
+    it('Notes an incomplete count when a folder list throws', async () => {
+      globalThis.__crawlMock = () => ({
+        results: Promise.resolve([{ path: '/busyorg/busydel/folder/a.html' }]),
+        getListErrors: () => [{ path: '/busyorg/busydel/folder/sub', status: 0 }],
+      });
+      const el = makeList();
+      el.fullpath = '/busyorg/busydel';
+      el._selectedItems = [{ name: 'folder', path: '/busyorg/busydel/folder' }];
+      el.checkCanUnpublish = async () => {};
+      await el.handleDelete();
+      expect(el._deleteCount).to.equal(1);
+      expect(el._deleteCountIncomplete).to.equal(true);
+    });
+
     it('Notes an incomplete count when folders could not be listed', async () => {
       let crawlConf;
       globalThis.__crawlMock = (conf) => {
