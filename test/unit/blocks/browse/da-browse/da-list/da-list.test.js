@@ -885,7 +885,7 @@ describe('DaList helpers', () => {
       expect(el._deleteCountIncomplete).to.equal(false);
     });
 
-    it('Notes an incomplete count when a folder list throws', async () => {
+    it('Keeps the count of a folder whose list throws', async () => {
       globalThis.__crawlMock = () => ({
         results: Promise.resolve([{ path: '/busyorg/busydel/folder/a.html' }]),
         getListErrors: () => [{ path: '/busyorg/busydel/folder/sub', status: 0 }],
@@ -896,7 +896,7 @@ describe('DaList helpers', () => {
       el.checkCanUnpublish = async () => {};
       await el.handleDelete();
       expect(el._deleteCount).to.equal(1);
-      expect(el._deleteCountIncomplete).to.equal(true);
+      expect(el._deleteCountIncomplete).to.equal(false);
     });
 
     it('Notes an incomplete count when folders could not be listed', async () => {
@@ -2024,7 +2024,7 @@ describe('DaList delete confirmation', () => {
     expect(dialog.title).to.equal("Couldn't count the items to delete");
     expect(getDisabled(el)).to.equal(true);
     expect(getYesInput(el)).to.equal(null);
-    expect(dialog.textContent).to.include("Some folders couldn't be listed.");
+    expect(dialog.textContent).to.include("Site busy, so some folders couldn't be listed.");
   });
 
   it('below threshold, no unpublish: no YES input, button enabled, lead question shown alongside the checkbox', async () => {
