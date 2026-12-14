@@ -333,6 +333,43 @@ describe('ew-form-asset', () => {
       .to.equal('https://main--site--example.preview.da.live/media_a.png');
   });
 
+  it('renders a Media Bus preview immediately after local upload', async () => {
+    const previewOrigin = 'https://main--site--example.preview.da.live';
+    const png = new File(['png'], 'hero.png', { type: 'image/png' });
+    const select = sinon.fake.resolves({ href: './media_upload1.png', name: 'hero.png' });
+    const field = await mount({ previewOrigin, sources: [upload({ select })] });
+    answerFilePicker(field, png);
+
+    query(field, '.asset-option').click();
+    await settle(field);
+
+    expect(field.value).to.equal('./media_upload1.png');
+    expect(query(field, '.asset-preview img').getAttribute('src'))
+      .to.equal(`${previewOrigin}/media_upload1.png`);
+  });
+
+  it('renders a Media Bus preview immediately after non-link AEM Assets selection', async () => {
+    const previewOrigin = 'https://main--site--example.preview.da.live';
+    const select = sinon.fake.resolves({
+      href: './media_aem1.webp',
+      name: 'hero.webp',
+      alt: 'A runner at dawn',
+    });
+    const field = await mount({
+      acceptsAltText: true,
+      previewOrigin,
+      sources: [aem({ select })],
+    });
+
+    query(field, '.asset-option').click();
+    await settle(field);
+
+    expect(field.value).to.equal('./media_aem1.webp');
+    expect(field.altText).to.equal('A runner at dawn');
+    expect(query(field, '.asset-preview img').getAttribute('src'))
+      .to.equal(`${previewOrigin}/media_aem1.webp`);
+  });
+
   it('uploads the picked file and announces the new value with a change event', async () => {
     const pdf = new File(['%PDF'], 'spec.pdf', { type: 'application/pdf' });
     const select = sinon.fake.resolves({ href: 'https://x.test/spec.pdf', name: 'spec.pdf' });
