@@ -25,7 +25,7 @@ const aem = (overrides = {}) => source({ id: 'aem-assets', label: 'AEM Assets', 
 
 async function mount(options = {}) {
   const field = document.createElement('ew-form-asset');
-  Object.assign(field, { label: 'Hero image', assetType: 'image', sources: [upload(), aem()], ...options });
+  Object.assign(field, { label: 'Hero image', assetType: 'image', sources: [upload(), aem()], previewOrigin: 'https://main--site--org.aem.page', ...options });
   document.body.append(field);
   mounted.push(field);
   await field.updateComplete;
@@ -195,15 +195,13 @@ describe('ew-form-asset', () => {
     expect(query(field, '.asset-url').textContent).to.equal('https://x.test/missing.png');
   });
 
-  it('retries a failed preview once the preview origin is known', async () => {
-    const field = await mount({ value: 'https://x.test/missing.png' });
-    const img = query(field, '.asset-preview img');
-    await new Promise((resolve) => { img.addEventListener('error', resolve, { once: true }); });
-    await field.updateComplete;
-    expect(query(field, '.asset-preview img')).to.equal(null);
+  it('requests no preview before the preview origin is known', async () => {
+    const field = await mount({ value: 'https://x.test/photo.png', previewOrigin: undefined });
+    const before = query(field, '.asset-preview img');
     field.previewOrigin = 'https://main--site--org.aem.page';
     await field.updateComplete;
-    expect(query(field, '.asset-preview img')).to.exist;
+    expect(before).to.equal(null);
+    expect(query(field, '.asset-preview img').getAttribute('src')).to.equal('https://x.test/photo.png');
   });
 
   it('shows the stored URL with Copy, Replace and Remove as icons in the row', async () => {
@@ -290,7 +288,7 @@ describe('ew-form-asset', () => {
   });
 
   it('resolves Media Bus previews against the preview origin once it is known', async () => {
-    const field = await mount({ value: './media_a.png' });
+    const field = await mount({ value: './media_a.png', previewOrigin: undefined });
     expect(query(field, '.asset-preview img')).to.equal(null);
     field.previewOrigin = 'https://main--site--example.preview.da.live';
     await field.updateComplete;
