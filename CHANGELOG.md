@@ -1,3 +1,10 @@
+## [1.46.4](https://github.com/adobe/da-live/compare/v1.46.3...v1.46.4) (2026-12-14)
+
+
+### Bug Fixes
+
+* wait for the preview origin before requesting asset previews ([#1856](https://github.com/adobe/da-live/issues/1856)) ([7f586c5](https://github.com/adobe/da-live/commit/7f586c5ac0ea9da36d326a202ae54273d934165c))
+
 ## [1.46.3](https://github.com/adobe/da-live/compare/v1.46.2...v1.46.3) (2026-12-11)
 
 
