@@ -1,62 +1,127 @@
-import { getNx2 } from '../../../../scripts/utils.js';
-import { daFetch } from '../../../shared/utils.js';
-
-// Same admin env as nx2's API, which Canvas uses for the document itself.
-const { DA_ADMIN } = await import(`${getNx2()}/utils/utils.js`);
+import { getNx2Api, getPathLimiter, getPacedRetry } from '../../../../scripts/utils.js';
 
 function commentFingerprint(c) {
   return `${c.body}|${c.resolved}|${c.resolvedAt ?? ''}|${c.anchorFrom}|${c.anchorTo}`;
 }
 
-export function createCommentsStore({ docId, owner, repo }) {
+const sameComments = (a, b) => a.size === b.size
+  && [...a.entries()].every(([id, value]) => {
+    const existing = b.get(id);
+    return existing && commentFingerprint(existing) === commentFingerprint(value);
+  });
+
+// Helix 6 calls go straight to the API and share the site's request pacer: preflight and call
+// count as two requests, and a 429 waits for its retry-after. Legacy DA calls aren't paced.
+async function getSource(org, site) {
+  const [{ source }, limit] = await Promise.all([getNx2Api(), getPathLimiter(`/${org}/${site}`)]);
+  if (!limit) return { source, call: (task) => task() };
+  const retry = await getPacedRetry({ limit });
+  return { source, call: (task) => retry(task, { cost: 2 }) };
+}
+
+export function createCommentsStore({ docId, owner: org, repo: site }) {
   const map = new Map();
   const observers = new Set();
   let loaded = false;
-  const base = `${DA_ADMIN}/source/${owner}/${repo}/.da/comments/${docId}`;
-  const listUrl = `${DA_ADMIN}/list/${owner}/${repo}/.da/comments/${docId}/`;
+  let loadError = false;
+  let loading = null;
+  // Comments saved or deleted while a full load runs (null once deleted), so the load keeps them.
+  let written = null;
+  let sourcePromise = null;
+
+  const dir = `/.da/comments/${docId}`;
+  const pathOf = (id) => `${dir}/${id}.json`;
+
+  const request = async (task) => {
+    sourcePromise ??= getSource(org, site);
+    const { source, call } = await sourcePromise;
+    return call(() => task(source));
+  };
 
   const fire = () => observers.forEach((fn) => fn());
 
-  function settleLoaded(changed) {
-    const wasLoaded = loaded;
-    loaded = true;
-    if (changed || !wasLoaded) fire();
+  // The comment, undefined when it's gone, or null when it couldn't be read.
+  async function read(id) {
+    try {
+      const path = pathOf(id);
+      const resp = await request((source) => source.get({ org, site, path, cachebust: true }));
+      if (resp.status === 404) return undefined;
+      return resp.ok ? await resp.json() : null;
+    } catch {
+      return null;
+    }
   }
 
-  async function reload() {
-    const listResp = await daFetch(listUrl, { cache: 'no-store' });
-    if (!listResp.ok) {
-      settleLoaded(false);
-      return;
+  // The comment ids, or null when the list couldn't be read.
+  async function list() {
+    try {
+      const result = await request((source) => source.list({ org, site, path: dir, opts: { cache: 'no-store' } }));
+      // The Helix 6 source bus answers 404 for a folder that is missing or empty.
+      if (!result.ok) return result.status === 404 ? [] : null;
+      return result.items.filter((item) => item.ext === 'json').map((item) => item.name);
+    } catch {
+      return null;
     }
-    const list = await listResp.json();
-    const ids = list.map((entry) => entry.name.replace(/\.json$/, ''));
+  }
 
-    const fetched = await Promise.all(
-      ids.map((id) => daFetch(`${base}/${id}.json`, { cache: 'no-store' })
-        .then((r) => (r.ok ? r.json() : null))
-        .catch(() => null)),
-    );
+  function settle({ changed, error }) {
+    const notify = changed || error !== loadError || !loaded;
+    loaded = true;
+    loadError = error;
+    if (notify) fire();
+  }
 
-    const next = new Map();
-    fetched.forEach((value, i) => { if (value) next.set(ids[i], value); });
-
-    const changed = next.size !== map.size
-      || [...next.entries()].some(([k, v]) => {
-        const existing = map.get(k);
-        return !existing || commentFingerprint(existing) !== commentFingerprint(v);
+  async function reloadAll() {
+    written = new Map();
+    try {
+      const ids = await list();
+      if (!ids) {
+        settle({ changed: false, error: true });
+        return;
+      }
+      const values = await Promise.all(ids.map(read));
+      const next = new Map();
+      let error = false;
+      values.forEach((value, i) => {
+        const id = ids[i];
+        if (value === null) {
+          error = true;
+          if (map.has(id)) next.set(id, map.get(id));
+        } else if (value) {
+          next.set(id, value);
+        }
       });
+      written.forEach((value, id) => (value ? next.set(id, value) : next.delete(id)));
 
-    map.clear();
-    next.forEach((v, k) => map.set(k, v));
+      const changed = !sameComments(next, map);
+      map.clear();
+      next.forEach((value, id) => map.set(id, value));
+      settle({ changed, error });
+    } finally {
+      written = null;
+    }
+  }
 
-    settleLoaded(changed);
+  const reload = () => {
+    loading ??= reloadAll().finally(() => { loading = null; });
+    return loading;
+  };
+
+  async function remove(id) {
+    const resp = await request((source) => source.delete({ org, site, path: pathOf(id) }));
+    if (!resp.ok) {
+      throw new Error(`[comments] delete ${id} failed: ${resp.status}`);
+    }
+    written?.set(id, null);
+    return map.delete(id);
   }
 
   return {
     get size() { return map.size; },
 
     get loaded() { return loaded; },
+
+    get loadError() { return loadError; },
 
     forEach(fn) { map.forEach((value, id) => fn(value, id, this)); },
 
@@ -66,41 +131,53 @@ export function createCommentsStore({ docId, owner, repo }) {
     unobserve(fn) { observers.delete(fn); },
 
     async set(id, value) {
-      const body = new FormData();
-      body.append('data', new Blob([JSON.stringify(value)], { type: 'application/json' }));
-      const resp = await daFetch(`${base}/${id}.json`, { method: 'POST', body });
+      const body = JSON.stringify(value);
+      const resp = await request((source) => source.save({ org, site, path: pathOf(id), body }));
       if (!resp.ok) {
         throw new Error(`[comments] set ${id} failed: ${resp.status}`);
       }
+      written?.set(id, value);
       const changed = JSON.stringify(map.get(id)) !== JSON.stringify(value);
       map.set(id, value);
       if (changed) fire();
     },
 
     async delete(id) {
-      const resp = await daFetch(`${base}/${id}.json`, { method: 'DELETE' });
-      if (!resp.ok) {
-        throw new Error(`[comments] delete ${id} failed: ${resp.status}`);
-      }
-      if (map.has(id)) {
-        map.delete(id);
-        fire();
-      }
+      if (await remove(id)) fire();
     },
 
     async deleteInOrder(ids) {
       let changed = false;
       try {
         for (const id of ids) {
-          const resp = await daFetch(`${base}/${id}.json`, { method: 'DELETE' });
-          if (!resp.ok) {
-            throw new Error(`[comments] delete ${id} failed: ${resp.status}`);
-          }
-          if (map.delete(id)) changed = true;
+          // eslint-disable-next-line no-await-in-loop
+          if (await remove(id)) changed = true;
         }
       } finally {
         if (changed) fire();
       }
+    },
+
+    // Reads only the comments another editor changed, after the first load.
+    async refreshIds({ changed = [], deleted = [] } = {}) {
+      if (loading) await loading;
+      if (!loaded) return;
+      const values = await Promise.all(changed.map(read));
+      let dirty = false;
+      deleted.forEach((id) => { if (map.delete(id)) dirty = true; });
+      values.forEach((value, i) => {
+        const id = changed[i];
+        if (value === null) return;
+        if (value === undefined) {
+          if (map.delete(id)) dirty = true;
+          return;
+        }
+        const existing = map.get(id);
+        if (existing && commentFingerprint(existing) === commentFingerprint(value)) return;
+        map.set(id, value);
+        dirty = true;
+      });
+      if (dirty) fire();
     },
 
     async load() { await reload(); },

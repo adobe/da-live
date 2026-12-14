@@ -680,7 +680,10 @@ describe('comments controller — changed ids over awareness', () => {
       return Promise.resolve();
     };
     const awareness = makeAwareness(1);
-    const controller = createCommentsController({ commentsStore: testStore, wsProvider: { awareness } });
+    const controller = createCommentsController({
+      commentsStore: testStore,
+      wsProvider: { awareness },
+    });
     return { testStore, awareness, controller, calls };
   }
 

@@ -223,6 +223,7 @@ export function renderListView(panel, viewModel) {
   }
 
   const { tabCounts, visibleThreads } = viewModel;
+  const { loadError } = panel.controller;
   const tabs = [
     { id: 'active', label: 'Active', count: tabCounts.active },
     { id: 'resolved', label: 'Resolved', count: tabCounts.resolved },
@@ -246,13 +247,15 @@ export function renderListView(panel, viewModel) {
           `)}
         </div>
       ` : nothing}
+      ${loadError ? html`<p class="ew-comments-empty" role="alert">Couldn't load comments</p>` : nothing}
       ${visibleThreads.length > 0 ? html`
         <ul class="ew-comments-threads-list">
           ${visibleThreads.map((thread) => renderThreadPreview(panel, thread))}
         </ul>
-      ` : html`
+      ` : nothing}
+      ${!visibleThreads.length && !loadError ? html`
         <p class="ew-comments-empty">${panel._activeTab === 'resolved' ? 'No resolved comments' : 'No comments yet'}</p>
-      `}
+      ` : nothing}
     </div>
   `;
 }

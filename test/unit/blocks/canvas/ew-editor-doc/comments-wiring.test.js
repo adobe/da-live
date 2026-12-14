@@ -57,7 +57,8 @@ describe('ew-editor-doc comments loading', () => {
   });
 
   it('reloads all comments after a reconnect, and stops after teardown', async () => {
-    const comments = createEditorComments({ getView: () => null, getPort: () => null, getContainer: () => null });
+    const noop = () => null;
+    const comments = createEditorComments({ getView: noop, getPort: noop, getContainer: noop });
     const wsProvider = makeProvider();
     comments.createPlugin({ docId: 'doc-1' }, { org: 'o', repo: 's' }, wsProvider);
     comments.loadStore(wsProvider);
