@@ -23,47 +23,58 @@ const loadEditor = () => Promise.all([
   import('../../shared/da-dialog/da-dialog.js'),
 ]);
 
-// One editor at a time: `loading` covers loading it, then its dialog is on the page. Once
-// loaded, the dialog is added before any other key or click can run.
-let loading = false;
-const isOpen = () => loading || !!document.querySelector('da-dialog ew-form-rich-text');
+// One editor at a time: `opening` is set from the request until the editor's dialog is on the
+// page, and from then the dialog itself shows that an editor is open.
+let opening = false;
+const isOpen = () => opening || !!document.querySelector('da-dialog ew-form-rich-text');
+
+// The dialog shows a few frames after it is added, and only then can the field take the focus.
+async function focusWhenShown(field) {
+  for (let frame = 0; frame < 60 && !field.matches(':focus-within'); frame += 1) {
+    field.focus();
+    // eslint-disable-next-line no-await-in-loop
+    await new Promise((resolve) => { requestAnimationFrame(resolve); });
+  }
+}
 
 export default async function editRichText(sheet, x, y) {
   if (isOpen()) return;
-  loading = true;
+  opening = true;
+  let field;
+  let original;
+  let result;
+  let shown;
   try {
     await loadEditor();
+    // The grid was reloaded while the editor loaded
+    if (!sheet.el?.isConnected) return;
+    original = `${sheet.getValueFromCoords(x, y) ?? ''}`;
+
+    field = document.createElement('ew-form-rich-text');
+    field.label = `${sheet.getValueFromCoords(x, 0) || 'Cell'}`;
+    field.value = original;
+    // The field's menus and link dialog send `close` when they close; it must not close this dialog
+    field.addEventListener('close', (e) => e.stopPropagation());
+    field.addEventListener('keydown', keepDialogOnMenuEscape, true);
+
+    // Clear `opening` as soon as the dialog, which holds the field, is added to the page
+    shown = new MutationObserver(() => {
+      if (!field.isConnected) return;
+      opening = false;
+      shown.disconnect();
+    });
+    shown.observe(document.body, { childList: true });
+    focusWhenShown(field);
+    result = await showDaDialog({
+      title: 'Edit as rich text',
+      body: field,
+      confirmLabel: 'Save',
+      size: 'large',
+    });
   } finally {
-    loading = false;
+    shown?.disconnect();
+    opening = false;
   }
-  // The grid was reloaded while the editor loaded
-  if (!sheet.el?.isConnected) return;
-  const key = sheet.getValueFromCoords(x, 0);
-  const original = `${sheet.getValueFromCoords(x, y) ?? ''}`;
-
-  const field = document.createElement('ew-form-rich-text');
-  field.label = `${key || 'Cell'}`;
-  field.value = original;
-  // The field's menus and link dialog send `close` when they close; it must not close this dialog
-  field.addEventListener('close', (e) => e.stopPropagation());
-  field.addEventListener('keydown', keepDialogOnMenuEscape, true);
-
-  // The dialog content can't take the focus until the dialog shows, a few frames from now
-  const focusWhenShown = async () => {
-    for (let frame = 0; frame < 60 && !field.matches(':focus-within'); frame += 1) {
-      field.focus();
-      // eslint-disable-next-line no-await-in-loop
-      await new Promise((resolve) => { requestAnimationFrame(resolve); });
-    }
-  };
-  focusWhenShown();
-
-  const result = await showDaDialog({
-    title: 'Edit as rich text',
-    body: field,
-    confirmLabel: 'Save',
-    size: 'large',
-  });
 
   // The field keeps the cell value as it was until the author changes the text
   const changed = result === 'confirm' && field.value !== original;

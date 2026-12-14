@@ -86,6 +86,21 @@ describe('editRichText', () => {
     await first;
   });
 
+  it('opens again after a dialog was removed without closing, as when opening another file', async () => {
+    // Never settles: the dialog is removed without a close event
+    editRichText(sheet, 1, 1);
+    const shownDialog = () => dialogs().find((d) => d.querySelector('ew-form-rich-text'));
+    const first = await waitFor(shownDialog);
+    first.remove();
+
+    const second = editRichText(sheet, 1, 1);
+    const dialog = await waitFor(shownDialog);
+    expect(dialog).to.not.equal(first);
+    expect(dialogs()).to.have.lengthOf(1);
+    dialog.close();
+    await second;
+  });
+
   it('writes the edited HTML and gives the cell back its focus on save', async () => {
     const { done, dialog, field } = await openDialog(sheet, 1, 1);
     field.value = '<h2>Title</h2><p><u>Hi</u></p>';

@@ -1,4 +1,4 @@
-// `editor.sheetRichText` in the `data` sheet, as read by blocks/sheet/utils/index.js.
+// `editor.sheetRichText` in the `data` sheet, as read by blocks/sheet/utils/config.js.
 // Site overrides org.
 
 export default {
