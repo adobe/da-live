@@ -24,4 +24,10 @@ describe('loadAssetSetup', () => {
     expect(sources.map(({ id }) => id)).to.deep.equal(['upload', 'aem-assets']);
     expect(writerConfig).to.deep.equal({ externalImagesAsLinks: true });
   });
+
+  it('treats imageType link as externalImagesAsLinks', async () => {
+    setRepositoryConfig({ repositoryId: 'author-p1-e1.adobeaemcloud.com', imageType: 'link' });
+    const { writerConfig } = await load();
+    expect(writerConfig).to.deep.equal({ externalImagesAsLinks: true });
+  });
 });

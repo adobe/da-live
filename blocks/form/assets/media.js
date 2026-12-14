@@ -62,7 +62,10 @@ function resolvePreviewHref({ href, previewOrigin }) {
  * @param {string} href The URL.
  * @returns {string} The file name, or its encoded form when it cannot be decoded.
  */
-function fileNameFromHref(href) {
+export function fileNameFromHref(href) {
+  if (typeof href !== 'string' || !href) {
+    return '';
+  }
   const segment = lastPathSegment(href);
   try {
     return decodeURIComponent(segment);
