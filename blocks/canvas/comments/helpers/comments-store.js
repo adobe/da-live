@@ -10,8 +10,8 @@ const sameComments = (a, b) => a.size === b.size
     return existing && commentFingerprint(existing) === commentFingerprint(value);
   });
 
-// Helix 6 calls go straight to the API and share the site's request pacer: preflight and call
-// count as two requests, and a 429 waits for its retry-after. Legacy DA calls aren't paced.
+// Helix 6 calls go straight to the API and share the site's request pacer with browse and
+// search: each call counts as 2, and a 429 waits for its retry-after. Legacy DA calls aren't paced.
 async function getSource(org, site) {
   const [{ source }, limit] = await Promise.all([getNx2Api(), getPathLimiter(`/${org}/${site}`)]);
   if (!limit) return { source, call: (task) => task() };
