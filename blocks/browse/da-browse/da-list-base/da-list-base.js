@@ -673,7 +673,7 @@ export default class DaListBase extends LitElement {
         this._deleteCount = allFiles.length;
         const listErrors = crawlInstance.getListErrors?.() ?? [];
         this._deleteCountIncomplete = Boolean(limit
-          && listErrors.some(({ status }) => status === 429 || status === 0));
+          && listErrors.some(({ status }) => status === 429));
       } finally {
         if (this._confirm?.type === 'delete') {
           this._deleteCountLoading = false;
@@ -1195,7 +1195,7 @@ export default class DaListBase extends LitElement {
     if (exceedsMax) {
       body = html`<p>This selection contains more than ${MAX_DELETE_COUNT} items. Bulk deletions of this size aren't supported here — please contact your administrator to proceed.</p>`;
     } else if (incomplete) {
-      body = html`<p>Some folders couldn't be listed. Close this and try again in a minute to see how many items will be deleted.</p>`;
+      body = html`<p>Site busy, so some folders couldn't be listed. Close this and try again in a minute to see how many items will be deleted.</p>`;
     } else {
       body = this._confirmContent;
     }
