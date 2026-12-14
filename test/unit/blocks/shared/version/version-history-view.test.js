@@ -5,16 +5,16 @@ setNx('/test/fixtures/nx', { hostname: 'example.com' });
 
 const { createVersionHistoryView } = await import('../../../../../blocks/shared/version/version-history-view.js');
 
-const fn = () => {};
+const noop = () => {};
 const adapter = {
-  subscribePath: fn,
-  canWrite: fn,
-  subscribeCanWrite: fn,
-  loadVersion: fn,
-  previewDom: fn,
-  buildDiff: fn,
-  restore: fn,
-  getCompareArea: fn,
+  subscribePath: noop,
+  canWrite: noop,
+  subscribeCanWrite: noop,
+  loadVersion: noop,
+  previewDom: noop,
+  buildDiff: noop,
+  restore: noop,
+  getCompareArea: noop,
 };
 
 describe('createVersionHistoryView', () => {
@@ -41,8 +41,8 @@ describe('createVersionHistoryView', () => {
     let error;
     try {
       await view.load();
-    } catch (e) {
-      error = e;
+    } catch (thrown) {
+      error = thrown;
     }
     expect(error).to.be.instanceOf(TypeError);
     expect(error.message).to.equal('Version history adapter is missing: restore, getCompareArea');

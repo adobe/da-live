@@ -61,7 +61,7 @@ class EwCanvasCompare extends LitElement {
     const area = this._getArea();
     if (area.length) {
       this._resizeObserver = new ResizeObserver(() => this._reposition());
-      area.forEach((el) => this._resizeObserver.observe(el));
+      area.forEach((element) => this._resizeObserver.observe(element));
     }
 
     await popover.updateComplete;
@@ -90,13 +90,13 @@ class EwCanvasCompare extends LitElement {
   }
 
   _reposition() {
-    const rects = this._getArea().map((el) => el.getBoundingClientRect());
+    const rects = this._getArea().map((element) => element.getBoundingClientRect());
     const popover = this._popover;
     if (!rects.length || !popover) return;
-    const left = Math.min(...rects.map((r) => r.left));
-    const top = Math.min(...rects.map((r) => r.top));
-    const right = Math.max(...rects.map((r) => r.right));
-    const bottom = Math.max(...rects.map((r) => r.bottom));
+    const left = Math.min(...rects.map((rect) => rect.left));
+    const top = Math.min(...rects.map((rect) => rect.top));
+    const right = Math.max(...rects.map((rect) => rect.right));
+    const bottom = Math.max(...rects.map((rect) => rect.bottom));
     Object.assign(popover.style, {
       top: `${top}px`,
       left: `${left}px`,
