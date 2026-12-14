@@ -188,7 +188,7 @@ describe('ew-form-asset', () => {
     expect(heightOf(box(field))).to.equal(64);
     expect(query(field, '.asset-preview').getBoundingClientRect().width).to.equal(28);
     expect(query(field, '.asset-url').textContent).to.equal('media_abc.png');
-    expect(query(field, '.asset-url').title).to.equal('./media_abc.png');
+    expect(query(field, '.asset-url').title).to.equal('https://main--site--org.aem.page/media_abc.png');
   });
 
   it('keeps an image field a short card while its value has an error', async () => {
@@ -336,22 +336,28 @@ describe('ew-form-asset', () => {
   it('renders a Media Bus preview immediately after local upload', async () => {
     const previewOrigin = 'https://main--site--example.preview.da.live';
     const png = new File(['png'], 'hero.png', { type: 'image/png' });
-    const select = sinon.fake.resolves({ href: './media_upload1.png', name: 'hero.png' });
+    const select = sinon.fake.resolves({
+      href: './media_upload1.png#width=1672&height=941',
+      name: 'hero.png',
+    });
     const field = await mount({ previewOrigin, sources: [upload({ select })] });
     answerFilePicker(field, png);
 
     query(field, '.asset-option').click();
     await settle(field);
 
-    expect(field.value).to.equal('./media_upload1.png');
+    expect(field.value).to.equal('./media_upload1.png#width=1672&height=941');
     expect(query(field, '.asset-preview img').getAttribute('src'))
-      .to.equal(`${previewOrigin}/media_upload1.png`);
+      .to.equal(`${previewOrigin}/media_upload1.png#width=1672&height=941`);
+    expect(query(field, '.asset-url').textContent).to.equal('media_upload1.png');
+    expect(query(field, '.asset-url').title)
+      .to.equal('https://main--site--example.aem.page/media_upload1.png');
   });
 
   it('renders a Media Bus preview immediately after non-link AEM Assets selection', async () => {
     const previewOrigin = 'https://main--site--example.preview.da.live';
     const select = sinon.fake.resolves({
-      href: './media_aem1.webp',
+      href: './media_aem1.webp#width=1200&height=630',
       name: 'hero.webp',
       alt: 'A runner at dawn',
     });
@@ -364,10 +370,31 @@ describe('ew-form-asset', () => {
     query(field, '.asset-option').click();
     await settle(field);
 
-    expect(field.value).to.equal('./media_aem1.webp');
+    expect(field.value).to.equal('./media_aem1.webp#width=1200&height=630');
     expect(field.altText).to.equal('A runner at dawn');
     expect(query(field, '.asset-preview img').getAttribute('src'))
-      .to.equal(`${previewOrigin}/media_aem1.webp`);
+      .to.equal(`${previewOrigin}/media_aem1.webp#width=1200&height=630`);
+    expect(query(field, '.asset-url').textContent).to.equal('media_aem1.webp');
+    expect(query(field, '.asset-url').title)
+      .to.equal('https://main--site--example.aem.page/media_aem1.webp');
+  });
+
+  it('omits Media Bus dimension fragments from the row and exposes the .aem.page URL on hover and copy', async () => {
+    const previewOrigin = 'https://main--site--example.preview.da.live';
+    const writeText = sinon.stub(navigator.clipboard, 'writeText').resolves();
+    const field = await mount({
+      previewOrigin,
+      value: './media_1a3609ab.png#width=1672&height=941',
+    });
+
+    const url = query(field, '.asset-url');
+    query(field, '.asset-copy').click();
+    await settle(field);
+
+    expect(url.textContent).to.equal('media_1a3609ab.png');
+    expect(url.title).to.equal('https://main--site--example.aem.page/media_1a3609ab.png');
+    expect(writeText.calledOnceWith('https://main--site--example.aem.page/media_1a3609ab.png'))
+      .to.be.true;
   });
 
   it('uploads the picked file and announces the new value with a change event', async () => {
