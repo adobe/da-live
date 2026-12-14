@@ -12,6 +12,14 @@ const selectionToolbar = await import('../../../../../blocks/canvas/editor-utils
 await import('../../../../../blocks/canvas/ew-selection-toolbar/ew-selection-toolbar.js');
 await import('../../../../../blocks/canvas/ew-block-toolbar/ew-block-toolbar.js');
 
+const { commandsFor } = await import('../../../../../blocks/canvas/editor-utils/command-defs.js');
+
+describe('selection toolbar structure commands', () => {
+  it('includes the section-break command', () => {
+    expect(commandsFor('toolbar-structure').some(({ id }) => id === 'section-break')).to.equal(true);
+  });
+});
+
 // Browsers fire focus events only in the focused page; tests dispatch the ones the
 // code listens for so they don't depend on which test page has focus.
 const tick = () => new Promise((resolve) => { setTimeout(resolve, 0); });
