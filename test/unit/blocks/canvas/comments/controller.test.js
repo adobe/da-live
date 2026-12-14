@@ -746,3 +746,44 @@ describe('comments controller — changed ids over awareness', () => {
     controller.destroy();
   });
 });
+
+describe('comments controller — healing', () => {
+  async function setupHeal({ failWrites }) {
+    const store = makeStore();
+    const awareness = makeAwareness(1);
+    const controller = createCommentsController({
+      commentsStore: store,
+      wsProvider: { awareness },
+    });
+    const plugin = commentPlugin({ controller, store });
+    const editor = await createTestEditor({ additionalPlugins: [plugin] });
+    controller.bindView(editor.view);
+    editor.view.dispatch(editor.view.state.tr.insertText('hello world'));
+    const { encodeAnchor } = await import('../../../../../blocks/canvas/comments/helpers/anchor.js');
+    const anchor = encodeAnchor({
+      selectionData: { from: 1, to: 6, anchorType: 'text', anchorText: 'hello' },
+      state: editor.view.state,
+    });
+    await store.set('t1', { id: 't1', threadId: null, ...anchor, body: '', resolved: false });
+    if (failWrites) store.set = () => Promise.reject(new Error('offline'));
+    return { controller, editor, awareness };
+  }
+
+  it('sends the ids of healed comments', async () => {
+    const { controller, editor, awareness } = await setupHeal({ failWrites: false });
+    controller.healMoved(new Map([['t1', { from: 2, to: 7 }]]));
+    await new Promise((resolve) => { setTimeout(resolve, 0); });
+    expect(awareness.getStates().get(1).comments.changed).to.deep.equal(['t1']);
+    destroyEditor(editor);
+    controller.destroy();
+  });
+
+  it('sends nothing when every heal write fails', async () => {
+    const { controller, editor, awareness } = await setupHeal({ failWrites: true });
+    controller.healMoved(new Map([['t1', { from: 2, to: 7 }]]));
+    await new Promise((resolve) => { setTimeout(resolve, 0); });
+    expect(awareness.getStates().get(1).comments).to.equal(undefined);
+    destroyEditor(editor);
+    controller.destroy();
+  });
+});

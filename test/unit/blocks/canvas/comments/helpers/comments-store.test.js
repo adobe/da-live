@@ -500,6 +500,50 @@ describe('comments-store: store load and refresh', () => {
     expect(fired).to.equal(0);
   });
 
+  it('runs another full load when a refresh comes in while one runs', async () => {
+    let lists = 0;
+    let releaseList;
+    const listGate = new Promise((resolve) => { releaseList = resolve; });
+    let body = 'A-v1';
+    track(async ({ url }) => {
+      if (isList(url)) {
+        lists += 1;
+        if (lists === 1) await listGate;
+        return listResponse(url, ['a']);
+      }
+      return Response.json({ id: 'a', body });
+    });
+    store = createCommentsStore({ docId: 'doc-1', owner: 'o', repo: 'r' });
+    const loading = store.load();
+    const refreshing = store.refresh();
+    body = 'A-v2';
+    releaseList();
+    await Promise.all([loading, refreshing]);
+    expect(lists).to.equal(2);
+    expect(store.get('a').body).to.equal('A-v2');
+  });
+
+  it('keeps a comment deleted while a load runs out of the store', async () => {
+    let releaseList;
+    const listGate = new Promise((resolve) => { releaseList = resolve; });
+    track(async ({ url, opts }) => {
+      if ((opts?.method || 'GET') === 'DELETE') return new Response(null, { status: 204 });
+      if (isList(url)) {
+        await listGate;
+        return listResponse(url, ['a', 'b']);
+      }
+      const id = fileId(url);
+      return Response.json({ id, body: id });
+    });
+    store = createCommentsStore({ docId: 'doc-1', owner: 'o', repo: 'r' });
+    const loading = store.load();
+    await store.delete('b');
+    releaseList();
+    await loading;
+    expect(store.get('a').body).to.equal('a');
+    expect(store.get('b')).to.be.undefined;
+  });
+
   it('keeps a comment saved while a load runs', async () => {
     let releaseList;
     const listGate = new Promise((resolve) => { releaseList = resolve; });
@@ -568,6 +612,21 @@ describe('comments-store: refreshIds', () => {
     await store.refreshIds({ changed: ['a'] });
     expect(store.get('a')).to.be.undefined;
     expect(store.size).to.equal(2);
+  });
+
+  it('keeps a comment saved while its remote change is read', async () => {
+    let releaseRead;
+    const readGate = new Promise((resolve) => { releaseRead = resolve; });
+    track(async ({ opts }) => {
+      if ((opts?.method || 'GET') === 'POST') return new Response(null, { status: 201 });
+      await readGate;
+      return Response.json({ id: 'a', body: 'remote' });
+    });
+    const reading = store.refreshIds({ changed: ['a'] });
+    await store.set('a', { id: 'a', body: 'local' });
+    releaseRead();
+    await reading;
+    expect(store.get('a').body).to.equal('local');
   });
 
   it('does nothing before the first load', async () => {

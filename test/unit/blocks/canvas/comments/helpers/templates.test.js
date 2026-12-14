@@ -49,6 +49,17 @@ describe('comments helpers/templates renderListView', () => {
     expect(text).to.not.include('No comments yet');
   });
 
+  it('says some comments could not be loaded above the ones that did', () => {
+    const thread = { id: 't1', author: { id: 'a', name: 'A' }, body: 'hi', createdAt: 0, replies: [] };
+    const host = document.createElement('div');
+    const panel = { _activeTab: 'active', controller: { loadError: true }, canEditComment: () => false };
+    const viewModel = { visibleThreads: [thread], tabCounts: { active: 1, resolved: 0 } };
+    render(renderListView(panel, viewModel), host);
+    const text = host.textContent.replace(/\s+/g, ' ');
+    expect(text).to.include("Couldn't load some comments");
+    expect(text).to.include('hi');
+  });
+
   it('says there are no comments when they loaded', () => {
     const text = listText(false);
     expect(text).to.include('No comments yet');
