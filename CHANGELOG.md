@@ -1,3 +1,10 @@
+# [1.47.0](https://github.com/adobe/da-live/compare/v1.46.4...v1.47.0) (2026-12-14)
+
+
+### Features
+
+* redesign the asset picker widget ([#1855](https://github.com/adobe/da-live/issues/1855)) ([62b0d24](https://github.com/adobe/da-live/commit/62b0d24cab40e0b2120cb2a367bd988a5be4f2a7))
+
 ## [1.46.4](https://github.com/adobe/da-live/compare/v1.46.3...v1.46.4) (2026-12-14)
 
 
