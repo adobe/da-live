@@ -47,4 +47,8 @@ describe('createVersionHistoryView', () => {
     expect(error).to.be.instanceOf(TypeError);
     expect(error.message).to.equal('Version history adapter is missing: restore, getCompareArea');
   });
+
+  it('rejects a missing loadAdapter when the view is created', () => {
+    expect(() => createVersionHistoryView({})).to.throw(TypeError, 'loadAdapter');
+  });
 });
