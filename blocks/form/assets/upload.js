@@ -9,6 +9,7 @@ const INVALID_FILE_NAME = /[/\\?#]|^\.{1,2}$/;
 /** The errors an upload reports to the author. */
 const UPLOAD_ERRORS = Object.freeze({
   document: 'The form document path is unavailable for upload.',
+  emptyFile: 'The selected file is empty.',
   fileName: 'The file name is invalid.',
   fileType: 'This file type cannot be uploaded here.',
   response: 'The upload did not return a usable file URL.',
@@ -85,6 +86,9 @@ export async function uploadFile({
   }
   if (!isValidFileName(file.name)) {
     return { error: UPLOAD_ERRORS.fileName };
+  }
+  if (!file.size) {
+    return { error: UPLOAD_ERRORS.emptyFile };
   }
   if (await refuseOversized(file.size, parent)) {
     return CANCELLED;

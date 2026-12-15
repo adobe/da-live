@@ -177,4 +177,25 @@ describe('remote image ingestion', () => {
     expect(checks).to.deep.equal([{ bytes: 12, parentPath: '/example/site/forms' }]);
     expect(uploads).to.equal(0);
   });
+
+  it('fails fast on an empty image response without uploading', async () => {
+    let uploads = 0;
+
+    const result = await ingestWith({
+      fetchAsset: imageResponse({ type: 'image/png', size: 0 }),
+      upload: async () => {
+        uploads += 1;
+        return respondWith('./media_abc123.png')();
+      },
+    });
+
+    expect(result).to.deep.equal({ error: 'Could not read the selected AEM image. Try again.' });
+    expect(uploads).to.equal(0);
+  });
+
+  it('returns the upload error instead of the raw AEM URL when Media Bus upload fails', async () => {
+    const result = await ingestWith({ upload: async () => ({ ok: false, status: 500 }) });
+
+    expect(result).to.deep.equal({ error: 'Upload failed with status 500.' });
+  });
 });

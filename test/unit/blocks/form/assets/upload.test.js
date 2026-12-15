@@ -5,6 +5,7 @@ import { SUPPORTED_IMAGE_TYPES } from '../../../../../blocks/shared/constants.js
 
 const ERRORS = {
   document: 'The form document path is unavailable for upload.',
+  emptyFile: 'The selected file is empty.',
   fileName: 'The file name is invalid.',
   fileType: 'This file type cannot be uploaded here.',
   response: 'The upload did not return a usable file URL.',
@@ -12,7 +13,7 @@ const ERRORS = {
 
 const details = { parent: '/example/site/forms', name: 'sample' };
 
-const fileOf = ({ name, type = 'image/png' }) => new File([new Uint8Array(4)], name, { type });
+const fileOf = ({ name, type = 'image/png', size = 4 }) => new File([new Uint8Array(size)], name, { type });
 
 const respondWith = (contentUrl) => async () => ({
   ok: true,
@@ -117,6 +118,30 @@ describe('form file upload', () => {
       .to.deep.equal({ error: 'Upload failed with status 403.' });
     expect(await uploadWith({ file, upload: respondWith(undefined) }))
       .to.deep.equal({ error: ERRORS.response });
+  });
+
+  it('rejects empty files before uploading', async () => {
+    let uploads = 0;
+    const upload = async () => {
+      uploads += 1;
+      return respondWith('./media_abc.png')();
+    };
+
+    const result = await uploadWith({ file: fileOf({ name: 'empty.png', size: 0 }), upload });
+
+    expect(result).to.deep.equal({ error: ERRORS.emptyFile });
+    expect(uploads).to.equal(0);
+  });
+
+  it('reports a network or CORS error when uploading throws', async () => {
+    const file = fileOf({ name: 'hero.png' });
+
+    const result = await uploadWith({
+      file,
+      upload: async () => { throw new TypeError('Failed to fetch'); },
+    });
+
+    expect(result).to.deep.equal({ error: 'The upload failed.' });
   });
 
   it('cancels without uploading when the Canvas size check refuses the file', async () => {

@@ -104,7 +104,7 @@ async function fetchRemoteImage(href, fetchAsset) {
     console.warn('AEM image response could not be read.', { href, error });
     return { error: INGEST_ERRORS.body };
   }
-  if (!blob) {
+  if (!blob?.size) {
     // eslint-disable-next-line no-console
     console.warn('AEM image response returned an empty body.', { href });
     return { error: INGEST_ERRORS.body };
