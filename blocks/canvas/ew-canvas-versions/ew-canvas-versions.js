@@ -16,7 +16,7 @@ import { canvasBus } from '../utils/canvas-bus.js';
 import { trackingPluginKey } from '../editor-utils/prose-diff.js';
 import { initVersionBridge } from '../editor-utils/version-bridge.js';
 import { REFRESH_ICON_HTML, REFRESH_SPINNER_HTML } from './constants.js';
-import '../ew-comparison/ew-canvas-compare.js';
+import { SHOW, needsDiff } from '../ew-comparison/ew-canvas-compare.js';
 
 const IS_MAC = typeof navigator !== 'undefined' && /Mac|iP(hone|[oa]d)/.test(navigator.platform);
 const SHORTCUT_HINT = IS_MAC ? '⌘ + ⌥ + S' : 'Ctrl + Alt + S';
@@ -62,7 +62,7 @@ class EwCanvasVersions extends LitElement {
     _savingVersion: { state: true },
     _restoreEntry: { state: true },
     _compareCtx: { state: true },
-    _compareSplit: { state: true },
+    _compareView: { state: true },
     _canWrite: { state: true },
   };
 
@@ -70,6 +70,7 @@ class EwCanvasVersions extends LitElement {
     super.connectedCallback();
     this.shadowRoot.adoptedStyleSheets = [form, buttons, hints, style];
     this._filter = 'all';
+    this._compareView ??= { show: SHOW.candidate, diff: false };
     this._canWrite = getExtensionsBridge().view?.editable ?? false;
     this._unsubHtml = canvasBus.editorHtmlState.subscribe(() => {
       this._canWrite = getExtensionsBridge().view?.editable ?? false;
@@ -226,7 +227,7 @@ class EwCanvasVersions extends LitElement {
     return active?.closest('[tabindex], button, a[href]') ?? active;
   }
 
-  async _openCompare(entry, { forceSplit = false } = {}) {
+  async _openCompare(entry, { view = this._compareView } = {}) {
     const trigger = this._focusTrigger;
     const versionBody = await fetchVersionHtml(this.path, entry);
     if (!versionBody) {
@@ -234,10 +235,9 @@ class EwCanvasVersions extends LitElement {
       return;
     }
 
-    const wantsSplit = forceSplit || this._compareSplit;
     let diffDom = null;
     let cleanup = () => { };
-    if (wantsSplit) {
+    if (needsDiff(view)) {
       const diff = await this._buildDiff(versionBody);
       if (!diff) return;
       ({ dom: diffDom, cleanup } = diff);
@@ -245,15 +245,21 @@ class EwCanvasVersions extends LitElement {
 
     this.handleCloseCompare();
     this._compareTrigger = trigger;
-    if (forceSplit) this._compareSplit = true;
-    const dateTime = `${entry.date}, ${entry.time}`;
-    const label = entry.label ? `${entry.label} (${dateTime})` : dateTime;
-    this._compareCtx = { previewDom: versionBody, diffDom, cleanup, label, entry };
+    this._compareView = view;
+    const sides = {
+      baseline: { label: 'Current document', icon: 'fileuser' },
+      candidate: {
+        label: entry.label || `${entry.date}, ${entry.time}`,
+        detail: entry.label ? `${entry.date}, ${entry.time}` : undefined,
+        icon: 'history',
+      },
+    };
+    this._compareCtx = { previewDom: versionBody, diffDom, cleanup, sides, entry };
   }
 
   async handleCompare(e, entry) {
     e.stopPropagation();
-    await this._openCompare(entry, { forceSplit: true });
+    await this._openCompare(entry, { view: { show: SHOW.both, diff: true } });
   }
 
   async handlePreview(e, entry) {
@@ -291,14 +297,15 @@ class EwCanvasVersions extends LitElement {
     });
   }
 
-  async handleToggleCompareSplit() {
+  async handleCompareView(e) {
     if (!this._compareCtx) return;
-    if (!this._compareCtx.diffDom) {
+    const view = e.detail;
+    if (needsDiff(view) && !this._compareCtx.diffDom) {
       const { dom: diffDom, cleanup } = await this._buildDiff(this._compareCtx.previewDom) ?? {};
       if (!diffDom) return;
       this._compareCtx = { ...this._compareCtx, diffDom, cleanup };
     }
-    this._compareSplit = !this._compareSplit;
+    this._compareView = view;
   }
 
   get _comparingId() {
@@ -501,12 +508,13 @@ class EwCanvasVersions extends LitElement {
           .dom=${this._compareCtx.previewDom}
           .diffDom=${this._compareCtx.diffDom}
           .path=${this.path}
-          label=${this._compareCtx.label}
+          .sides=${this._compareCtx.sides}
           ?canWrite=${this._canWrite}
-          ?split=${this._compareSplit}
+          .show=${this._compareView.show}
+          .diff=${this._compareView.diff}
           @close=${this.handleCloseCompare}
           @restore=${this.handleRestoreFromCompare}
-          @toggle-split=${this.handleToggleCompareSplit}>
+          @view-change=${this.handleCompareView}>
         </ew-canvas-compare>
       ` : nothing}
     `;

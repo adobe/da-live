@@ -6,10 +6,30 @@ import { canvasBus } from '../../../../blocks/canvas/utils/canvas-bus.js';
 setNx('/test/fixtures/nx', { hostname: 'example.com' });
 let comparison;
 const page = { org: 'example', site: 'site', path: 'page' };
+const LIVE_VS_DOCUMENT = {
+  baseline: { label: 'Live', icon: 'publish' },
+  candidate: { label: 'Current document', icon: 'fileuser' },
+};
+const sideLabels = (view) => [...view.shadowRoot.querySelectorAll('.ew-cc-side-label > span')]
+  .map((label) => label.textContent);
 
 before(async () => {
   comparison = await import('../../../../blocks/canvas/ew-comparison/comparison.js');
   await import('../../../../blocks/canvas/ew-comparison/ew-canvas-compare.js');
+});
+
+describe('comparison side labels', () => {
+  it('names operands and keeps full source paths as details', async () => {
+    const { comparisonSides } = await import('../../../../blocks/canvas/ew-comparison/ew-comparison.js');
+    expect(comparisonSides('live', 'document')).to.deep.equal(LIVE_VS_DOCUMENT);
+    expect(comparisonSides(undefined, 'preview').candidate.label).to.equal('Preview');
+    expect(comparisonSides('/o/s/folder/page.html', '/o/s/.snapshots/spring/folder/page.html')).to.deep.equal({
+      baseline: { label: 'page', detail: '/o/s/folder/page.html', icon: 'filetext' },
+      candidate: { label: 'Snapshot: spring', detail: '/o/s/.snapshots/spring/folder/page.html', icon: 'filetext' },
+    });
+    const same = comparisonSides('/a/s/page', '/b/s/page');
+    expect([same.baseline.label, same.candidate.label]).to.deep.equal(['/a/s/page', '/b/s/page']);
+  });
 });
 
 describe('comparison renderer ownership', () => {
@@ -20,13 +40,13 @@ describe('comparison renderer ownership', () => {
 
   it('makes version history consume the comparison-owned renderer', async () => {
     const source = await readFile({ path: '../../../../blocks/canvas/ew-canvas-versions/ew-canvas-versions.js' });
-    expect(source).to.include("import '../ew-comparison/ew-canvas-compare.js';");
+    expect(source).to.include("from '../ew-comparison/ew-canvas-compare.js';");
     expect(source).not.to.include("import './ew-canvas-compare.js';");
   });
 
   it('keeps the comparison component and renderer independent of version history', async () => {
     const source = await readFile({ path: '../../../../blocks/canvas/ew-comparison/ew-comparison.js' });
-    expect(source).to.include("import './ew-canvas-compare.js';");
+    expect(source).to.include("from './ew-canvas-compare.js';");
     expect(source).not.to.include('ew-canvas-versions/');
     const renderer = await readFile({ path: '../../../../blocks/canvas/ew-comparison/ew-canvas-compare.js' });
     expect(renderer).not.to.include('ew-canvas-versions/');
@@ -56,18 +76,19 @@ describe('version-history comparison consumer', () => {
     else delete popoverPrototype.show;
   });
 
-  it('keeps the version preview modal, split toggle, focus trap, and close cleanup', async () => {
+  it('keeps the version preview modal, view controls, focus trap, and close cleanup', async () => {
+    await customElements.whenDefined('nx-segmented-btn');
     versions = document.createElement('ew-canvas-versions');
     document.body.append(versions);
     await versions.updateComplete;
     let cleaned = false;
     versions.path = '/example/site/page.html';
     versions._versions = [];
-    versions._compareSplit = false;
+    versions._compareView = { show: 'candidate', diff: false };
     versions._compareCtx = {
       previewDom: new DOMParser().parseFromString('<p>Saved content</p>', 'text/html').body,
       diffDom: new DOMParser().parseFromString('<p><del>Current content</del><ins>Saved content</ins></p>', 'text/html').body,
-      label: 'Saved version',
+      sides: { candidate: { label: 'Saved version', icon: 'history' } },
       entry: {},
       cleanup: () => { cleaned = true; },
     };
@@ -85,14 +106,17 @@ describe('version-history comparison consumer', () => {
     const tab = new KeyboardEvent('keydown', { key: 'Tab', cancelable: true });
     document.dispatchEvent(tab);
     expect(tab.defaultPrevented).to.equal(true);
-    const toggle = view.shadowRoot.querySelector('button[aria-pressed]');
-    expect(view.shadowRoot.activeElement).to.equal(toggle);
-    toggle.click();
+    const show = view.shadowRoot.querySelector('nx-segmented-btn');
+    await show.updateComplete;
+    const [firstSegment] = show.shadowRoot.querySelectorAll('button');
+    expect(show.shadowRoot.activeElement).to.equal(firstSegment);
+    [...show.shadowRoot.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Both').click();
     await versions.updateComplete;
     await view.updateComplete;
-    expect(view.split).to.equal(true);
+    expect(view.show).to.equal('both');
     expect([...view.shadowRoot.querySelectorAll('.ew-cc-pane')].map((pane) => pane.textContent))
       .to.deep.equal(['Current content', 'Saved content']);
+    expect(sideLabels(view)).to.deep.equal(['Current document', 'Saved version']);
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
     await versions.updateComplete;
     expect(versions.shadowRoot.querySelector('ew-canvas-compare')).to.equal(null);
@@ -107,26 +131,26 @@ describe('embedded existing comparison view', () => {
   it('uses an inline region without a modal popover or focus trap', async () => {
     element = document.createElement('ew-canvas-compare');
     element.embedded = true;
-    element.currentLabel = 'Live';
-    element.label = 'Current document';
-    element.split = true;
+    element.sides = LIVE_VS_DOCUMENT;
+    element.show = 'both';
+    element.diff = true;
     element.diffDom = new DOMParser().parseFromString('<p><del>Old</del><ins>New</ins></p>', 'text/html').body;
     document.body.append(element);
     await element.updateComplete;
     expect(element.shadowRoot.querySelector('nx-popover') === null).to.equal(true);
     expect(!!element.shadowRoot.querySelector('[role="region"]')).to.equal(true);
-    expect(element.shadowRoot.textContent).to.include('Live');
+    expect(sideLabels(element)).to.deep.equal(['Live', 'Current document']);
     const event = new KeyboardEvent('keydown', { key: 'Tab', cancelable: true });
     document.dispatchEvent(event);
     expect(event.defaultPrevented).to.equal(false);
   });
 
-  it('keeps both changes and labels in the embedded unified view', async () => {
+  it('keeps both changes and labels in the combined view and hides the diff switch', async () => {
     element = document.createElement('ew-canvas-compare');
     element.embedded = true;
-    element.currentLabel = 'Live';
-    element.label = 'Current document';
-    element.split = false;
+    element.sides = LIVE_VS_DOCUMENT;
+    element.show = 'combined';
+    element.diff = false;
     element.dom = new DOMParser().parseFromString('<p>New</p>', 'text/html').body;
     element.diffDom = new DOMParser().parseFromString('<p><del class="diffdel">Old</del><ins class="diffins">New</ins></p>', 'text/html').body;
     document.body.append(element);
@@ -134,13 +158,57 @@ describe('embedded existing comparison view', () => {
     const body = element.shadowRoot.querySelector('.ew-cc-body');
     expect(body.querySelector('del')?.textContent).to.equal('Old');
     expect(body.querySelector('ins')?.textContent).to.equal('New');
-    expect([...element.shadowRoot.querySelectorAll('.ew-cc-chip')].map((chip) => chip.textContent)).to.deep.equal(['Live', 'Current document']);
+    expect(sideLabels(element)).to.deep.equal(['Live', 'Current document']);
+    expect(element.shadowRoot.querySelector('nx-switch')).to.equal(null);
+  });
+
+  it('offers both sides, Both and Combined in the Show control and reports view changes', async () => {
+    element = document.createElement('ew-canvas-compare');
+    element.embedded = true;
+    element.sides = LIVE_VS_DOCUMENT;
+    element.show = 'both';
+    element.diff = true;
+    element.diffDom = new DOMParser().parseFromString('<p><del class="diffdel">Old</del><ins class="diffins">New</ins></p>', 'text/html').body;
+    document.body.append(element);
+    await element.updateComplete;
+    const show = element.shadowRoot.querySelector('nx-segmented-btn');
+    expect(show.items.map(({ label }) => label)).to.deep.equal(['Live', 'Current document', 'Both', 'Combined']);
+    expect(element.shadowRoot.querySelector('nx-switch').getAttribute('label')).to.equal('Show diff');
+    const changes = [];
+    element.addEventListener('view-change', (e) => changes.push(e.detail));
+    show.dispatchEvent(new CustomEvent('change', { detail: { value: 'baseline' } }));
+    element.shadowRoot.querySelector('nx-switch').dispatchEvent(new CustomEvent('change', { detail: { checked: false } }));
+    expect(changes).to.deep.equal([{ show: 'baseline', diff: true }, { show: 'both', diff: false }]);
+  });
+
+  it('shows one side with or without marks', async () => {
+    element = document.createElement('ew-canvas-compare');
+    element.embedded = true;
+    element.sides = LIVE_VS_DOCUMENT;
+    element.diffDom = new DOMParser().parseFromString('<p>Keep <del class="diffdel">Old</del><ins class="diffins">New</ins> <a href="/b" data-diffmod="" title="Link changed">link</a></p>', 'text/html').body;
+    document.body.append(element);
+    for (const [show, diff, text, marks] of [
+      ['baseline', true, 'Keep Old link', 1],
+      ['baseline', false, 'Keep Old link', 0],
+      ['candidate', true, 'Keep New link', 1],
+      ['candidate', false, 'Keep New link', 0],
+    ]) {
+      Object.assign(element, { show, diff });
+      // eslint-disable-next-line no-await-in-loop
+      await element.updateComplete;
+      const body = element.shadowRoot.querySelector('.ew-cc-body');
+      expect(body.textContent).to.equal(text);
+      expect(body.querySelectorAll('ins, del').length).to.equal(marks);
+      expect(body.querySelectorAll('[data-diffmod]').length).to.equal(marks);
+      expect(sideLabels(element)).to.deep.equal([show === 'baseline' ? 'Live' : 'Current document']);
+    }
   });
 
   it('keeps formatting modifications in both split panes', async () => {
     element = document.createElement('ew-canvas-compare');
     element.embedded = true;
-    element.split = true;
+    element.show = 'both';
+    element.diff = true;
     element.diffDom = new DOMParser().parseFromString('<p>a <ins class="diffmod"><em>bold</em></ins> <del class="diffmod"><strong>gone</strong></del> z</p>', 'text/html').body;
     document.body.append(element);
     await element.updateComplete;
@@ -151,12 +219,12 @@ describe('embedded existing comparison view', () => {
     expect(candidate.classList.contains('diff-marks')).to.equal(true);
   });
 
-  it('matches the candidate pill to the addition highlight', async () => {
+  it('uses the shared diff-mark colors in the panes', async () => {
     element = document.createElement('ew-canvas-compare');
     element.embedded = true;
-    element.split = true;
-    element.currentLabel = 'Live';
-    element.label = 'Preview';
+    element.show = 'both';
+    element.diff = true;
+    element.sides = LIVE_VS_DOCUMENT;
     element.diffDom = new DOMParser().parseFromString('<p><del class="diffdel">Old</del><ins class="diffins">New</ins></p>', 'text/html').body;
     element.style.setProperty('--s2-green-200', '#d7f7e1');
     element.style.setProperty('--s2-red-200', '#ffebe8');
@@ -171,8 +239,9 @@ describe('embedded existing comparison view', () => {
     const color = (selector) => getComputedStyle(
       element.shadowRoot.querySelector(selector),
     ).backgroundColor;
-    expect(color('.ew-cc-chip:not(.is-neutral)')).to.equal(color('ins'));
-    expect(color('.ew-cc-chip.is-neutral')).to.equal(color('del'));
+    expect(color('ins')).to.equal('rgb(215, 247, 225)');
+    expect(color('del')).to.equal('rgb(255, 235, 232)');
+    expect(color('.ew-cc-col-head')).to.not.equal(color('ins'));
   });
 
   it('aligns unchanged table rows when the preceding live content is taller', async () => {
@@ -187,9 +256,9 @@ describe('embedded existing comparison view', () => {
     });
     element = document.createElement('ew-canvas-compare');
     element.embedded = true;
-    element.split = true;
-    element.currentLabel = 'Live';
-    element.label = 'Current document';
+    element.show = 'both';
+    element.diff = true;
+    element.sides = LIVE_VS_DOCUMENT;
     element.diffDom = dom;
     element.style.cssText = 'width: 760px; height: 320px';
     document.body.append(element);
@@ -337,8 +406,9 @@ describe('standalone workspace comparison', () => {
     await surface.updateComplete;
     const view = surface.shadowRoot.querySelector('ew-canvas-compare');
     await view.updateComplete;
-    expect(view.currentLabel).to.equal(baselinePath);
-    expect(view.label).to.equal(candidatePath);
+    expect(sideLabels(view)).to.deep.equal(['page', 'Snapshot: change']);
+    expect([...view.shadowRoot.querySelectorAll('.ew-cc-side-label')].map((el) => el.title))
+      .to.deep.equal([baselinePath, candidatePath]);
     expect(view.canWrite).to.equal(false);
     expect(operandText(surface, 'del')).to.include('Proposed text');
     expect(operandText(surface, 'ins')).to.include('Original text');
@@ -526,22 +596,24 @@ describe('standalone workspace comparison', () => {
     expect(surface.shadowRoot.textContent).to.include(surface.error);
   });
 
-  it('switches between split and unified diffs without losing changes', async () => {
+  it('switches between views without losing changes', async () => {
     await controller.open({ candidate: 'document', baseline: 'live' });
     const surface = mountRoot.querySelector('ew-comparison');
     await surface.updateComplete;
     const view = surface.shadowRoot.querySelector('ew-canvas-compare');
     await view.updateComplete;
+    expect(view.show).to.equal('both');
+    expect(view.diff).to.equal(true);
     const diff = surface.diffDom.innerHTML;
-    for (const split of [false, true, false]) {
-      view.shadowRoot.querySelector('button[aria-pressed]').click();
+    for (const show of ['combined', 'both']) {
+      view.shadowRoot.querySelector('nx-segmented-btn')
+        .dispatchEvent(new CustomEvent('change', { detail: { value: show } }));
       // eslint-disable-next-line no-await-in-loop
       await surface.updateComplete;
       // eslint-disable-next-line no-await-in-loop
       await view.updateComplete;
-      expect(view.split).to.equal(split);
-      expect(view.shadowRoot.querySelector('button[aria-pressed]').getAttribute('aria-pressed')).to.equal(String(split));
-      const body = view.shadowRoot.querySelector(split ? '.ew-cc-split' : '.ew-cc-body');
+      expect(view.show).to.equal(show);
+      const body = view.shadowRoot.querySelector(show === 'both' ? '.ew-cc-split' : '.ew-cc-body');
       expect(body.querySelectorAll('ins').length).to.be.greaterThan(0);
       expect(body.querySelectorAll('del').length).to.be.greaterThan(0);
       expect(surface.diffDom.innerHTML).to.equal(diff);

@@ -20,7 +20,8 @@ The canvas comparison is a read-only, non-modal surface over the editor mount. T
 
 ## Display and lifecycle
 
-- **Side by side** separates the baseline and candidate into two columns, labeled with their named modes or full source paths. Turning it off shows removals and additions together in one unified diff. Red indicates removed baseline content; green indicates added candidate content.
+- **Show** picks the baseline, the candidate, **Both** side by side, or **Combined** (removals and additions together in one column). It opens on **Both**. Each column has a header with an icon and a label: Live, Current document, Preview, the page name, or `Snapshot: <name>` for snapshot paths; source paths show in full on hover.
+- **Show diff** turns change marks on or off for the side views. Combined always shows marks. Marks use the shared diff styles (`blocks/shared/version/diff-marks.css`): green for added, red with strike-through for removed, orange with a dotted underline for link or formatting changes.
 - Close restores the editor's previous inert state and returns focus when focus was in the comparison.
 - Close, page changes and replacement comparisons invalidate outstanding work. After awaiting save, the comparison re-checks its generation and current page context before serializing or loading content.
 - Document changes mark a document comparison stale. Refresh rebuilds it.

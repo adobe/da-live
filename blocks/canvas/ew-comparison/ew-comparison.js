@@ -1,10 +1,35 @@
 import { LitElement, html, nothing } from 'da-lit';
 import { getNx, getNx2 } from '../../../scripts/utils.js';
-import './ew-canvas-compare.js';
+import { SHOW } from './ew-canvas-compare.js';
 
 const { loadStyle } = await import(`${getNx()}/utils/utils.js`);
 const style = await loadStyle(import.meta.url);
 const buttons = await loadStyle(`${getNx2()}/styles/buttons.css`);
+
+const NAMED_OPERANDS = {
+  live: { label: 'Live', icon: 'publish' },
+  document: { label: 'Current document', icon: 'fileuser' },
+  preview: { label: 'Preview', icon: 'preview' },
+};
+
+function operandSide(operand = 'live') {
+  if (NAMED_OPERANDS[operand]) return NAMED_OPERANDS[operand];
+  const parts = operand.replace(/\.html$/, '').split('/').filter(Boolean);
+  const snapshot = parts.indexOf('.snapshots');
+  const label = snapshot >= 0 && parts[snapshot + 1]
+    ? `Snapshot: ${parts[snapshot + 1]}` : parts.at(-1);
+  return { label, detail: operand, icon: 'filetext' };
+}
+
+export function comparisonSides(baseline, candidate) {
+  const sides = { baseline: operandSide(baseline), candidate: operandSide(candidate) };
+  if (sides.baseline.label === sides.candidate.label && sides.baseline.detail) {
+    const { baseline: base, candidate: next } = sides;
+    sides.baseline = { ...base, label: base.detail };
+    sides.candidate = { ...next, label: next.detail ?? next.label };
+  }
+  return sides;
+}
 
 class EwComparison extends LitElement {
   static properties = {
@@ -18,13 +43,13 @@ class EwComparison extends LitElement {
     identical: { state: true },
     missingLive: { state: true },
     loadedAt: { state: true },
-    split: { state: true },
+    view: { state: true },
   };
 
   constructor() {
     super();
     this.loading = true;
-    this.split = true;
+    this.view = { show: SHOW.both, diff: true };
   }
 
   connectedCallback() {
@@ -58,12 +83,11 @@ class EwComparison extends LitElement {
           ${this.loadedAt ? html`<p>Compared at ${this.loadedAt}.</p>` : nothing}
         </div>
         ${this.diffDom ? html`
-          <ew-canvas-compare .embedded=${true} .split=${this.split}
-            .currentLabel=${this.baseline && this.baseline !== 'live' ? this.baseline : 'Live'}
-            .label=${{ document: 'Current document', preview: 'Preview' }[this.candidate] || this.candidate}
+          <ew-canvas-compare .embedded=${true} .show=${this.view.show} .diff=${this.view.diff}
+            .sides=${comparisonSides(this.baseline, this.candidate)}
             .diffDom=${this.diffDom} .canWrite=${false}
             @close=${() => this.onClose()}
-            @toggle-split=${() => { this.split = !this.split; }}></ew-canvas-compare>
+            @view-change=${(e) => { this.view = e.detail; }}></ew-canvas-compare>
         ` : nothing}
       </section>`;
   }

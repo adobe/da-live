@@ -78,7 +78,7 @@ describe('version image previews', () => {
     const diffDom = document.createElement('div');
     diffDom.innerHTML = '<p><del><img src="./media_old.png"></del><ins><img src="./media_new.png"></ins></p>';
     inst = document.createElement('ew-canvas-compare');
-    Object.assign(inst, { diffDom, path: '/org/repo/doc.html', label: 'Published', split: true });
+    Object.assign(inst, { diffDom, path: '/org/repo/doc.html', label: 'Published', show: 'both', diff: true });
     document.body.appendChild(inst);
     await inst.updateComplete;
     const images = inst.shadowRoot.querySelectorAll('.ew-cc-pane img');
@@ -94,7 +94,7 @@ describe('version image previews', () => {
     const diffDom = document.createElement('div');
     diffDom.innerHTML = `<p><del>${'Older, much longer text. '.repeat(60)}</del><ins>Short.</ins></p><table><tr><td>Same</td></tr></table>${'<p>Filler</p>'.repeat(30)}`;
     inst = document.createElement('ew-canvas-compare');
-    Object.assign(inst, { diffDom, path: '/org/repo/doc.html', label: 'Published', split: true });
+    Object.assign(inst, { diffDom, path: '/org/repo/doc.html', label: 'Published', show: 'both', diff: true });
     document.body.appendChild(inst);
     await inst.updateComplete;
     const sheet = new CSSStyleSheet();
@@ -284,35 +284,39 @@ describe('version comparison labels', () => {
     return compare;
   }
 
+  const sideLabels = (compare) => [...compare.shadowRoot.querySelectorAll('.ew-cc-side-label')]
+    .map((el) => [el.querySelector('span').textContent, el.querySelector('small')?.textContent]);
+
   it('distinguishes identically named versions published on the same day', async () => {
     for (const time of ['10:00', '11:00']) {
       await inst.handleCompare(new Event('click'), ver({ label: 'Published', time }));
       const compare = await comparison();
-      const label = `Published (Jan 1, ${time})`;
-      expect([...compare.shadowRoot.querySelectorAll('.ew-cc-chip')].map((chip) => chip.textContent))
-        .to.deep.equal(['Current', label]);
+      expect(compare.show).to.equal('both');
+      expect(compare.diff).to.equal(true);
+      expect(sideLabels(compare))
+        .to.deep.equal([['Current document', undefined], ['Published', `Jan 1, ${time}`]]);
       expect(compare.shadowRoot.querySelector('nx-popover').getAttribute('aria-label'))
-        .to.equal(`Compare with ${label}`);
+        .to.equal(`Compare with Published (Jan 1, ${time})`);
     }
   });
 
-  it('keeps the dated label when switching from preview to comparison', async () => {
+  it('opens a preview as the clean version and keeps the dated label when showing both', async () => {
     await inst.handlePreview(new Event('click'), ver({ label: 'Sprint 42' }));
     let compare = await comparison();
-    expect(compare.shadowRoot.querySelector('.ew-cc-chip').textContent)
-      .to.equal('Sprint 42 (Jan 1, 10:00)');
+    expect([compare.show, compare.diff]).to.deep.equal(['candidate', false]);
+    expect(sideLabels(compare)).to.deep.equal([['Sprint 42', 'Jan 1, 10:00']]);
 
-    await inst.handleToggleCompareSplit();
+    await inst.handleCompareView({ detail: { show: 'both', diff: false } });
     compare = await comparison();
-    expect([...compare.shadowRoot.querySelectorAll('.ew-cc-chip')].map((chip) => chip.textContent))
-      .to.deep.equal(['Current', 'Sprint 42 (Jan 1, 10:00)']);
+    expect(sideLabels(compare))
+      .to.deep.equal([['Current document', undefined], ['Sprint 42', 'Jan 1, 10:00']]);
   });
 
   it('uses the date and time without an empty title for unnamed versions', async () => {
     await inst.handleCompare(new Event('click'), ver({ label: '' }));
     const compare = await comparison();
-    expect([...compare.shadowRoot.querySelectorAll('.ew-cc-chip')].map((chip) => chip.textContent))
-      .to.deep.equal(['Current', 'Jan 1, 10:00']);
+    expect(sideLabels(compare))
+      .to.deep.equal([['Current document', undefined], ['Jan 1, 10:00', undefined]]);
   });
 });
 
@@ -882,20 +886,22 @@ describe('version menu restore gating', () => {
 
 // ─── handleToggleCompareSplit — lazy diff build ─────────────────────────────
 
-describe('handleToggleCompareSplit', () => {
+describe('handleCompareView', () => {
   let inst;
   afterEach(() => {
     inst?.remove();
     inst = null;
   });
 
-  it('builds the diff dom on first toggle and flips _compareSplit on', async () => {
+  const preview = { show: 'candidate', diff: false };
+
+  it('builds the diff dom the first time a view needs it', async () => {
     inst = await createInstance({ path: '/org/site/doc.html', _versions: [] });
     await inst.updateComplete;
     const previewDom = document.createElement('div');
     const noop = () => { };
-    inst._compareCtx = { previewDom, diffDom: null, cleanup: noop, label: 'v1', entry: {} };
-    inst._compareSplit = false;
+    inst._compareCtx = { previewDom, diffDom: null, cleanup: noop, sides: {}, entry: {} };
+    inst._compareView = preview;
     const fakeDiffDom = document.createElement('div');
     let buildCalls = 0;
     inst._buildDiff = async (body) => {
@@ -904,31 +910,31 @@ describe('handleToggleCompareSplit', () => {
       return { dom: fakeDiffDom, cleanup: () => { } };
     };
 
-    await inst.handleToggleCompareSplit();
+    await inst.handleCompareView({ detail: { show: 'both', diff: true } });
 
     expect(buildCalls).to.equal(1);
     expect(inst._compareCtx.diffDom).to.equal(fakeDiffDom);
-    expect(inst._compareSplit).to.be.true;
+    expect(inst._compareView).to.deep.equal({ show: 'both', diff: true });
   });
 
-  it('does not rebuild the diff on a later toggle once already built', async () => {
+  it('does not build the diff for the clean version view or rebuild it later', async () => {
     inst = await createInstance({ path: '/org/site/doc.html', _versions: [] });
     await inst.updateComplete;
     const diffDom = document.createElement('div');
-    const previewDom = document.createElement('div');
     const noop = () => { };
-    inst._compareCtx = { previewDom, diffDom, cleanup: noop, label: 'v1', entry: {} };
-    inst._compareSplit = true;
+    inst._compareCtx = { previewDom: document.createElement('div'), diffDom, cleanup: noop, sides: {}, entry: {} };
+    inst._compareView = { show: 'both', diff: true };
     let buildCalls = 0;
     inst._buildDiff = async () => {
       buildCalls += 1;
       return { dom: document.createElement('div'), cleanup: noop };
     };
 
-    await inst.handleToggleCompareSplit();
+    await inst.handleCompareView({ detail: preview });
+    await inst.handleCompareView({ detail: { show: 'combined', diff: false } });
 
     expect(buildCalls).to.equal(0);
-    expect(inst._compareSplit).to.be.false;
+    expect(inst._compareView).to.deep.equal({ show: 'combined', diff: false });
     expect(inst._compareCtx.diffDom).to.equal(diffDom);
   });
 
@@ -936,24 +942,24 @@ describe('handleToggleCompareSplit', () => {
     inst = await createInstance({ path: '/org/site/doc.html', _versions: [] });
     await inst.updateComplete;
     inst._compareCtx = null;
-    inst._compareSplit = false;
+    inst._compareView = preview;
 
-    await inst.handleToggleCompareSplit();
+    await inst.handleCompareView({ detail: { show: 'both', diff: true } });
 
-    expect(inst._compareSplit).to.be.false;
+    expect(inst._compareView).to.equal(preview);
   });
 
-  it('leaves diffDom unset and split off when the diff build fails', async () => {
+  it('keeps the view and leaves diffDom unset when the diff build fails', async () => {
     inst = await createInstance({ path: '/org/site/doc.html', _versions: [] });
     await inst.updateComplete;
     const previewDom = document.createElement('div');
-    inst._compareCtx = { previewDom, diffDom: null, cleanup: () => { }, label: 'v1', entry: {} };
-    inst._compareSplit = false;
+    inst._compareCtx = { previewDom, diffDom: null, cleanup: () => { }, sides: {}, entry: {} };
+    inst._compareView = preview;
     inst._buildDiff = async () => null;
 
-    await inst.handleToggleCompareSplit();
+    await inst.handleCompareView({ detail: { show: 'both', diff: true } });
 
     expect(inst._compareCtx.diffDom).to.be.null;
-    expect(inst._compareSplit).to.be.false;
+    expect(inst._compareView).to.equal(preview);
   });
 });
