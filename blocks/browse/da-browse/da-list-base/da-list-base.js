@@ -426,6 +426,7 @@ export default class DaListBase extends LitElement {
     const index = this._lastCheckedIndex;
     this.handleClear();
     await this.updateComplete;
+    await this.revealItem?.(index);
     const rows = [...this.shadowRoot.querySelectorAll('da-file-item')];
     const row = rows.find((item) => item.idx === index) ?? rows[0];
     await row?.updateComplete;
@@ -516,11 +517,13 @@ export default class DaListBase extends LitElement {
     }
   }
 
-  handleRename() {
+  async handleRename() {
     const [item] = this._selectedItems;
     if (!item) return;
     item.rename = true;
     this.requestUpdate();
+    await this.updateComplete;
+    await this.revealItem?.(this._listItems.indexOf(item));
   }
 
   handleRenameCompleted(e) {

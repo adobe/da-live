@@ -1,7 +1,7 @@
 /* eslint-disable no-underscore-dangle */
 import { expect } from '@esm-bundle/chai';
 import { spy } from 'sinon';
-import { setViewport } from '@web/test-runner-commands';
+import { setViewport, executeServerCommand } from '@web/test-runner-commands';
 
 const { setNx } = await import('../../../../../../scripts/utils.js');
 setNx('/test/fixtures/nx', { hostname: 'example.com' });
@@ -227,6 +227,105 @@ describe('da-list render', () => {
     await el.updateComplete;
     expect(el._listItems.map((item) => item.name)).to.deep.equal(['b', 'c']);
     expect(el._sorting).to.be.false;
+  });
+
+  [
+    ['list', 375, 's'], ['list', 768, 'm'], ['list', 1200, 'l'],
+    ['card', 375, 's'], ['card', 768, 'm'], ['card', 1200, 'l'],
+    ['grouped', 1200, 'm'],
+  ].forEach(([view, width, size]) => {
+    it(`windows 10,000 ${view} items at ${width}px when sorting and selecting`, async function test() {
+      this.timeout(20000);
+      // Chrome suspends the virtualizer's animation frames in background test tabs.
+      await executeServerCommand('focus-page');
+      await fixture({
+        style: `display: block; width: ${width - 16}px;`,
+        select: true,
+        sort: true,
+        view: view === 'card' ? 'card' : 'list',
+        groupByType: view === 'grouped',
+        listItems: Array.from({ length: 10000 }, (_, index) => ({
+          path: `/org/site/${index}.html`,
+          name: String(index).padStart(5, '0'),
+          ext: view === 'grouped' && index >= 5000 ? 'json' : 'html',
+          lastModified: 1704067200000 + index * 60000,
+        })),
+      });
+      const rows = () => [...el.shadowRoot.querySelectorAll('da-file-item')];
+      const settle = async (name) => {
+        for (let frame = 0; frame < 100; frame += 1) {
+          if (rows().some((row) => row.name === name)) return;
+          // eslint-disable-next-line no-await-in-loop
+          await new Promise(requestAnimationFrame);
+        }
+        expect(rows().map((row) => row.name)).to.include(name);
+      };
+      const sheet = new CSSStyleSheet();
+      const css = await (await savedFetch('/blocks/browse/da-browse/da-list/da-list.css')).text();
+      sheet.replaceSync(`${css}
+        .da-virtual-list da-file-item {
+          display: block; min-height: var(--da-list-min-height); margin: 0;
+        }`);
+      el.setAttribute('size', size);
+      el.shadowRoot.adoptedStyleSheets = [...el.shadowRoot.adoptedStyleSheets, sheet];
+      el.requestUpdate();
+      window.scrollTo(0, 0);
+      await settle('00000');
+      expect(rows().length).to.be.greaterThan(0).and.lessThan(200);
+      await el.toggleSort('name');
+      const firstDescending = view === 'grouped' ? '04999' : '09999';
+      await settle(firstDescending);
+      expect(rows().length).to.be.lessThan(200);
+      expect(rows()[0].name).to.equal(firstDescending);
+      await el.toggleSort('name');
+      await settle('00000');
+      expect(rows()[0].name).to.equal('00000');
+      el.toggleAllTypesVisibility();
+      await el.updateComplete;
+      expect(rows()).to.have.length(0);
+      el.toggleAllTypesVisibility();
+      await settle('00000');
+      if (view === 'grouped') {
+        el.toggleTypeGroup('Page');
+        el.toggleTypeGroup('Sheet');
+        await el.updateComplete;
+        expect(rows()).to.have.length(0);
+        el.toggleTypeGroup('Page');
+        el.toggleTypeGroup('Sheet');
+        await settle('00000');
+      }
+      const first = el._listItems[0];
+      el.handleItemChecked({ detail: { checked: true } }, first, 0);
+      await el.revealItem(9999);
+      expect(rows().some((row) => row.path === el._listItems[9999].path)).to.be.true;
+      expect(rows().length).to.be.lessThan(200);
+      await el.handleRename();
+      const renamedRow = rows().find((row) => row.idx === 0);
+      expect(renamedRow).to.exist;
+      await renamedRow.updateComplete;
+      expect(renamedRow.rename).to.be.true;
+      first.rename = false;
+      el.requestUpdate();
+      await el.updateComplete;
+      await el.revealItem(9999);
+      const selection = { detail: { checked: true, shiftKey: true } };
+      el.handleItemChecked(selection, el._listItems[9999], 9999);
+      expect(el._selectedItems).to.have.length(10000);
+      const selectedRow = rows().find((row) => row.idx === 9999);
+      await selectedRow.updateComplete;
+      const card = selectedRow.shadowRoot.querySelector('nx-card');
+      const focus = card && spy(card, 'focus');
+      try {
+        await el.handleClearSelection();
+        expect(el._selectedItems).to.have.length(0);
+        const last = rows().find((row) => row.idx === 9999);
+        expect(last).to.exist;
+        if (card) expect(focus.calledOnce).to.be.true;
+        else expect(last.shadowRoot.activeElement).to.exist;
+      } finally {
+        focus?.restore();
+      }
+    });
   });
 
   it('Renders an empty list message when no items', async () => {

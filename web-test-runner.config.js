@@ -7,6 +7,10 @@ function axTreePlugin() {
   return {
     name: 'ax-tree',
     async executeCommand({ command, payload, session }) {
+      if (command === 'focus-page') {
+        await session.browser.getPage(session.id).bringToFront();
+        return true;
+      }
       if (command !== 'ax-tree') return undefined;
       const page = session.browser.getPage(session.id);
       const root = await page.$(payload.selector);

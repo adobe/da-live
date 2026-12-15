@@ -234,6 +234,18 @@ da-file-item.is-expanded::after {
   padding-left: var(--da-list-select-width);
 }
 
+.da-virtual-list {
+  display: block;
+
+  da-file-item {
+    margin: 0;
+  }
+}
+
+.da-virtual-list.da-card-grid {
+  padding: 0;
+}
+
 .da-browse-header-cell {
   min-width: 0;
   color: var(--s2-gray-600);
