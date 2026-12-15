@@ -38,6 +38,10 @@ function icon(name) {
     <use href="/img/icons/s2-icon-${name}-20-n.svg#icon"></use></svg>`;
 }
 
+function compactLabel(label = '') {
+  return label.length > 24 ? `…${label.slice(-23)}` : label;
+}
+
 function unmark(root) {
   root.querySelectorAll('ins, del').forEach((el) => el.replaceWith(...el.childNodes));
   root.querySelectorAll('[data-diffmod]').forEach((el) => {
@@ -230,8 +234,8 @@ class EwCanvasCompare extends LitElement {
   renderControls() {
     const { baseline, candidate } = this._sides;
     const items = [
-      { value: SHOW.baseline, label: baseline.label },
-      { value: SHOW.candidate, label: candidate.label },
+      { value: SHOW.baseline, label: compactLabel(baseline.label) },
+      { value: SHOW.candidate, label: compactLabel(candidate.label) },
       { value: SHOW.both, label: 'Both' },
       { value: SHOW.combined, label: 'Combined' },
     ];

@@ -21,14 +21,16 @@ nx-popover {
   gap: var(--s2-spacing-100);
   padding: var(--s2-spacing-200);
   border-bottom: 1px solid var(--s2-gray-100);
-  height: 48px;
+  min-height: 48px;
   box-sizing: border-box;
 }
 
 .ew-cc-view {
   display: flex;
+  flex: 1 1 auto;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 12px;
+  gap: 8px 12px;
   min-width: 0;
 }
 

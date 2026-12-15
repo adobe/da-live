@@ -181,6 +181,26 @@ describe('embedded existing comparison view', () => {
     expect(changes).to.deep.equal([{ show: 'baseline', diff: true }, { show: 'both', diff: false }]);
   });
 
+  it('shortens long operand names in the Show control and keeps them in the column headers', async () => {
+    element = document.createElement('ew-canvas-compare');
+    element.embedded = true;
+    element.show = 'both';
+    element.diff = true;
+    const baseline = '/org/site/a/very/long/folder/path/page';
+    const candidate = '/org/other/a/very/long/folder/path/page';
+    element.sides = {
+      baseline: { label: baseline, detail: baseline, icon: 'filetext' },
+      candidate: { label: candidate, detail: candidate, icon: 'filetext' },
+    };
+    element.diffDom = new DOMParser().parseFromString('<p><del class="diffdel">Old</del><ins class="diffins">New</ins></p>', 'text/html').body;
+    document.body.append(element);
+    await element.updateComplete;
+    const [first, second] = element.shadowRoot.querySelector('nx-segmented-btn').items;
+    expect(first.label).to.equal('…y/long/folder/path/page');
+    expect(second.label).to.have.length(24);
+    expect(sideLabels(element)).to.deep.equal([baseline, candidate]);
+  });
+
   it('shows one side with or without marks', async () => {
     element = document.createElement('ew-canvas-compare');
     element.embedded = true;
