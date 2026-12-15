@@ -574,6 +574,18 @@ describe('daFetch', () => {
       expect(calls.length).to.equal(1);
     });
 
+    it('Reads the site config without waiting for a pause', async () => {
+      answer(() => tooMany());
+      await settle(daFetch(`${AEM_API}/dforg/sites/dfconfig/source/a.html`, { maxWaitMs: 0 }));
+      answer(() => Response.json({ features: { rendering: { version: 2 } } }));
+      calls = [];
+      const reading = fetchConfigBusOptions({ org: 'dforg', site: 'dfconfig' });
+      await clock.tickAsync(1000);
+      expect(calls).to.deep.equal([`${AEM_API}/dforg/sites/dfconfig/config.json`]);
+      expect(await reading).to.deep.equal({ legacySectionMetadata: false });
+      localStorage.removeItem('da-rendering-v2:/dforg/dfconfig');
+    });
+
     it('Does not pace org calls or other origins', async () => {
       answer(() => tooMany());
       const org = await daFetch(`${AEM_API}/dforg/source/a.html`);

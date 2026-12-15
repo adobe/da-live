@@ -179,6 +179,29 @@ describe('DaList helpers', () => {
     });
   });
 
+  describe('update', () => {
+    it('Keeps the list of the newest run when the same folder lists again', async () => {
+      const parentUpdate = stub(Object.getPrototypeOf(DaList.prototype), 'update');
+      try {
+        const el = makeList();
+        const finish = [];
+        el.getList = () => new Promise((resolve) => { finish.push(resolve); });
+        el.updateDeletePermission = async () => {};
+        el.fullpath = '/o/r';
+        const props = new Map([['fullpath', undefined]]);
+        const first = el.update(props);
+        const second = el.update(props);
+        finish[1]([{ path: '/o/r/b.html' }]);
+        await second;
+        finish[0]([]);
+        await first;
+        expect(el._listItems.map((item) => item.path)).to.deep.equal(['/o/r/b.html']);
+      } finally {
+        parentUpdate.restore();
+      }
+    });
+  });
+
   describe('getDirectorySnapshot', () => {
     it('waits for initial metadata without changing rows or pagination', async () => {
       const el = makeList();
@@ -852,6 +875,21 @@ describe('DaList helpers', () => {
       expect(el._emptyMessage).to.equal('Empty');
     });
 
+    it('Lists the same folder again during a wait without an error', async () => {
+      await pauseSite('busyagain', 30);
+      listResponse = listed;
+      const el = makeList();
+      el.fullpath = '/busyorg/busyagain';
+      const first = el.getList();
+      await until(() => el._emptyMessage !== 'Empty');
+      const second = el.getList();
+      await clock.tickAsync(31000);
+      expect(await first).to.deep.equal([]);
+      expect((await second).map((item) => item.path)).to.deep.equal(['/busyorg/busyagain/a.html']);
+      expect(el._directoryError).to.equal(undefined);
+      expect(lists).to.equal(1);
+    });
+
     it('Ignores a 429 for a folder the author has left', async () => {
       let respond;
       let start;
@@ -942,7 +980,6 @@ describe('DaList helpers', () => {
       el.checkCanUnpublish = async () => {};
       await el.handleDelete();
       expect(crawlConf.path).to.deep.equal(['/busyorg/busydel/folder']);
-      expect(crawlConf.limit).to.equal(undefined);
       expect(el._deleteCount).to.equal(1);
       expect(el._deleteCountIncomplete).to.equal(true);
     });

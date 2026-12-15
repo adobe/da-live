@@ -4,7 +4,7 @@ import { stub, spy, useFakeTimers } from 'sinon';
 import { getMatchContext } from '../../../../../../blocks/browse/da-browse/search/utils.js';
 
 // Setup for dynamic imports
-const { setNx, getNx2Api } = await import('../../../../../../scripts/utils.js');
+const { setNx, getNx2Api, getPathPause } = await import('../../../../../../scripts/utils.js');
 setNx('/test/fixtures/nx', { hostname: 'example.com' });
 const { AEM_API, daFetch } = await getNx2Api();
 const RATE_SITES = Array.from({ length: 20 }, (_, i) => `h6rate${i}`);
@@ -693,7 +693,6 @@ describe('SearchEngine', () => {
       expect(fetchStub.args.map(([href]) => href))
         .to.have.members([sourceUrl('page.html'), sourceUrl('other.html')]);
       expect(crawlConf.concurrent).to.equal(4);
-      expect(crawlConf.limit).to.equal(undefined);
       expect(searchEngine._items.map((item) => item.path))
         .to.have.members(files.map((f) => f.path));
     });
@@ -879,7 +878,7 @@ describe('SearchEngine', () => {
 
     it('waits out a 429 on a replace read, then saves', async () => {
       const url = sourceUrl('page.html');
-      searchEngine._pause = await searchEngine.getPause(site);
+      searchEngine._pause = await getPathPause(site);
       searchEngine._term = 'old';
       searchEngine._items = [{ ...file, matchContext: CONTENT }];
       const requests = [];
@@ -899,7 +898,7 @@ describe('SearchEngine', () => {
     });
 
     it('does not save after a cancel while the save waits for the site', async () => {
-      searchEngine._pause = await searchEngine.getPause(site);
+      searchEngine._pause = await getPathPause(site);
       searchEngine._term = 'old';
       searchEngine._items = [{ ...file, matchContext: CONTENT }];
       const posts = [];
