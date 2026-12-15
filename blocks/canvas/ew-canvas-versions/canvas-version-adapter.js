@@ -11,7 +11,7 @@ const SHORTCUT_HINT = IS_MAC ? '⌘ + ⌥ + S' : 'Ctrl + Alt + S';
 
 const { hashChange } = await import(`${getNx()}/utils/utils.js`);
 
-export function buildDocPath(state) {
+export function buildDocumentPath(state) {
   const { org, site, path } = state ?? {};
   return org && site && path ? `/${org}/${site}/${path}.html` : '';
 }
@@ -21,7 +21,7 @@ export const canvasVersionAdapter = {
   shortcutHint: SHORTCUT_HINT,
 
   subscribePath(callback) {
-    return hashChange?.subscribe((state) => callback(buildDocPath(state)));
+    return hashChange?.subscribe((state) => callback(buildDocumentPath(state)));
   },
 
   canWrite() {
@@ -61,12 +61,12 @@ export const canvasVersionAdapter = {
   restore(versionBody) {
     const { view } = getExtensionsBridge();
     if (!view) return false;
-    const newDoc = PMDOMParser.fromSchema(view.state.schema).parse(versionBody);
+    const newDocument = PMDOMParser.fromSchema(view.state.schema).parse(versionBody);
     const { doc } = view.state;
-    const tr = view.state.tr
-      .replaceWith(0, doc.content.size, newDoc.content)
+    const transaction = view.state.tr
+      .replaceWith(0, doc.content.size, newDocument.content)
       .setMeta(trackingPluginKey, true);
-    view.dispatch(tr);
+    view.dispatch(transaction);
     return true;
   },
 };

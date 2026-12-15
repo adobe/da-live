@@ -1,6 +1,6 @@
 export const VERSION_HISTORY_VIEW_ID = 'versions';
 
-const REQUIRED = [
+const REQUIRED_ADAPTER_METHODS = [
   'subscribePath',
   'canWrite',
   'subscribeCanWrite',
@@ -16,7 +16,7 @@ const REQUIRED = [
  * @param {import('./ew-canvas-versions.js').VersionAdapter} adapter
  */
 function assertVersionAdapter(adapter) {
-  const missing = REQUIRED.filter((name) => typeof adapter?.[name] !== 'function');
+  const missing = REQUIRED_ADAPTER_METHODS.filter((name) => typeof adapter?.[name] !== 'function');
   if (missing.length) {
     throw new TypeError(`Version history adapter is missing: ${missing.join(', ')}`);
   }

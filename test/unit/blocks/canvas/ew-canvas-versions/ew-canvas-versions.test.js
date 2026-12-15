@@ -7,7 +7,7 @@ setNx('/test/fixtures/nx', { hostname: 'example.com' });
 
 const nextFrame = () => new Promise((r) => { setTimeout(r, 0); });
 
-let buildDocPath;
+let buildDocumentPath;
 let canvasVersionAdapter;
 let getExtensionsBridge;
 let canvasBus;
@@ -15,7 +15,7 @@ let popoverShow;
 
 before(async () => {
   await import('../../../../../blocks/shared/version/ew-canvas-versions.js');
-  ({ buildDocPath, canvasVersionAdapter } = await import('../../../../../blocks/canvas/ew-canvas-versions/canvas-version-adapter.js'));
+  ({ buildDocumentPath, canvasVersionAdapter } = await import('../../../../../blocks/canvas/ew-canvas-versions/canvas-version-adapter.js'));
   ({ getExtensionsBridge } = await import('../../../../../blocks/canvas/editor-utils/extensions-bridge.js'));
   ({ canvasBus } = await import('../../../../../blocks/canvas/utils/canvas-bus.js'));
   const popover = customElements.get('nx-popover').prototype;
@@ -172,12 +172,12 @@ describe('ew-canvas-versions', () => {
   });
 
   it('appends .html to the path component when building the document path', () => {
-    expect(buildDocPath({ org: 'myorg', site: 'mysite', path: 'docs/page' })).to.equal('/myorg/mysite/docs/page.html');
+    expect(buildDocumentPath({ org: 'myorg', site: 'mysite', path: 'docs/page' })).to.equal('/myorg/mysite/docs/page.html');
   });
 
   it('returns empty string when any hash state field is missing', () => {
-    expect(buildDocPath({ org: 'myorg', site: 'mysite' })).to.equal('');
-    expect(buildDocPath(null)).to.equal('');
+    expect(buildDocumentPath({ org: 'myorg', site: 'mysite' })).to.equal('');
+    expect(buildDocumentPath(null)).to.equal('');
   });
 
   it('shows placeholder when no path is set', async () => {
