@@ -246,9 +246,9 @@ class EwSelectionToolbar extends LitElement {
 
   /* ---- Link picker (stacked on the link dialog) ---- */
 
-  // The explorer element upgrades inside the open picker once its module loads.
+  // The picker element upgrades inside the open dialog once its module loads.
   _browseForLink = () => {
-    import('../ew-file-explorer/ew-file-explorer.js');
+    import('../ew-link-picker/ew-link-picker.js');
     this._linkPickerOpen = true;
     return new Promise((resolve) => { this._resolveLinkPick = resolve; });
   };
@@ -506,9 +506,10 @@ class EwSelectionToolbar extends LitElement {
         @close=${this._closeLinkDialog}
       ></da-link-dialog>
       ${this._linkPickerOpen ? html`
-        <nx-dialog class="link-picker" title="Select a page to link" closable
+        <nx-dialog class="link-picker" title="Select link target" closable
           @close=${() => this._closeLinkPicker()}>
-          <ew-file-explorer .onPick=${(href) => this._closeLinkPicker(href)}></ew-file-explorer>
+          <ew-link-picker .doc=${this.view?.state.doc}
+            .onPick=${(href) => this._closeLinkPicker(href)}></ew-link-picker>
         </nx-dialog>` : nothing}
       <da-alt-dialog
         ?open=${this.altDialogOpen}

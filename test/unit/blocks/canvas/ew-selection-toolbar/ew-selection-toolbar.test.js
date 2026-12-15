@@ -296,11 +296,11 @@ describe('ew-selection-toolbar buttons', () => {
     it('opens a page picker on top of the still-open link dialog', () => {
       expect(toolbar.linkDialogOpen).to.be.true;
       expect(picker()).to.exist;
-      expect(picker().querySelector('ew-file-explorer').onPick).to.be.a('function');
+      expect(picker().querySelector('ew-link-picker').onPick).to.be.a('function');
     });
 
     it('resolves with the picked URL and closes the picker', async () => {
-      picker().querySelector('ew-file-explorer').onPick('/docs/page');
+      picker().querySelector('ew-link-picker').onPick('/docs/page');
       expect(await browsed).to.equal('/docs/page');
       await toolbar.updateComplete;
       expect(picker()).to.be.null;

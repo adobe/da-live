@@ -138,7 +138,3 @@
   --nx-dialog-min-width: 480px;
   --nx-dialog-max-width: 560px;
 }
-
-.link-picker ew-file-explorer {
-  height: min(60vh, 520px);
-}
