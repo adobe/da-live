@@ -61,12 +61,23 @@ export function createCommentsStore({ docId, owner: org, repo: site }) {
 
   // The comment ids, or null when the list couldn't be read.
   async function list() {
+    const opts = { cache: 'no-store' };
+    const listPage = (continuationToken) => request(
+      (source) => source.list({ org, site, path: dir, continuationToken, opts }),
+    );
     try {
-      const opts = { cache: 'no-store' };
-      const result = await request((source) => source.list({ org, site, path: dir, opts }));
-      // The Helix 6 source bus answers 404 for a folder that is missing or empty.
-      if (!result.ok) return result.status === 404 ? [] : null;
-      return result.items.filter((item) => item.ext === 'json').map((item) => item.name);
+      const ids = [];
+      let token;
+      do {
+        // eslint-disable-next-line no-await-in-loop
+        const result = await listPage(token);
+        // The Helix 6 source bus answers 404 for a folder that is missing or empty.
+        if (!result.ok) return !token && result.status === 404 ? [] : null;
+        result.items.filter((item) => item.ext === 'json').forEach((item) => ids.push(item.name));
+        // Legacy DA pages after 1000 entries; Helix 6 lists the whole folder.
+        token = result.continuationToken;
+      } while (token);
+      return ids;
     } catch {
       return null;
     }
@@ -183,10 +194,16 @@ export function createCommentsStore({ docId, owner: org, repo: site }) {
       const start = writes;
       const values = await Promise.all(changed.map(read));
       let dirty = false;
+      let failed = false;
       deleted.forEach((id) => { if (!wroteSince(id, start) && map.delete(id)) dirty = true; });
       values.forEach((value, i) => {
         const id = changed[i];
-        if (value === null || wroteSince(id, start)) return;
+        if (wroteSince(id, start)) return;
+        // A failed read keeps the cached comment; the next full load clears the error.
+        if (value === null) {
+          failed = true;
+          return;
+        }
         if (value === undefined) {
           if (map.delete(id)) dirty = true;
           return;
@@ -196,6 +213,10 @@ export function createCommentsStore({ docId, owner: org, repo: site }) {
         map.set(id, value);
         dirty = true;
       });
+      if (failed && !loadError) {
+        loadError = true;
+        dirty = true;
+      }
       if (dirty) fire();
     },
 
