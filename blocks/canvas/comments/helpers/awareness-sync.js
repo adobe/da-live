@@ -1,9 +1,13 @@
 export function createAwarenessSync({ wsProvider, commentsStore: store }) {
   const awareness = wsProvider?.awareness;
 
-  const broadcastChange = () => {
+  let lastVersion = 0;
+
+  // Other editors read only these comments; changes in the same millisecond still differ.
+  const broadcastChange = ({ changed = [], deleted = [] } = {}) => {
+    lastVersion = Math.max(Date.now(), lastVersion + 1);
     try {
-      awareness?.setLocalStateField('comments', { version: Date.now() });
+      awareness?.setLocalStateField('comments', { version: lastVersion, changed, deleted });
     } catch (err) {
       // eslint-disable-next-line no-console
       console.warn('[comments] broadcast failed', err);
@@ -16,15 +20,29 @@ export function createAwarenessSync({ wsProvider, commentsStore: store }) {
     onRemoteUpdate = ({ added, updated, removed }) => {
       removed?.forEach((id) => lastSeenVersions.delete(id));
       const myId = awareness.clientID;
-      const remoteChanged = [...added, ...updated]
+      const changed = new Set();
+      const deleted = new Set();
+      let reloadAll = false;
+      [...added, ...updated]
         .filter((id) => id !== myId)
-        .some((id) => {
-          const v = awareness.getStates().get(id)?.comments?.version;
-          if (!v || v === lastSeenVersions.get(id)) return false;
+        .forEach((id) => {
+          const comments = awareness.getStates().get(id)?.comments;
+          const v = comments?.version;
+          if (!v || v === lastSeenVersions.get(id)) return;
           lastSeenVersions.set(id, v);
-          return true;
+          // Editors on an older da-live send only the version.
+          if (!Array.isArray(comments.changed) || !Array.isArray(comments.deleted)) {
+            reloadAll = true;
+            return;
+          }
+          comments.changed.forEach((c) => changed.add(c));
+          comments.deleted.forEach((c) => deleted.add(c));
         });
-      if (remoteChanged) store?.refresh();
+      if (reloadAll) {
+        store?.refresh();
+      } else if (changed.size || deleted.size) {
+        store?.refreshIds({ changed: [...changed], deleted: [...deleted] });
+      }
     };
     awareness.on('update', onRemoteUpdate);
   }
