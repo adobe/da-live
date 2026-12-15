@@ -22,6 +22,7 @@ async function updateList(el, change) {
 
 describe('da-list render', () => {
   let el;
+  let scrollContainer;
   let savedFetch;
   let storageDescriptor;
   let initialFavorites;
@@ -41,16 +42,18 @@ describe('da-list render', () => {
     window.fetch = savedFetch;
     if (el && el.parentElement) el.remove();
     el = null;
+    scrollContainer?.remove();
+    scrollContainer = null;
     localStorage.removeItem('da-browse-settings');
     if (initialFavorites === null) localStorage.removeItem('da-favorites');
     else localStorage.setItem('da-favorites', initialFavorites);
     Object.defineProperty(window, 'localStorage', storageDescriptor);
   });
 
-  async function fixture(props = {}) {
+  async function fixture(props = {}, parent = document.body) {
     el = document.createElement('da-list');
     Object.assign(el, props);
-    await updateList(el, () => document.body.appendChild(el));
+    await updateList(el, () => parent.appendChild(el));
     return el;
   }
 
@@ -238,6 +241,9 @@ describe('da-list render', () => {
       this.timeout(20000);
       // Chrome suspends the virtualizer's animation frames in background test tabs.
       await executeServerCommand('focus-page');
+      scrollContainer = document.createElement('main');
+      scrollContainer.style.cssText = 'height: 600px; overflow: auto;';
+      document.body.append(scrollContainer);
       await fixture({
         style: `display: block; width: ${width - 16}px;`,
         select: true,
@@ -250,7 +256,7 @@ describe('da-list render', () => {
           ext: view === 'grouped' && index >= 5000 ? 'json' : 'html',
           lastModified: 1704067200000 + index * 60000,
         })),
-      });
+      }, scrollContainer);
       const rows = () => [...el.shadowRoot.querySelectorAll('da-file-item')];
       const settle = async (name) => {
         for (let frame = 0; frame < 100; frame += 1) {
@@ -269,9 +275,17 @@ describe('da-list render', () => {
       el.setAttribute('size', size);
       el.shadowRoot.adoptedStyleSheets = [...el.shadowRoot.adoptedStyleSheets, sheet];
       el.requestUpdate();
-      window.scrollTo(0, 0);
+      await el.updateComplete;
+      await new Promise((resolve) => {
+        requestAnimationFrame(() => requestAnimationFrame(resolve));
+      });
       await settle('00000');
       expect(rows().length).to.be.greaterThan(0).and.lessThan(200);
+      scrollContainer.scrollTop = scrollContainer.scrollHeight;
+      await settle('09999');
+      expect(rows().length).to.be.lessThan(200);
+      scrollContainer.scrollTop = 0;
+      await settle('00000');
       await el.toggleSort('name');
       const firstDescending = view === 'grouped' ? '04999' : '09999';
       await settle(firstDescending);

@@ -62,6 +62,7 @@ export default class DaList extends DaListBase {
     super();
     this._collapsedTypes = new Set();
     this._hiddenTypes = new Set();
+    this._attachedVirtualizers = new WeakSet();
   }
 
   connectedCallback() {
@@ -73,11 +74,13 @@ export default class DaList extends DaListBase {
       this._layoutFrame = requestAnimationFrame(() => this.requestUpdate());
     });
     this._layoutObserver.observe(this);
+    this.requestUpdate();
   }
 
   disconnectedCallback() {
     this._layoutObserver?.disconnect();
     cancelAnimationFrame(this._layoutFrame);
+    this._attachedVirtualizers = new WeakSet();
     this._sortLoading = null;
     this._sorting = false;
     super.disconnectedCallback();
@@ -137,6 +140,14 @@ export default class DaList extends DaListBase {
 
   updated(changedProps) {
     super.updated(changedProps);
+    this.shadowRoot.querySelectorAll('.da-virtual-list').forEach((host) => {
+      const virtualizer = host[virtualizerRef];
+      if (!host.isConnected || !virtualizer || this._attachedVirtualizers.has(virtualizer)) return;
+      // The directive first connects in a detached template, before scroll ancestors exist.
+      virtualizer.disconnected();
+      virtualizer.connected();
+      this._attachedVirtualizers.add(virtualizer);
+    });
     if (changedProps.has('_sort') || changedProps.has('_sorting') || changedProps.has('_bulkLoading')) {
       this.notifySortState();
     }
