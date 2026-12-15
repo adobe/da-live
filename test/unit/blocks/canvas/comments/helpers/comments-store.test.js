@@ -414,6 +414,44 @@ describe('comments-store: store load and refresh', () => {
     expect(store.get('b').body).to.equal('B');
   });
 
+  it('follows the legacy list pages until there is no continuation token', async () => {
+    track(({ url, opts }) => {
+      if (isList(url)) {
+        if (new Headers(opts?.headers).get('da-continuation-token') === 'page-2') {
+          return listResponse(url, ['c']);
+        }
+        const page = listResponse(url, ['a', 'b']);
+        page.headers.set('da-continuation-token', 'page-2');
+        return page;
+      }
+      const id = fileId(url);
+      return Response.json({ id, body: id.toUpperCase() });
+    });
+    store = createCommentsStore({ docId: 'doc-1', owner: 'o', repo: 'r' });
+    await store.load();
+    expect(fetchCalls.filter((c) => isList(c.url)).length).to.equal(2);
+    expect(store.size).to.equal(3);
+    expect(store.get('c').body).to.equal('C');
+    expect(store.loadError).to.equal(false);
+  });
+
+  it('says comments could not be loaded when a later list page fails', async () => {
+    track(({ url, opts }) => {
+      if (isList(url)) {
+        if (new Headers(opts?.headers).get('da-continuation-token') === 'page-2') {
+          return new Response(null, { status: 500 });
+        }
+        const page = listResponse(url, ['a']);
+        page.headers.set('da-continuation-token', 'page-2');
+        return page;
+      }
+      return Response.json({ id: 'a', body: 'A' });
+    });
+    store = createCommentsStore({ docId: 'doc-1', owner: 'o', repo: 'r' });
+    await store.load();
+    expect(store.loadError).to.equal(true);
+  });
+
   it('keeps the loaded comments when a refresh fails, and clears the error on the next one', async () => {
     track(({ url }) => {
       if (isList(url)) return listResponse(url, ['a']);
@@ -612,6 +650,18 @@ describe('comments-store: refreshIds', () => {
     await store.refreshIds({ changed: ['a'] });
     expect(store.get('a')).to.be.undefined;
     expect(store.size).to.equal(2);
+  });
+
+  it('says comments could not be loaded when a changed comment cannot be read, and keeps it', async () => {
+    track(() => new Response(null, { status: 500 }));
+    let fired = 0;
+    store.observe(() => { fired += 1; });
+
+    await store.refreshIds({ changed: ['a'] });
+
+    expect(store.get('a').body).to.equal('a-v1');
+    expect(store.loadError).to.equal(true);
+    expect(fired).to.equal(1);
   });
 
   it('keeps a comment saved while its remote change is read', async () => {
