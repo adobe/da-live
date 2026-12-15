@@ -116,12 +116,12 @@ export default class DaList extends DaListBase {
   }
 
   // A folder change while update() waits for its listing starts no update of its own.
-  requestUpdate(name, oldValue, options) {
+  requestUpdate(name, ...args) {
     if (name === 'fullpath' && this._listing) {
       this._relist = true;
       this._pageController?.abort();
     }
-    super.requestUpdate(name, oldValue, options);
+    super.requestUpdate(name, ...args);
   }
 
   async update(props) {
@@ -143,18 +143,23 @@ export default class DaList extends DaListBase {
       // Delete button is decided before any selection can surface it. The site
       // config is already warm (da-browse fetches it first) so this is cheap.
       this._listing = true;
-      this._directoryReady = Promise.all([this.getList(), this.updateDeletePermission()]);
-      const [items] = await this._directoryReady;
-      this._listing = false;
+      try {
+        this._directoryReady = Promise.all([this.getList(), this.updateDeletePermission()]);
+        const [items] = await this._directoryReady;
+        if (!this._relist) {
+          this._listItems = items;
+          if (this.sort && this.sortPreference) {
+            await this.setSort(this.sortPreference.property, this.sortPreference.direction);
+          }
+        }
+      } finally {
+        this._listing = false;
+      }
       if (this._relist) {
         this._relist = false;
         super.update(props);
         this.requestUpdate('fullpath');
         return;
-      }
-      this._listItems = items;
-      if (this.sort && this.sortPreference) {
-        await this.setSort(this.sortPreference.property, this.sortPreference.direction);
       }
       this.notifySortState();
     }
