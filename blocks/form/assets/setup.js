@@ -1,5 +1,5 @@
 import { getNx2 } from '../../../scripts/utils.js';
-import { createAssetSources } from './sources.js';
+import { createAssetSources, isExternalLinkMode } from './sources.js';
 
 /** The nx2 module that reads the site's AEM Assets repository configuration. */
 const REPOSITORY_CONFIG_MODULE = `${getNx2()}/utils/aem-assets/repository-config.js`;
@@ -35,6 +35,6 @@ export async function loadAssetSetup({ details, isCurrent }) {
   const repositoryConfig = await loadRepositoryConfig(details);
   return {
     sources: createAssetSources({ details, repositoryConfig, isCurrent }),
-    writerConfig: { externalImagesAsLinks: repositoryConfig?.insertAsLink === true },
+    writerConfig: { externalImagesAsLinks: isExternalLinkMode(repositoryConfig) },
   };
 }

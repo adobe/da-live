@@ -1,6 +1,10 @@
 import { expect } from '@esm-bundle/chai';
 import '../../../setup-nx.js';
-import { describeAsset, splitHrefForDisplay } from '../../../../../blocks/form/assets/media.js';
+import {
+  describeAsset,
+  resolveUsableHref,
+  splitHrefForDisplay,
+} from '../../../../../blocks/form/assets/media.js';
 
 const previewOrigin = 'https://main--site--example.preview.da.live';
 
@@ -59,5 +63,28 @@ describe('splitHrefForDisplay', () => {
   it('decodes the URL for reading and keeps malformed escapes', () => {
     expect(splitHrefForDisplay('https://x.test/data%20sheet.pdf').stem).to.equal('data sheet');
     expect(splitHrefForDisplay('https://x.test/%E0%A4%A.pdf').stem).to.equal('%E0%A4%A');
+  });
+});
+
+describe('resolveUsableHref', () => {
+  it('resolves Media Bus paths to the site .aem.page origin without dimension fragments', () => {
+    expect(resolveUsableHref({
+      href: './media_abc.png#width=1672&height=941',
+      previewOrigin,
+    })).to.equal('https://main--site--example.aem.page/media_abc.png');
+    expect(resolveUsableHref({
+      href: './media_abc.png#width=1672&height=941',
+      previewOrigin: 'https://main--site--example.stage-preview.da.live',
+    })).to.equal('https://main--site--example.aem.page/media_abc.png');
+  });
+
+  it('keeps external web URLs as stored', () => {
+    const external = 'https://delivery.example.com/photo.webp?preferwebp=true#hero';
+    expect(resolveUsableHref({ href: external, previewOrigin })).to.equal(external);
+  });
+
+  it('falls back to the stored href before previewOrigin is known', () => {
+    expect(resolveUsableHref({ href: './media_abc.png#width=100' }))
+      .to.equal('./media_abc.png#width=100');
   });
 });
