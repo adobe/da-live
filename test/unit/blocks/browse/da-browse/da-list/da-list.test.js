@@ -201,6 +201,35 @@ describe('DaList helpers', () => {
       await older;
       expect(el._continuationToken).to.equal('new-token');
     });
+
+    it('Lists the folder opened while a sorted legacy folder loads its other pages', async () => {
+      let releasePage;
+      const item = (folder, name) => ({ path: `/legorg/legsort/${folder}/${name}.html`, name, ext: 'html' });
+      window.fetch = async (url, opts = {}) => {
+        if (url.includes('/ping/')) return new Response('');
+        const token = opts.headers?.['da-continuation-token'];
+        if (url.endsWith('/legsort/a') && !token) {
+          return Response.json([item('a', 'p1')], { headers: { 'da-continuation-token': 't2' } });
+        }
+        if (url.endsWith('/legsort/a')) return new Promise((resolve) => { releasePage = resolve; });
+        return Response.json([item('b', 'b1')]);
+      };
+      const el = document.createElement('da-list');
+      el.updateDeletePermission = async () => {};
+      el.sort = true;
+      el.sortPreference = { property: 'name', direction: 'ascending' };
+      el.fullpath = '/legorg/legsort/a';
+      document.body.append(el);
+      try {
+        await until(() => releasePage);
+        el.fullpath = '/legorg/legsort/b';
+        releasePage(Response.json([item('a', 'p2')]));
+        await until(() => el._listItems.some(({ path }) => path.includes('/b/')));
+        expect(el._listItems.map(({ path }) => path)).to.deep.equal(['/legorg/legsort/b/b1.html']);
+      } finally {
+        el.remove();
+      }
+    });
   });
 
   describe('getDirectorySnapshot', () => {
