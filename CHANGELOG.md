@@ -1,3 +1,10 @@
+# [1.48.0](https://github.com/adobe/da-live/compare/v1.47.0...v1.48.0) (2026-12-15)
+
+
+### Features
+
+* **sc:** add Helix 6 asset support for structured content ([#1885](https://github.com/adobe/da-live/issues/1885)) ([5eab8d0](https://github.com/adobe/da-live/commit/5eab8d0dd07f36ecda3e0ddf82f7f5b7088e32aa))
+
 # [1.47.0](https://github.com/adobe/da-live/compare/v1.46.4...v1.47.0) (2026-12-14)
 
 
