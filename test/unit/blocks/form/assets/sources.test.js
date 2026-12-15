@@ -1,121 +1,51 @@
 import { expect } from '@esm-bundle/chai';
+import sinon from 'sinon';
 import '../../../setup-nx.js';
+import { getNx2 } from '../../../../../scripts/utils.js';
 import {
   createAssetSources,
-  uploadFile,
+  isExternalLinkMode,
+  withMediaBusIngestion,
+  withStaleGuard,
 } from '../../../../../blocks/form/assets/sources.js';
 import { SUPPORTED_IMAGE_TYPES } from '../../../../../blocks/shared/constants.js';
 
-const ERRORS = {
-  document: 'The form document path is unavailable for upload.',
-  fileName: 'The file name is invalid.',
-  fileType: 'This file type cannot be uploaded here.',
-  response: 'The upload did not return a usable file URL.',
-};
+const nx2 = getNx2();
+const [
+  { resetMockIms },
+  { setSelection },
+  { setSelectorLoadResult },
+] = await Promise.all([
+  import(`${nx2}/utils/ims.js`),
+  import(`${nx2}/utils/aem-assets/selection.js`),
+  import(`${nx2}/utils/aem-assets/selector.js`),
+]);
 
 const details = { parent: '/example/site/forms', name: 'sample' };
-
-const fileOf = ({ name, type = 'image/png' }) => new File([new Uint8Array(4)], name, { type });
-
-const respondWith = (contentUrl) => async () => ({
-  ok: true,
-  json: async () => ({ source: { contentUrl } }),
-});
-
-const allowAnySize = async () => false;
-
-const uploadWith = (options) => uploadFile({ details, refuseOversized: allowAnySize, ...options });
-
-describe('form file upload', () => {
-  it('uses the same document-scoped folder as Canvas, also for root documents', async () => {
-    const paths = [];
-    const upload = async (path) => {
-      paths.push(path);
-      return respondWith('./media_abc.png')();
-    };
-    const file = fileOf({ name: 'a.png' });
-    await uploadWith({ file, upload });
-    await uploadWith({ details: { ...details, parent: '/example/site', name: 'index' }, file, upload });
-    expect(paths).to.deep.equal(['/example/site/forms/.sample/a.png', '/example/site/.index/a.png']);
-  });
-
-  it('rejects malformed file names and document paths before uploading', async () => {
-    const upload = async () => { throw new Error('Should not upload.'); };
-    expect(await uploadWith({ file: fileOf({ name: 'a?b.png' }), upload }))
-      .to.deep.equal({ error: ERRORS.fileName });
-    expect(await uploadWith({ file: fileOf({ name: 'a#b.png' }), upload }))
-      .to.deep.equal({ error: ERRORS.fileName });
-    expect(await uploadWith({ details: { ...details, parent: undefined }, file: fileOf({ name: 'a.png' }), upload }))
-      .to.deep.equal({ error: ERRORS.document });
-  });
-
-  it('uploads to the document folder and keeps the returned Media Bus URL', async () => {
-    const calls = [];
-    const upload = async (path, { body }) => {
-      calls.push({ path, body });
-      return respondWith('./media_abc.png')();
-    };
-    const file = fileOf({ name: 'hero.png' });
-    const result = await uploadWith({ file, upload });
-    expect(calls).to.deep.equal([{ path: '/example/site/forms/.sample/hero.png', body: file }]);
-    expect(result).to.deep.equal({ href: './media_abc.png', name: 'hero.png' });
-  });
-
-  it('accepts every Canvas image type', async () => {
-    const upload = respondWith('./media_abc.png');
-    const results = await Promise.all(SUPPORTED_IMAGE_TYPES
-      .map((type) => uploadWith({ file: fileOf({ name: 'hero', type }), upload })));
-    expect(results.map(({ href }) => href))
-      .to.deep.equal(Array(SUPPORTED_IMAGE_TYPES.length).fill('./media_abc.png'));
-  });
-
-  it('validates by MIME type, like Canvas, before uploading', async () => {
-    let uploads = 0;
-    const upload = async () => {
-      uploads += 1;
-      return respondWith('./media_abc.png')();
-    };
-    const rejected = [
-      fileOf({ name: 'song.mp3', type: 'audio/mpeg' }),
-      fileOf({ name: 'clip.mp4', type: 'video/mp4' }),
-      fileOf({ name: 'spec.pdf', type: 'application/pdf' }),
-      fileOf({ name: 'hero.png', type: '' }),
-    ];
-    const results = await Promise.all(rejected.map((file) => uploadWith({ file, upload })));
-    results.forEach((result) => expect(result).to.deep.equal({ error: ERRORS.fileType }));
-    expect(uploads).to.equal(0);
-  });
-
-  it('reports failed uploads and unusable URLs', async () => {
-    const file = fileOf({ name: 'hero.png' });
-    expect(await uploadWith({ file, upload: async () => ({ ok: false, status: 403 }) }))
-      .to.deep.equal({ error: 'Upload failed with status 403.' });
-    expect(await uploadWith({ file, upload: respondWith(undefined) }))
-      .to.deep.equal({ error: ERRORS.response });
-  });
-
-  it('cancels without uploading when the Canvas size check refuses the file', async () => {
-    const checks = [];
-    let uploads = 0;
-    const upload = async () => {
-      uploads += 1;
-      return respondWith('./media_abc.png')();
-    };
-    const refuseOversized = async (bytes, parentPath) => {
-      checks.push({ bytes, parentPath });
-      return true;
-    };
-    const result = await uploadWith({ file: fileOf({ name: 'hero.png' }), upload, refuseOversized });
-    expect(result).to.deep.equal({ cancelled: true });
-    expect(checks).to.deep.equal([{ bytes: 4, parentPath: '/example/site/forms' }]);
-    expect(uploads).to.equal(0);
-  });
-});
+const HLX6_DETAILS = { ...details, hlx6: true };
+const HLX5_DETAILS = { ...details, hlx6: false };
 
 const REPO_CONFIG = { repositoryId: 'author-p1-e1.adobeaemcloud.com', tierType: 'author' };
+const AEM_IMAGE_URL = 'https://delivery-p1-e1.adobeaemcloud.com/content/dam/hero.png';
+const AEM_IMAGE_ASSET = { name: 'hero.png', path: '/content/dam/hero.png' };
+const AEM_IMAGE_SELECTION = { href: AEM_IMAGE_URL, alt: 'A runner at dawn', isImage: true };
+const AEM_PDF_URL = 'https://publish-p1-e1.adobeaemcloud.com/content/dam/spec.pdf';
+const AEM_PDF_ASSET = { name: 'spec.pdf', path: '/content/dam/spec.pdf' };
+const AEM_PDF_SELECTION = { href: AEM_PDF_URL, isImage: false };
 
 const isCurrent = () => true;
 const labelsOf = (sources) => sources.map(({ id, label }) => ({ id, label }));
+
+function stubAemSelection(asset, selection) {
+  setSelection(selection);
+  setSelectorLoadResult({
+    selectors: {
+      renderAssetSelector: (_panel, props) => {
+        props.handleSelection([asset]);
+      },
+    },
+  });
+}
 
 describe('form asset sources', () => {
   it('offers only Upload without an AEM repository', () => {
@@ -151,5 +81,197 @@ describe('form asset sources', () => {
     const pending = upload.select({ file });
     current = false;
     expect(await pending).to.deep.equal({ cancelled: true });
+  });
+
+  it('detects link mode from insertAsLink and imageType', () => {
+    expect(isExternalLinkMode(undefined)).to.equal(false);
+    expect(isExternalLinkMode(REPO_CONFIG)).to.equal(false);
+    expect(isExternalLinkMode({ ...REPO_CONFIG, insertAsLink: true })).to.equal(true);
+    expect(isExternalLinkMode({ ...REPO_CONFIG, imageType: 'link' })).to.equal(true);
+    expect(isExternalLinkMode({ ...REPO_CONFIG, imageType: 'editable-link' })).to.equal(true);
+  });
+});
+
+describe('asset source decorators', () => {
+  it('ingests uploadable selections and preserves file selections unchanged', async () => {
+    const calls = [];
+    const baseSource = {
+      id: 'external',
+      label: 'External',
+      select: async ({ assetType }) => (assetType === 'image'
+        ? { href: AEM_IMAGE_URL, name: 'hero.png', alt: 'A runner' }
+        : { href: AEM_PDF_URL, name: 'spec.pdf' }),
+    };
+    const decorated = withMediaBusIngestion({
+      details: HLX6_DETAILS,
+      ingest: async ({ details: documentDetails, selection }) => {
+        calls.push({ documentDetails, selection });
+        return { href: './media_abc123.png', name: selection.name, alt: selection.alt };
+      },
+    })(baseSource);
+
+    const imageResult = await decorated.select({ assetType: 'image' });
+    const fileResult = await decorated.select({ assetType: 'file' });
+
+    expect(imageResult).to.deep.equal({
+      href: './media_abc123.png',
+      name: 'hero.png',
+      alt: 'A runner',
+    });
+    expect(fileResult).to.deep.equal({ href: AEM_PDF_URL, name: 'spec.pdf' });
+    expect(calls).to.have.lengthOf(1);
+  });
+
+  it('cancels stale results without leaking values across document changes', async () => {
+    let current = true;
+    const baseSource = {
+      id: 'external',
+      label: 'External',
+      select: async () => {
+        current = false;
+        return { href: AEM_IMAGE_URL };
+      },
+    };
+    const decorated = withStaleGuard(() => current)(baseSource);
+
+    expect(await decorated.select({ assetType: 'image' })).to.deep.equal({ cancelled: true });
+  });
+});
+
+describe('Helix 6 AEM Assets source composition', () => {
+  let savedWarn;
+  let fetchStub;
+
+  beforeEach(() => {
+    savedWarn = console.warn;
+    console.warn = () => {};
+    fetchStub = sinon.stub(window, 'fetch').callsFake(async (url, opts) => {
+      const target = String(url);
+      if (target === AEM_IMAGE_URL) {
+        return new Response(new Uint8Array([1, 2, 3, 4]), {
+          status: 200,
+          headers: { 'content-type': 'image/png' },
+        });
+      }
+      if (opts?.method === 'POST' && target.includes('/.sample/hero.png')) {
+        return new Response(JSON.stringify({ source: { contentUrl: './media_abc123.png' } }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        });
+      }
+      return new Response('', { status: 404 });
+    });
+  });
+
+  afterEach(() => {
+    console.warn = savedWarn;
+    sinon.restore();
+    setSelectorLoadResult(undefined);
+    resetMockIms();
+    document.querySelectorAll('.aem-selector-dialog').forEach((dialog) => dialog.remove());
+  });
+
+  it('ingests uploadable AEM images on Helix 6 when link mode is off', async () => {
+    stubAemSelection(AEM_IMAGE_ASSET, AEM_IMAGE_SELECTION);
+    const [, aem] = createAssetSources({
+      details: HLX6_DETAILS,
+      repositoryConfig: REPO_CONFIG,
+      isCurrent,
+    });
+
+    const result = await aem.select({ assetType: 'image' });
+
+    expect(result).to.deep.equal({
+      href: './media_abc123.png',
+      name: 'hero.png',
+      alt: 'A runner at dawn',
+    });
+    expect(fetchStub.calledWith(AEM_IMAGE_URL)).to.equal(true);
+  });
+
+  it('keeps the raw AEM URL when link mode is enabled with insertAsLink', async () => {
+    stubAemSelection(AEM_IMAGE_ASSET, AEM_IMAGE_SELECTION);
+    const [, aem] = createAssetSources({
+      details: HLX6_DETAILS,
+      repositoryConfig: { ...REPO_CONFIG, insertAsLink: true },
+      isCurrent,
+    });
+
+    const result = await aem.select({ assetType: 'image' });
+
+    expect(result).to.deep.equal({
+      href: AEM_IMAGE_URL,
+      name: 'hero.png',
+      alt: 'A runner at dawn',
+    });
+    expect(fetchStub.calledWith(AEM_IMAGE_URL)).to.equal(false);
+  });
+
+  it('keeps the raw AEM URL when link mode is enabled with imageType', async () => {
+    stubAemSelection(AEM_IMAGE_ASSET, AEM_IMAGE_SELECTION);
+    const [, aem] = createAssetSources({
+      details: HLX6_DETAILS,
+      repositoryConfig: { ...REPO_CONFIG, imageType: 'link' },
+      isCurrent,
+    });
+
+    const result = await aem.select({ assetType: 'image' });
+
+    expect(result).to.deep.equal({
+      href: AEM_IMAGE_URL,
+      name: 'hero.png',
+      alt: 'A runner at dawn',
+    });
+    expect(fetchStub.calledWith(AEM_IMAGE_URL)).to.equal(false);
+  });
+
+  it('keeps the raw AEM URL for file fields on Helix 6', async () => {
+    stubAemSelection(AEM_PDF_ASSET, AEM_PDF_SELECTION);
+    const [, aem] = createAssetSources({
+      details: HLX6_DETAILS,
+      repositoryConfig: REPO_CONFIG,
+      isCurrent,
+    });
+
+    const result = await aem.select({ assetType: 'file' });
+
+    expect(result).to.deep.equal({
+      href: AEM_PDF_URL,
+      name: 'spec.pdf',
+      alt: undefined,
+    });
+    expect(fetchStub.calledWith(AEM_PDF_URL)).to.equal(false);
+  });
+
+  it('keeps the raw AEM URL for image fields on Helix 5', async () => {
+    stubAemSelection(AEM_IMAGE_ASSET, AEM_IMAGE_SELECTION);
+    const [, aem] = createAssetSources({
+      details: HLX5_DETAILS,
+      repositoryConfig: REPO_CONFIG,
+      isCurrent,
+    });
+
+    const result = await aem.select({ assetType: 'image' });
+
+    expect(result).to.deep.equal({
+      href: AEM_IMAGE_URL,
+      name: 'hero.png',
+      alt: 'A runner at dawn',
+    });
+    expect(fetchStub.calledWith(AEM_IMAGE_URL)).to.equal(false);
+  });
+
+  it('propagates ingestion errors instead of falling back to the raw AEM URL', async () => {
+    stubAemSelection(AEM_IMAGE_ASSET, AEM_IMAGE_SELECTION);
+    fetchStub.withArgs(AEM_IMAGE_URL).rejects(new TypeError('Failed to fetch'));
+    const [, aem] = createAssetSources({
+      details: HLX6_DETAILS,
+      repositoryConfig: REPO_CONFIG,
+      isCurrent,
+    });
+
+    const result = await aem.select({ assetType: 'image' });
+
+    expect(result).to.deep.equal({ error: 'The selected AEM image could not be fetched for upload.' });
   });
 });

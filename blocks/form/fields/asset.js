@@ -4,7 +4,13 @@ import { icon } from '../icons.js';
 import './button.js';
 import { findAssetType } from '../assets/asset-types.js';
 import { CANCELLED } from '../assets/constants.js';
-import { describeAsset, extensionOf, splitHrefForDisplay } from '../assets/media.js';
+import {
+  decodeHrefForDisplay,
+  describeAsset,
+  extensionOf,
+  resolveUsableHref,
+  splitHrefForDisplay,
+} from '../assets/media.js';
 import defaults from './defaults.js';
 
 /** The base URL nx2 modules are loaded from. */
@@ -550,13 +556,22 @@ class FormAsset extends LitElement {
   }
 
   /**
-   * Copies the stored URL. Long URLs show cut in the row, so authors copy the full stored
-   * value from here.
+   * Gives the usable URL of the asset. Relative Media Bus paths resolve against the preview
+   * origin once it is known.
+   * @returns {string} The usable URL, or the stored value as a fallback.
+   */
+  get _usableHref() {
+    return resolveUsableHref({ href: this.value, previewOrigin: this.previewOrigin });
+  }
+
+  /**
+   * Copies the usable asset URL. Relative Media Bus paths copy as resolved preview URLs,
+   * while external URLs copy as stored.
    * @returns {Promise<void>} Settles once copied, or when the clipboard refused.
    */
   async _copyValue() {
     try {
-      await navigator.clipboard.writeText(this.value);
+      await navigator.clipboard.writeText(this._usableHref);
     } catch {
       return;
     }
@@ -807,27 +822,29 @@ class FormAsset extends LitElement {
   }
 
   /**
-   * Renders the stored URL, split so its file name stays visible when cut. The parts join
-   * without whitespace, so the text reads as the file name. The title carries the whole URL,
-   * which is all the text when the URL has no file name.
-   * @returns {import('da-lit').TemplateResult} The URL.
+   * Renders the stored URL, split so its file name stays visible when cut. Omits `#`
+   * fragments from the row and puts the usable URL in `title`.
+   * @returns {import('da-lit').TemplateResult} The URL label.
    */
   _renderUrl() {
+    const title = decodeHrefForDisplay(this._usableHref);
     const { base, stem, tail } = splitHrefForDisplay(this.value);
+    const fragmentStart = tail.indexOf('#');
+    const withoutFragment = fragmentStart === -1 ? tail : tail.slice(0, fragmentStart);
     // The query can be long, as with delivery parameters. It gives way first, so the
     // file name stays readable.
-    const queryStart = tail.search(/[?#]/);
-    const ext = queryStart === -1 ? tail : tail.slice(0, queryStart);
-    const query = queryStart === -1 ? '' : tail.slice(queryStart);
+    const queryStart = withoutFragment.indexOf('?');
+    const extension = queryStart === -1 ? withoutFragment : withoutFragment.slice(0, queryStart);
+    const query = queryStart === -1 ? '' : withoutFragment.slice(queryStart);
     const stemSpan = html`<span class="asset-url-stem">${stem}</span>`;
-    const tailSpan = html`<span class="asset-url-tail">${ext}</span>`;
+    const tailSpan = html`<span class="asset-url-tail">${extension}</span>`;
     const fileSpan = html`<span class="asset-url-file">${stemSpan}${tailSpan}</span>`;
     const querySpan = query ? html`<span class="asset-url-query">${query}</span>` : nothing;
     // Only a file name with an extension stands alone. Other last segments, such as a
     // video's `play` or a query, need the URL before them to mean anything.
-    const nameOnly = tail.startsWith('.');
+    const nameOnly = extension.startsWith('.');
     const baseSpan = nameOnly ? nothing : html`<span class="asset-url-base">${base}</span>`;
-    return html`<span class="asset-url" title=${base + stem + tail}
+    return html`<span class="asset-url" title=${title}
       >${baseSpan}${fileSpan}${querySpan}</span>`;
   }
 
