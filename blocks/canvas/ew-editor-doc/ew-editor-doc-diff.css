@@ -346,56 +346,6 @@
   & :is(ins, del):has(table) {
     display: block;
   }
-
-  & ins img {
-    outline: 3px solid #2e7d32;
-    outline-offset: 2px;
-  }
-
-  & del img {
-    outline: 3px solid #c62828;
-    outline-offset: 2px;
-    opacity: 0.5;
-  }
-
-  & del {
-    background-color: #ffebee;
-    color: #c62828;
-    text-decoration: line-through;
-  }
-
-  & ins {
-    background-color: #e8f5e8;
-    color: #2e7d32;
-    text-decoration: none;
-  }
-
-  & :is(ins, del).diffmod,
-  & [data-diffmod] {
-    background-color: #fff3e0;
-    color: #b45309;
-    text-decoration: underline dotted;
-    text-underline-offset: 3px;
-  }
-
-  & :is(ins, del, [data-diffmod])::before,
-  & :is(ins, del, [data-diffmod])::after {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
-  }
-
-  & ins.diffins::before { content: ' [added] '; }
-  & ins.diffins::after { content: ' [end added] '; }
-  & del.diffdel::before { content: ' [removed] '; }
-  & del.diffdel::after { content: ' [end removed] '; }
-  & :is(.diffmod, [data-diffmod]:not(a))::before { content: ' [formatting changed] '; }
-  & :is(.diffmod, [data-diffmod]:not(a))::after { content: ' [end formatting changed] '; }
-  & a[data-diffmod]::before { content: ' [link changed] '; }
-  & a[data-diffmod]::after { content: ' [end link changed] '; }
 }
 
 .ew-editor-doc-mount [data-review-show='source'] .diff-group-side.is-local,

@@ -1,6 +1,7 @@
 import { LitElement, html, nothing } from 'da-lit';
 import { getNx, getNx2 } from '../../../scripts/utils.js';
 import { getRenderableSrc } from '../ew-editor-doc/prose-plugins/mediaBusImage.js';
+import getSheet from '../../shared/sheet.js';
 
 const ICON_CLOSE = '/img/icons/s2-icon-close-20-n.svg';
 
@@ -8,6 +9,7 @@ const { loadStyle } = await import(`${getNx()}/utils/utils.js`);
 await import(`${getNx()}/blocks/shared/popover/popover.js`);
 const style = await loadStyle(import.meta.url);
 const buttons = await loadStyle(`${getNx2()}/styles/buttons.css`);
+const diffMarks = await getSheet('/blocks/shared/version/diff-marks.css');
 
 function getCanvasSection() {
   return document.querySelector('ew-canvas-header')?.parentElement
@@ -32,7 +34,7 @@ class EwCanvasCompare extends LitElement {
 
   connectedCallback() {
     super.connectedCallback();
-    this.shadowRoot.adoptedStyleSheets = [buttons, style];
+    this.shadowRoot.adoptedStyleSheets = [buttons, diffMarks, style];
     this._onKeydown = (e) => {
       if (this.embedded) return;
       if (e.key === 'Escape') {
@@ -190,12 +192,12 @@ class EwCanvasCompare extends LitElement {
         ${panes ? html`
           <div class="ew-cc-split">
             ${panes.rows.map((row) => html`
-              <div class="ew-cc-pane ProseMirror">${row.current}</div>
-              <div class="ew-cc-pane ProseMirror">${row.version}</div>
+              <div class="ew-cc-pane diff-marks ProseMirror">${row.current}</div>
+              <div class="ew-cc-pane diff-marks ProseMirror">${row.version}</div>
             `)}
           </div>
         ` : html`
-          <div class="ew-cc-body ProseMirror">${this.embedded && this.diffDom ? this._diffPreview : this._preview}</div>
+          <div class="ew-cc-body diff-marks ProseMirror">${this.embedded && this.diffDom ? this._diffPreview : this._preview}</div>
         `}
     `;
   }

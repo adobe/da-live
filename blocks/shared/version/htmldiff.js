@@ -678,11 +678,17 @@ function diffByBlocks(oldHtml, newHtml) {
 // Public entry
 // ---------------------------------------------------------------------------
 
+export function labelModifications(root) {
+  root.querySelectorAll('.diffmod, [data-diffmod]').forEach((node) => {
+    node.title = node.matches('a[data-diffmod]') ? 'Link changed' : 'Formatting changed';
+  });
+  return root;
+}
+
 /**
  * Compare two HTML strings and return diff markup using <ins class="diffins">
  * and <del class="diffdel">.
  */
-// eslint-disable-next-line import/prefer-default-export
 export function htmlDiff(oldHtml, newHtml) {
   if (oldHtml === newHtml) return oldHtml;
   if (!oldHtml) return newHtml ? wrap(newHtml, 'diffins') : '';

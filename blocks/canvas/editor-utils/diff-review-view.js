@@ -54,7 +54,7 @@ function write(key, value) {
 
 function readView() {
   const show = Object.values(SHOW).includes(read(SHOW_KEY)) ? read(SHOW_KEY) : SHOW.both;
-  return { show, diff: read(DIFF_KEY) === 'true' };
+  return { show, diff: read(DIFF_KEY) !== 'false' };
 }
 
 function el(tag, className, text) {
@@ -217,11 +217,12 @@ function toHtml(fragment) {
 }
 
 let htmlDiff;
+let labelModifications;
 let htmlDiffLoading;
 export function loadHtmlDiff() {
   htmlDiffLoading ??= import('../../shared/version/htmldiff.js')
     .then((mod) => {
-      htmlDiff = mod.htmlDiff;
+      ({ htmlDiff, labelModifications } = mod);
       return htmlDiff;
     })
     .catch((error) => {
@@ -232,13 +233,11 @@ export function loadHtmlDiff() {
 }
 
 function diffView(before, after, label) {
-  const diff = el('div', 'diff-group-side-diff');
+  const diff = el('div', 'diff-group-side-diff diff-marks');
   diff.setAttribute('role', 'group');
   diff.setAttribute('aria-label', label);
   diff.innerHTML = htmlDiff(before, after);
-  diff.querySelectorAll('.diffmod, [data-diffmod]').forEach((node) => {
-    node.title = node.matches('a[data-diffmod]') ? 'Link changed' : 'Formatting changed';
-  });
+  labelModifications(diff);
   return diff;
 }
 

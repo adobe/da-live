@@ -465,15 +465,26 @@ ${pair('n1', '<ul><li><p>Rule source</p><hr></li></ul>', '<ul><li><p>Rule local<
 
     afterEach(() => KEYS.forEach((key) => localStorage.removeItem(key)));
 
-    it('shows both sides without a diff by default', () => {
+    it('shows both sides with the diff by default', () => {
       expect(show().value).to.equal('both');
       expect(show().items.map(({ label }) => label)).to.deep.equal(['Source', 'Local', 'Both']);
       expect(host().dataset.reviewShow).to.equal('both');
-      expect(host().dataset.reviewDiff).to.equal('false');
+      expect(host().dataset.reviewDiff).to.equal('true');
       expect(toggle().getAttribute('label')).to.equal('Show diff');
     });
 
+    it('turns off the diff and remembers it', async () => {
+      setDiff(false);
+      expect(host().dataset.reviewDiff).to.equal('false');
+      expect(localStorage.getItem('da-review-diff')).to.equal('false');
+      await reopen();
+      expect(toggle().checked).to.equal(false);
+      expect(host().dataset.reviewDiff).to.equal('false');
+    });
+
     it('turns on the diff and remembers it', async () => {
+      setDiff(false);
+      await reopen();
       setDiff(true);
       expect(host().dataset.reviewDiff).to.equal('true');
       expect(localStorage.getItem('da-review-diff')).to.equal('true');

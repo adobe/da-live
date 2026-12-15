@@ -56,6 +56,7 @@ await import(`${getNx()}/blocks/shared/dialog/dialog.js`);
 const style = await loadStyle(import.meta.url);
 const buttons = await getSheet(`${getNx2()}/styles/buttons.css`);
 const diffStyle = await getSheet('/blocks/canvas/ew-editor-doc/ew-editor-doc-diff.css');
+const diffMarks = await getSheet('/blocks/shared/version/diff-marks.css');
 const commentHighlightStyle = await getSheet('/blocks/canvas/comments/comment-highlight.css');
 
 export class EwEditorDoc extends LitElement {
@@ -475,7 +476,9 @@ export class EwEditorDoc extends LitElement {
 
   connectedCallback() {
     super.connectedCallback();
-    this.shadowRoot.adoptedStyleSheets = [style, commentHighlightStyle, buttons, diffStyle];
+    this.shadowRoot.adoptedStyleSheets = [
+      style, commentHighlightStyle, buttons, diffMarks, diffStyle,
+    ];
     this._unsubscribeEditorActive = canvasBus.editorViewState.subscribe(({ view }) => {
       this._editorView = view;
       this.hidden = view === 'layout';
