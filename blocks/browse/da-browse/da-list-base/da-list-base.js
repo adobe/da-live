@@ -203,11 +203,14 @@ export default class DaListBase extends LitElement {
       this._continuationToken = null;
       const { source, isHlx6 } = await getNx2Api();
       const [org, site] = sanitizePathParts(path);
-      this._isHlx6 = site ? await isHlx6(org, site) : false;
-      const pause = this._isHlx6 ? await getPathPause(path) : undefined;
+      const hlx6 = site ? await isHlx6(org, site) : false;
+      if (controller.signal.aborted) return [];
+      this._isHlx6 = hlx6;
+      const pause = hlx6 ? await getPathPause(path) : undefined;
       stopWatching = pause && this.watchPause({ pause, path });
-      const opts = this._isHlx6 ? { signal: controller.signal } : undefined;
+      const opts = hlx6 ? { signal: controller.signal } : undefined;
       const list = await source.list(path, { opts });
+      if (controller.signal.aborted) return [];
       const { ok, items, continuationToken, permissions, status } = list;
       if (!ok) {
         if (this._isHlx6 && status === 429) return this.showBusy(path);
