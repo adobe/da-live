@@ -4,10 +4,33 @@ import { stub, useFakeTimers } from 'sinon';
 import { setNx, getNx2, getNx2Api } from '../../../../../../scripts/utils.js';
 
 setNx('/test/fixtures/nx', { hostname: 'example.com' });
-const { getSiteLimiter } = await import(`${getNx2()}/utils/rate-limit.js`);
+const { getSitePause } = await import(`${getNx2()}/utils/rate-limit.js`);
+const { daFetch: nx2Fetch, AEM_API } = await getNx2Api();
 
 const { default: DaList } = await import('../../../../../../blocks/browse/da-browse/da-list/da-list.js');
 const { MAX_PREFLIGHT_COUNT } = await import('../../../../../../blocks/browse/da-browse/da-list-base/da-list-base.js');
+
+const tooMany = () => new Response('', { status: 429, headers: { 'retry-after': '60' } });
+const { setTimeout: realSetTimeout } = window;
+
+// Waits in real time: modules still load while the clock is fake.
+async function until(check) {
+  while (!check()) {
+    // eslint-disable-next-line no-await-in-loop
+    await new Promise((resolve) => { realSetTimeout(resolve, 5); });
+  }
+}
+
+// Gets the site a 429 from another call, so it pauses for the given seconds.
+async function pauseSite(site, seconds) {
+  const saved = window.fetch;
+  window.fetch = async () => new Response('', { status: 429, headers: { 'retry-after': `${seconds}` } });
+  try {
+    await nx2Fetch({ url: `${AEM_API}/busyorg/sites/${site}/source/other.html`, maxWaitMs: 0 });
+  } finally {
+    window.fetch = saved;
+  }
+}
 
 function makeList() {
   const el = new DaList();
@@ -735,31 +758,58 @@ describe('DaList helpers', () => {
 
   describe('getList on a busy Helix 6 site', () => {
     let savedFetch;
+    let clock;
     let listResponse;
+    let lists;
+    const listed = () => new Response(
+      JSON.stringify([{ name: 'a.html', 'content-type': 'text/html' }]),
+      { status: 200 },
+    );
     beforeEach(() => {
       savedFetch = window.fetch;
-      listResponse = () => new Response('', { status: 429, headers: { 'retry-after': '60' } });
+      clock = useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+      lists = 0;
+      listResponse = tooMany;
       window.fetch = async (url) => {
         if (url.includes('/ping/')) {
           return new Response('', { headers: { 'x-api-upgrade-available': 'true' } });
         }
-        return listResponse();
+        lists += 1;
+        return listResponse(lists);
       };
     });
     afterEach(() => {
+      clock.restore();
       window.fetch = savedFetch;
       localStorage.removeItem('hlx6-upgrade');
     });
 
-    it('Shows site busy with the seconds left on a 429 and pauses the site', async () => {
+    it('Shows the seconds left while the list waits out a 429, then lists', async () => {
+      listResponse = (call) => (call === 1 ? tooMany() : listed());
       const el = makeList();
+      el._listItems = [{ path: '/busyorg/other/x.html' }];
       el.fullpath = '/busyorg/busy429';
-      const items = await el.getList();
-      expect(items).to.deep.equal([]);
+      const listing = el.getList();
+      await until(() => lists === 1);
+      await clock.tickAsync(1000);
       expect(el._emptyMessage).to.match(/^Site busy, trying again in \d+ s$/);
-      const limit = await getSiteLimiter({ org: 'busyorg', site: 'busy429' });
-      expect(limit.pausedFor()).to.be.above(50000);
-      el.disconnectedCallback();
+      expect(el._listItems.length).to.equal(0);
+      await clock.tickAsync(60000);
+      const items = await listing;
+      expect(items.map((item) => item.path)).to.deep.equal(['/busyorg/busy429/a.html']);
+      expect(lists).to.equal(2);
+    });
+
+    it('Says try again later when the site stays busy', async () => {
+      const el = makeList();
+      el.fullpath = '/busyorg/busylist';
+      const listing = el.getList();
+      await until(() => lists === 1);
+      await clock.tickAsync(130000);
+      expect(await listing).to.deep.equal([]);
+      expect(lists).to.equal(3);
+      expect(el._emptyMessage).to.equal('Site busy, try again later');
+      expect(el._directoryError).to.equal('Site busy');
     });
 
     it('Shows the listing error on a TypeError without pausing the site', async () => {
@@ -768,36 +818,38 @@ describe('DaList helpers', () => {
       el.fullpath = '/busyorg/busytype';
       await el.getList();
       expect(el._directoryError).to.equal('Directory listing failed: Failed to fetch');
-      const limit = await getSiteLimiter({ org: 'busyorg', site: 'busytype' });
-      expect(limit.pausedFor()).to.equal(0);
-      el.disconnectedCallback();
+      expect(getSitePause({ org: 'busyorg', site: 'busytype' }).pausedFor()).to.equal(0);
     });
 
-    it('Lists again when the pause ends', async () => {
-      const limit = await getSiteLimiter({ org: 'busyorg', site: 'busyend' });
-      limit.pause(100);
-      listResponse = () => new Response(JSON.stringify([{ name: 'a.html', 'content-type': 'text/html' }]), { status: 200 });
+    it('Shows the wait for a pause it did not start, then lists', async () => {
+      await pauseSite('busywait', 30);
+      listResponse = listed;
       const el = makeList();
-      el.fullpath = '/busyorg/busyend';
-      await el.getList();
+      el.fullpath = '/busyorg/busywait';
+      const listing = el.getList();
+      await until(() => el._emptyMessage !== 'Empty');
       expect(el._emptyMessage).to.match(/^Site busy, trying again in \d+ s$/);
-      await new Promise((resolve) => { setTimeout(resolve, 400); });
-      expect(el._listItems.map((item) => item.path)).to.deep.equal(['/busyorg/busyend/a.html']);
+      await clock.tickAsync(30000);
+      expect((await listing).map((item) => item.path)).to.deep.equal(['/busyorg/busywait/a.html']);
+      expect(lists).to.equal(1);
     });
 
-    it('Applies the sort when it lists again after the pause', async () => {
-      const limit = await getSiteLimiter({ org: 'busyorg', site: 'busysort' });
-      limit.pause(100);
-      listResponse = () => new Response(JSON.stringify([{ name: 'a.html', 'content-type': 'text/html' }]), { status: 200 });
+    it('Stops waiting when the author leaves the folder', async () => {
+      await pauseSite('busyleave', 60);
+      listResponse = listed;
       const el = makeList();
-      el.fullpath = '/busyorg/busysort';
-      el.sort = true;
-      el.sortPreference = { property: 'name', direction: 'ascending' };
-      const sorts = [];
-      el.setSort = async (property, direction) => { sorts.push(`${property} ${direction}`); };
-      await el.getList();
-      await new Promise((resolve) => { setTimeout(resolve, 400); });
-      expect(sorts).to.deep.equal(['name ascending']);
+      el.fullpath = '/busyorg/busyleave';
+      const leaving = el.getList();
+      await until(() => el._emptyMessage !== 'Empty');
+      el.fullpath = '/busyorg2/elsewhere';
+      const listing = el.getList();
+      await until(() => lists === 1);
+      await clock.tickAsync(61000);
+      expect(await leaving).to.deep.equal([]);
+      expect((await listing).map((item) => item.path)).to.deep.equal(['/busyorg2/elsewhere/a.html']);
+      expect(lists).to.equal(1);
+      expect(el._directoryError).to.equal(undefined);
+      expect(el._emptyMessage).to.equal('Empty');
     });
 
     it('Ignores a 429 for a folder the author has left', async () => {
@@ -810,42 +862,18 @@ describe('DaList helpers', () => {
       });
       const el = makeList();
       el.fullpath = '/busyorg/busyleft';
-      const listing = el.getList();
+      const leaving = el.getList();
       await started;
-      el.fullpath = '/busyorg/busyleft/other';
-      respond(new Response('', { status: 429, headers: { 'retry-after': '60' } }));
-      await listing;
-      expect(el._busyTimer).to.equal(undefined);
+      el.fullpath = '/busyorg2/other';
+      listResponse = listed;
+      const listing = el.getList();
+      respond(tooMany());
+      await until(() => lists === 2);
+      await clock.tickAsync(130000);
+      expect(await leaving).to.deep.equal([]);
+      expect((await listing).map((item) => item.path)).to.deep.equal(['/busyorg2/other/a.html']);
+      expect(el._directoryError).to.equal(undefined);
       expect(el._emptyMessage).to.equal('Empty');
-    });
-
-    it('Does not count a pause it did not cause', async () => {
-      const limit = await getSiteLimiter({ org: 'busyorg', site: 'busywait' });
-      limit.pause(100);
-      const el = makeList();
-      el.fullpath = '/busyorg/busywait';
-      el._busy = { path: '/busyorg/busywait', tries: 2 };
-      await el.getList();
-      expect(el._emptyMessage).to.match(/^Site busy, trying again in \d+ s$/);
-      el.disconnectedCallback();
-    });
-
-    it('Starts counting again in another folder', async () => {
-      const el = makeList();
-      el.fullpath = '/busyorg/busyfresh';
-      el._busy = { path: '/busyorg/other', tries: 2 };
-      await el.getList();
-      expect(el._emptyMessage).to.match(/^Site busy, trying again in \d+ s$/);
-      el.disconnectedCallback();
-    });
-
-    it('Stops trying again after three busy answers', async () => {
-      const el = makeList();
-      el.fullpath = '/busyorg/busyrepeat';
-      el._busy = { path: '/busyorg/busyrepeat', tries: 2 };
-      await el.getList();
-      expect(el._emptyMessage).to.equal('Site busy, try again later');
-      expect(el._busyTimer).to.equal(undefined);
     });
 
     it('Still says Not permitted on a 403', async () => {
@@ -914,30 +942,30 @@ describe('DaList helpers', () => {
       el.checkCanUnpublish = async () => {};
       await el.handleDelete();
       expect(crawlConf.path).to.deep.equal(['/busyorg/busydel/folder']);
-      let waited;
-      const listed = { ok: true, items: [] };
-      await crawlConf.limit(async () => listed, { signal: new AbortController().signal, cost: 2 });
-      const before = Date.now();
-      const timed = async () => {
-        waited = Date.now() - before;
-        return listed;
-      };
-      await crawlConf.limit(timed, { signal: new AbortController().signal, cost: 2 });
-      expect(waited).to.be.at.least(350);
+      expect(crawlConf.limit).to.equal(undefined);
       expect(el._deleteCount).to.equal(1);
       expect(el._deleteCountIncomplete).to.equal(true);
     });
 
     it('Says the count takes longer while it waits for a pause it did not start', async () => {
-      const limit = await getSiteLimiter({ org: 'busyorg', site: 'busywait' });
-      limit.pause(100);
-      globalThis.__crawlMock = (conf) => ({
-        results: conf.limit(async () => ({ ok: true, items: [] }), {}).then(() => []),
+      await pauseSite('busydelwait', 30);
+      globalThis.__crawlMock = () => ({ results: Promise.resolve([]), getListErrors: () => [] });
+      const el = makeList();
+      el.fullpath = '/busyorg/busydelwait';
+      el._selectedItems = [{ name: 'folder', path: '/busyorg/busydelwait/folder' }];
+      el.checkCanUnpublish = async () => {};
+      await el.handleDelete();
+      expect(el._deleteCountBusy).to.equal(true);
+    });
+
+    it('Says the count takes longer when a folder list gets a 429', async () => {
+      globalThis.__crawlMock = () => ({
+        results: pauseSite('busydel429', 1).then(() => []),
         getListErrors: () => [],
       });
       const el = makeList();
-      el.fullpath = '/busyorg/busywait';
-      el._selectedItems = [{ name: 'folder', path: '/busyorg/busywait/folder' }];
+      el.fullpath = '/busyorg/busydel429';
+      el._selectedItems = [{ name: 'folder', path: '/busyorg/busydel429/folder' }];
       el.checkCanUnpublish = async () => {};
       await el.handleDelete();
       expect(el._deleteCountBusy).to.equal(true);
@@ -1019,7 +1047,6 @@ describe('DaList helpers', () => {
     let clock;
     let listResponse;
     let requests;
-    const tooMany = () => new Response('', { status: 429, headers: { 'retry-after': '60' } });
     const nextPage = () => new Response(
       JSON.stringify([{ name: 'b.html', 'content-type': 'text/html' }]),
       { status: 200, headers: { 'da-continuation-token': 'tok-2' } },
@@ -1091,13 +1118,13 @@ describe('DaList helpers', () => {
     });
 
     it('Stops waiting for the pause when the folder changes', async () => {
-      const limit = await getSiteLimiter({ org: 'busyorg', site: 'busyaway' });
-      limit.pause(60000);
+      await pauseSite('busyaway', 60);
       listResponse = () => new Response('[]', { status: 200 });
       const el = makeBusyList('busyaway');
       const loading = el.loadMore();
       el.fullpath = '/busyorg2/away';
       await el.getList();
+      await clock.tickAsync(61000);
       expect(await loading).to.deep.equal({ added: 0, token: null });
       expect(requests).to.deep.equal([undefined]);
       expect(el._isLoadingMore).to.equal(false);

@@ -2,6 +2,7 @@
 /* eslint-disable no-use-before-define */
 import { HLX_ADMIN, AEM_API, DA_ADMIN, ALLOWED_TOKEN, object2sheet } from './utils.js';
 import { loadIms, handleSignIn } from './ims.js';
+import { pacedFetch } from './rate-limit.js';
 
 export { AEM_API, loadIms, handleSignIn };
 
@@ -190,13 +191,13 @@ export const snapshot = {
 // `extras` (second arg) merges with parsed args when arg is a string.
 export const source = {
   get: withArgs(async ({
-    org, site, path, cachebust,
+    org, site, path, cachebust, opts,
   }) => {
     const url = await getDaApiPath(SOURCE, org, site, path);
     const finalUrl = cachebust
       ? `${url}${url.includes('?') ? '&' : '?'}nocache=${Date.now()}`
       : url;
-    return daFetch({ url: finalUrl });
+    return daFetch({ url: finalUrl, opts });
   }),
 
   // Returns `{ ok, items, continuationToken, permissions }`. Pagination
@@ -236,10 +237,12 @@ export const source = {
     return { ok: true, items, continuationToken: nextToken, permissions };
   }),
 
-  save: withArgs(async ({ org, site, path, body }) => {
+  save: withArgs(async ({
+    org, site, path, body, opts: callerOpts,
+  }) => {
     const hlx6 = await isHlx6(org, site);
     const url = await getDaApiPath(SOURCE, org, site, path);
-    const opts = { method: 'POST' };
+    const opts = { ...callerOpts, method: 'POST' };
     const ext = Object.keys(TYPE_MAP).find((e) => path.endsWith(e));
     if (hlx6) {
       opts.body = body;
@@ -421,7 +424,9 @@ export const asText = (promise) => unwrap(promise, 'text');
 // Low-level fetch + upgrade probe
 // ============================================================================
 
-export const daFetch = async ({ url, opts = { method: 'GET' }, redirect = false }) => {
+export const daFetch = async ({
+  url, opts = { method: 'GET' }, redirect = false, pace = true, maxWaitMs,
+}) => {
   const { accessToken } = await loadIms();
   if (!accessToken) {
     handleSignIn();
@@ -439,7 +444,7 @@ export const daFetch = async ({ url, opts = { method: 'GET' }, redirect = false 
     }
   }
 
-  const resp = await fetch(url, opts);
+  const resp = pace ? await pacedFetch({ url, opts, maxWaitMs }) : await fetch(url, opts);
   if (resp.status === 401 || resp.status === 403) {
     if (redirect) window.location = `${window.location.origin}/not-found`;
   }
