@@ -257,8 +257,10 @@ describe('media loading', () => {
 
     setHash('/mediaorg/hlx6race/images/slow.svg');
     const slowLoad = onHashChange();
-    await nextFrame();
-    expect(resolveSlowResponse).to.be.a('function');
+    while (!resolveSlowResponse) {
+      // eslint-disable-next-line no-await-in-loop
+      await nextFrame();
+    }
     await navigate('/mediaorg/hlx6race/images/latest.png');
     const latestMedia = container.querySelector('da-media');
 

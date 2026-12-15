@@ -1,4 +1,4 @@
-import { getNx, getNx2Api, getPathLimiter, getPacedRetry } from '../../../../scripts/utils.js';
+import { getNx, getNx2Api, getPathPause } from '../../../../scripts/utils.js';
 import { getSearchPattern, getMatchContext } from './utils.js';
 import {
   getSearchScope,
@@ -14,17 +14,11 @@ const TICK = 1000;
 
 const isAbort = (error) => error?.name === 'AbortError';
 
-async function getPacedSource({ limit, signal, onPause }) {
-  const [retry, { source }] = await Promise.all([
-    getPacedRetry({ limit, onPause }),
-    getNx2Api(),
-  ]);
-  const call = (task) => retry(task, { signal, cost: 2 });
-  return {
-    get: (path) => call(() => source.get(path)),
-    save: (path, opts) => call(() => source.save(path, opts)),
-  };
-}
+// Helix 6 calls wait out 429s in daFetch; the signal stops a wait when the search is cancelled.
+const getCancellableSource = (source, signal) => ({
+  get: (path) => source.get(path, { opts: { signal } }),
+  save: (path, extras) => source.save(path, { ...extras, opts: { signal } }),
+});
 
 export default class SearchEngine extends EventTarget {
   constructor() {
@@ -39,6 +33,8 @@ export default class SearchEngine extends EventTarget {
     this._cancelCrawl = undefined;
     this._searchRun?.abort();
     this._searchRun = undefined;
+    this._stopWatching?.();
+    this._stopWatching = undefined;
     clearTimeout(this._tickTimer);
     this._tickTimer = undefined;
   }
@@ -62,7 +58,7 @@ export default class SearchEngine extends EventTarget {
     this._flushTimer = undefined;
     const detail = {
       items: [...this._items],
-      pausedFor: this._limit?.pausedFor() ?? 0,
+      pausedFor: this._pause?.pausedFor() ?? 0,
       unread: this.unread,
     };
     const opts = { detail, bubbles: true, composed: true };
@@ -77,7 +73,7 @@ export default class SearchEngine extends EventTarget {
   tickPause() {
     clearTimeout(this._tickTimer);
     this.updateList();
-    const pausedFor = this._limit?.pausedFor() ?? 0;
+    const pausedFor = this._pause?.pausedFor() ?? 0;
     this._tickTimer = pausedFor > 0
       ? setTimeout(() => this.tickPause(), Math.min(TICK, pausedFor))
       : undefined;
@@ -91,18 +87,25 @@ export default class SearchEngine extends EventTarget {
     this._term = undefined;
     this._items = [];
     this._unread = undefined;
-    this._limit = undefined;
+    this._pause = undefined;
     this._pattern = undefined;
     this._readPaths = new Set();
   }
 
-  async getLimit(path) {
-    return getPathLimiter(path);
+  async getPause(path) {
+    return getPathPause(path);
+  }
+
+  // Reports the site's pauses while the search runs.
+  watchPause() {
+    if (!this._pause) return;
+    this._stopWatching ??= this._pause.onPause(this.tickPause);
+    if (this._pause.pausedFor()) this.tickPause();
   }
 
   async getSource(run) {
-    if (!this._limit) return (await getNx2Api()).source;
-    return getPacedSource({ limit: this._limit, signal: run.signal, onPause: this.tickPause });
+    const { source } = await getNx2Api();
+    return this._pause ? getCancellableSource(source, run.signal) : source;
   }
 
   async getSearchScope(startPath, pacedSource) {
@@ -116,12 +119,13 @@ export default class SearchEngine extends EventTarget {
   async getMatches(startPath, term) {
     const run = this._searchRun;
     this._pattern = getSearchPattern({ term, caseSensitive: this._caseSensitive });
-    this._limit = await this.getLimit(startPath);
+    this._pause = await this.getPause(startPath);
     if (this._searchRun !== run) return;
+    this.watchPause();
     const source = await this.getSource(run);
     let scope;
     try {
-      scope = await this.getSearchScope(startPath, this._limit && source);
+      scope = await this.getSearchScope(startPath, this._pause && source);
     } catch (error) {
       if (isAbort(error)) return;
       throw error;
@@ -140,7 +144,7 @@ export default class SearchEngine extends EventTarget {
   }
 
   async scan({ run, source, paths, files }) {
-    const { _limit: limit, _pattern: pattern } = this;
+    const { _pause: pause, _pattern: pattern } = this;
     const unread = { files: [], folders: [], busy: false };
 
     const getFile = async (file) => {
@@ -168,8 +172,8 @@ export default class SearchEngine extends EventTarget {
       if (this._searchRun !== run || !isSearchable(file.path)) return;
       // A resumed folder lists files that were already read.
       if (this._readPaths.has(file.path)) return;
-      // Paced reads have already waited out 429s, so only legacy reads retry at once.
-      const result = limit
+      // Helix 6 reads have already waited out 429s, so only legacy reads retry at once.
+      const result = pause
         ? await getFile(file)
         : await withRetry({
           fn: () => getFile(file),
@@ -179,7 +183,7 @@ export default class SearchEngine extends EventTarget {
         });
       if (!result?.error || this._searchRun !== run) return;
       unread.files.push(file);
-      if (limit && result.busy) unread.busy = true;
+      if (pause && result.busy) unread.busy = true;
     };
 
     // The crawl doesn't wait for the files it is given, so read them here.
@@ -189,17 +193,14 @@ export default class SearchEngine extends EventTarget {
       path: paths,
       callback: searchFile,
       throttle: 10,
-      ...(limit && {
-        concurrent: 4,
-        limit: await getPacedRetry({ limit, onPause: this.tickPause }),
-      }),
+      ...(pause && { concurrent: 4 }),
     });
     this._cancelCrawl = crawling.cancelCrawl;
     await Promise.all([crawling.results, ...fileReads]);
     if (this._searchRun !== run) return;
     (crawling.getListErrors?.() ?? []).forEach(({ path, status }) => {
       unread.folders.push(path);
-      if (limit && status === 429) unread.busy = true;
+      if (pause && status === 429) unread.busy = true;
     });
     if (unread.files.length || unread.folders.length) this._unread = unread;
     this.updateList();
@@ -217,7 +218,8 @@ export default class SearchEngine extends EventTarget {
       throw new Error('A search query and replacement text are required.');
     }
     const pattern = getSearchPattern({ term: this._term, caseSensitive: this._caseSensitive });
-    const { _limit: limit } = this;
+    const { _pause: pause } = this;
+    this.watchPause();
     const source = await this.getSource(run);
     let replaced = 0;
     let skipped = 0;
@@ -242,9 +244,9 @@ export default class SearchEngine extends EventTarget {
           throw error;
         }
       };
-      // Paced files wait out pauses without the timeout, which would report a failure while
+      // Helix 6 files wait out pauses without the timeout, which would report a failure while
       // the save still goes out. Legacy files retry only thrown read failures.
-      const result = limit
+      const result = pause
         ? await fn().catch((error) => (isAbort(error) ? { cancelled: true } : { error: 'bad result' }))
         : await withRetry({
           fn,

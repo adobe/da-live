@@ -1,5 +1,5 @@
 import { DA_ORIGIN, CON_ORIGIN, DA_ETC_ORIGIN, getLivePreviewUrl, AEM_ORIGIN } from './constants.js';
-import { getNx, getNx2Api } from '../../scripts/utils.js';
+import { getNx, getNx2Api, getNxRateLimit } from '../../scripts/utils.js';
 
 const DA_ORIGINS = ['https://da.live', 'https://da.page', 'https://admin.da.live', 'https://admin.da.page', 'https://stage-admin.da.live', 'https://content.da.live', 'http://localhost:8787'];
 const AEM_API_ORIGIN = 'https://api.aem.live';
@@ -59,6 +59,13 @@ export async function getAuthToken() {
   return ims?.accessToken?.token || null;
 }
 
+// Calls to a Helix 6 site on the API share the site's pacing with nx2.
+async function send(url, opts) {
+  if (opts.pace === false || !`${url}`.startsWith(`${AEM_API_ORIGIN}/`)) return fetch(url, opts);
+  const { pacedFetch } = await getNxRateLimit().catch(() => ({}));
+  return pacedFetch ? pacedFetch({ url, opts, maxWaitMs: opts.maxWaitMs }) : fetch(url, opts);
+}
+
 export const daFetch = async (url, opts = {}) => {
   opts.headers = opts.headers || {};
   const setBearer = (tok) => {
@@ -73,7 +80,7 @@ export const daFetch = async (url, opts = {}) => {
   const accessToken = await getAuthToken();
   if (accessToken) setBearer(accessToken);
 
-  let resp = await fetch(url, opts);
+  let resp = await send(url, opts);
 
   if (resp.status === 401 && opts.noRedirect !== true
     && DA_ORIGINS.some((origin) => url.startsWith(origin))) {

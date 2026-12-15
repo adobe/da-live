@@ -120,20 +120,14 @@ export const getNxEWFlags = () => import(`${getNx2()}/utils/ewFlags.js`);
 
 export const getNxRateLimit = () => import(`${getNx2()}/utils/rate-limit.js`);
 
-// The shared Helix 6 request pacer of the site; undefined for legacy DA sites.
-export async function getPathLimiter(path) {
+// How long calls to the path's Helix 6 site wait; undefined for legacy DA sites.
+export async function getPathPause(path) {
   const [org, site] = sanitizePathParts(path);
   if (!site) return undefined;
   try {
-    const { getSiteLimiter } = await getNxRateLimit();
-    return await getSiteLimiter({ org, site });
+    const [{ isHlx6 }, { getSitePause }] = await Promise.all([getNx2Api(), getNxRateLimit()]);
+    return await isHlx6(org, site) ? getSitePause({ org, site }) : undefined;
   } catch {
     return undefined;
   }
-}
-
-// Runs calls through the limiter and waits out 429s.
-export async function getPacedRetry({ limit, onPause }) {
-  const { withRetry } = await getNxRateLimit();
-  return (task, { signal, cost }) => withRetry(task, { limit, signal, cost, onPause });
 }

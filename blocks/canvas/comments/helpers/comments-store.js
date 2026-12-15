@@ -1,4 +1,4 @@
-import { getNx2Api, getPathLimiter, getPacedRetry } from '../../../../scripts/utils.js';
+import { getNx2Api } from '../../../../scripts/utils.js';
 
 function commentFingerprint(c) {
   return `${c.body}|${c.resolved}|${c.resolvedAt ?? ''}|${c.anchorFrom}|${c.anchorTo}`;
@@ -9,15 +9,6 @@ const sameComments = (a, b) => a.size === b.size
     const existing = b.get(id);
     return existing && commentFingerprint(existing) === commentFingerprint(value);
   });
-
-// Helix 6 calls go straight to the API and share the site's request pacer with browse and
-// search: each call counts as 2, and a 429 waits for its retry-after. Legacy DA calls aren't paced.
-async function getSource(org, site) {
-  const [{ source }, limit] = await Promise.all([getNx2Api(), getPathLimiter(`/${org}/${site}`)]);
-  if (!limit) return { source, call: (task) => task() };
-  const retry = await getPacedRetry({ limit });
-  return { source, call: (task) => retry(task, { cost: 2 }) };
-}
 
 export function createCommentsStore({ docId, owner: org, repo: site }) {
   const map = new Map();
@@ -34,16 +25,12 @@ export function createCommentsStore({ docId, owner: org, repo: site }) {
     writes += 1;
     lastWrite.set(id, writes);
   };
-  let sourcePromise = null;
 
   const dir = `/.da/comments/${docId}`;
   const pathOf = (id) => `${dir}/${id}.json`;
 
-  const request = async (task) => {
-    sourcePromise ??= getSource(org, site);
-    const { source, call } = await sourcePromise;
-    return call(() => task(source));
-  };
+  // Helix 6 calls share the site's pacing in daFetch and wait out a 429 there.
+  const request = async (task) => task((await getNx2Api()).source);
 
   const fire = () => observers.forEach((fn) => fn());
 
