@@ -47,6 +47,10 @@ da-loc-added,
   border-left: 4px solid #c33;
 }
 
+.loc-single-container:has(> .diff-load-error) {
+  padding-bottom: 48px;
+}
+
 .loc-tab-nav {
   display: none;
 }

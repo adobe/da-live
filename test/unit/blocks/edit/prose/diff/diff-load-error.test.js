@@ -36,12 +36,12 @@ describe('classic merge tool load failure', () => {
     normalNx();
   });
 
-  async function nodeView(pair) {
+  async function nodeView(pair, empty = false) {
     const { view } = editor;
     const { schema } = view.state;
-    const paragraph = (text) => schema.nodes.paragraph.create(null, schema.text(text));
-    const deleted = schema.nodes.diff_deleted.create({}, paragraph('Source'));
-    const added = schema.nodes.diff_added.create({}, paragraph('Local'));
+    const paragraph = (text) => schema.nodes.paragraph.create(null, text && schema.text(text));
+    const deleted = schema.nodes.diff_deleted.create({}, paragraph(empty ? '' : 'Source'));
+    const added = schema.nodes.diff_added.create({}, paragraph(empty ? '' : 'Local'));
     const pos = view.state.doc.content.size;
     view.dispatch(view.state.tr.insert(pos, pair ? [deleted, added] : deleted));
     const NodeView = getDiffClass('da-loc-deleted', () => schema, () => {}, { isUpstream: true });
@@ -89,6 +89,32 @@ describe('classic merge tool load failure', () => {
     const y = bounds.top + bounds.height / 2;
     const hit = document.elementFromPoint(x, y);
     expect(button.contains(hit)).to.be.true;
+    instance.destroy();
+    stylesheet.remove();
+  });
+
+  it('keeps empty single-node action buttons clickable after an error', async () => {
+    const stylesheet = document.createElement('link');
+    stylesheet.rel = 'stylesheet';
+    stylesheet.href = '/blocks/edit/prose/diff/diff-utils.css';
+    const loaded = new Promise((resolve) => { stylesheet.onload = resolve; });
+    document.head.append(stylesheet);
+    await loaded;
+    const instance = await nodeView(false, true);
+    instance.dom.style.width = '600px';
+    while (instance.dom.querySelectorAll('.loc-lang-overlay button').length < 2) {
+      await new Promise((resolve) => { setTimeout(resolve, 0); });
+    }
+    missingNx();
+    await instance.handleKeepSingleNode();
+    const buttons = instance.dom.querySelectorAll('.loc-lang-overlay button');
+    buttons.forEach((button) => {
+      const bounds = button.getBoundingClientRect();
+      const x = bounds.left + bounds.width / 2;
+      const y = bounds.top + bounds.height / 2;
+      const hit = document.elementFromPoint(x, y);
+      expect(button.contains(hit), `${button.className}: ${hit?.className} at ${x}, ${y}`).to.be.true;
+    });
     instance.destroy();
     stylesheet.remove();
   });
