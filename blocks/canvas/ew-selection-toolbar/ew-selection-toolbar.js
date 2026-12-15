@@ -1,4 +1,4 @@
-import { LitElement, html } from 'da-lit';
+import { LitElement, html, nothing } from 'da-lit';
 import { getNx } from '../../../scripts/utils.js';
 import { SUPPORTED_IMAGE_TYPES } from '../../shared/constants.js';
 import { commandsFor, COMMAND_BY_ID } from '../editor-utils/command-defs.js';
@@ -9,7 +9,6 @@ import {
   isImageNodeSelected,
 } from '../editor-utils/command-helpers.js';
 import { toolbarController } from '../editor-utils/toolbar-controller.js';
-import { canvasBus } from '../utils/canvas-bus.js';
 import {
   clearKeyboardFocus,
   focusFirstItem,
@@ -61,7 +60,7 @@ class EwSelectionToolbar extends LitElement {
     _linkHref: { state: true },
     _linkText: { state: true },
     _anchorTitle: { state: true },
-    _linkPicking: { state: true },
+    _linkPickerOpen: { state: true },
     _altDialogOpen: { state: true },
     _altText: { state: true },
     _hasAemAssets: { state: true },
@@ -71,16 +70,6 @@ class EwSelectionToolbar extends LitElement {
   connectedCallback() {
     super.connectedCallback();
     this.shadowRoot.adoptedStyleSheets = [styles];
-    const { linkPickState, toolPanelViewState } = canvasBus;
-    this._unsubLinkPick = linkPickState.subscribe((detail) => this._onLinkPicked(detail));
-    this._unsubToolPanelView = toolPanelViewState.subscribe((id) => this._onToolPanelView(id));
-  }
-
-  disconnectedCallback() {
-    super.disconnectedCallback();
-    this._unsubLinkPick?.();
-    this._unsubToolPanelView?.();
-    document.removeEventListener('keydown', this._onLinkPickKeydown);
   }
 
   get _picker() { return this.shadowRoot?.querySelector('nx-picker'); }
@@ -125,7 +114,6 @@ class EwSelectionToolbar extends LitElement {
   get isInteracting() {
     return (this._picker?.open ?? false)
       || (this._altDialogOpen ?? false)
-      || (this._linkPicking ?? false)
       || this._menus.some((m) => m.open);
   }
 
@@ -256,62 +244,19 @@ class EwSelectionToolbar extends LitElement {
 
   get linkDialogOpen() { return this._linkDialogOpen ?? false; }
 
-  /* ---- Link picking (Browse panel) ---- */
+  /* ---- Link picker (stacked on the link dialog) ---- */
 
-  // The dialog is modal, so it steps aside while the Browse panel is used to pick a page.
-  _onLinkDialogBrowse(e) {
-    const { href, text, title } = e.detail;
-    this._linkHref = href;
-    this._linkText = text;
-    this._anchorTitle = title;
-    const { state } = this.view;
-    this._pickOrigin = { doc: state.doc, selection: state.selection };
-    this._pickPanelShown = this._toolPanelView === 'files';
-    this._linkDialogOpen = false;
-    this._linkPicking = true;
-    canvasBus.linkPickRequest.emit({});
-    document.addEventListener('keydown', this._onLinkPickKeydown);
-    document.dispatchEvent(new CustomEvent(
-      PANEL_EVENT.OPEN,
-      { detail: { section: 'tools', id: 'files' } },
-    ));
-  }
-
-  // Closing the panel or switching away from Browse cancels the pick.
-  _onToolPanelView(id) {
-    this._toolPanelView = id;
-    if (!this._linkPicking) return;
-    if (id === 'files') this._pickPanelShown = true;
-    else if (this._pickPanelShown) this._onLinkPicked({ cancelled: true });
-  }
-
-  // Skips Escapes already handled (e.g. clearing the panel's filter) or meant for a dialog.
-  _onLinkPickKeydown = (e) => {
-    if (e.key !== 'Escape' || e.defaultPrevented) return;
-    if (e.composedPath().some((el) => el.tagName === 'DIALOG')) return;
-    e.preventDefault();
-    this._onLinkPicked({ cancelled: true });
+  // The explorer element upgrades inside the open picker once its module loads.
+  _browseForLink = () => {
+    import('../ew-file-explorer/ew-file-explorer.js');
+    this._linkPickerOpen = true;
+    return new Promise((resolve) => { this._resolveLinkPick = resolve; });
   };
 
-  _endLinkPick() {
-    document.removeEventListener('keydown', this._onLinkPickKeydown);
-    this._linkPicking = false;
-    canvasBus.linkPickRequest.emit(null);
-  }
-
-  _onLinkPicked(detail) {
-    if (!this._linkPicking) return;
-    this._endLinkPick();
-    if (detail?.href) this._linkHref = detail.href;
-    // Clicking in the panel can't move the editor selection, but clicking in the editor
-    // meanwhile can; restore it unless the document changed underneath.
-    const { doc, selection } = this._pickOrigin ?? {};
-    this._pickOrigin = null;
-    const { state } = this.view;
-    if (state.doc === doc && !state.selection.eq(selection)) {
-      this.view.dispatch(state.tr.setSelection(selection));
-    }
-    this._linkDialogOpen = true;
+  _closeLinkPicker(href) {
+    this._linkPickerOpen = false;
+    this._resolveLinkPick?.(href);
+    this._resolveLinkPick = null;
   }
 
   /* ---- Alt text dialog ---- */
@@ -400,11 +345,6 @@ class EwSelectionToolbar extends LitElement {
   }
 
   /* ---- Rendering ---- */
-
-  willUpdate(changed) {
-    // A new editor view (e.g. another page opened) invalidates the pending link.
-    if (this._linkPicking && changed.has('view') && changed.get('view')) this._endLinkPick();
-  }
 
   updated(changed) {
     this._syncBlockTypePicker();
@@ -558,14 +498,18 @@ class EwSelectionToolbar extends LitElement {
       <da-link-dialog
         ?open=${this.linkDialogOpen}
         show-title
+        .browse=${this._browseForLink}
         .href=${this._linkHref ?? ''}
         .text=${this._linkText ?? ''}
         .anchorTitle=${this._anchorTitle ?? ''}
-        browsable
-        @da-link-browse=${this._onLinkDialogBrowse}
         @da-link-submit=${this._onLinkDialogSubmit}
         @close=${this._closeLinkDialog}
       ></da-link-dialog>
+      ${this._linkPickerOpen ? html`
+        <nx-dialog class="link-picker" title="Select a page to link" closable
+          @close=${() => this._closeLinkPicker()}>
+          <ew-file-explorer .onPick=${(href) => this._closeLinkPicker(href)}></ew-file-explorer>
+        </nx-dialog>` : nothing}
       <da-alt-dialog
         ?open=${this.altDialogOpen}
         .alt=${this._altText ?? ''}

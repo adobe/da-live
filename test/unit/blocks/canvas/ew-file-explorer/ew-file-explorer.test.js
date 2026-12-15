@@ -2,7 +2,6 @@
 import { expect } from '@esm-bundle/chai';
 import { sendKeys } from '@web/test-runner-commands';
 import { setNx } from '../../../../../scripts/utils.js';
-import { canvasBus } from '../../../../../blocks/canvas/utils/canvas-bus.js';
 import { CHAT_EVENT } from '../../../../fixtures/nx/utils/chat.js';
 import { axAll, axFocused, axTree } from '../../../helpers/ax-tree.js';
 import { treegridCalls } from '../../../../fixtures/nx2/blocks/shared/utils/treegrid-nav.js';
@@ -1182,9 +1181,8 @@ describe('EwFileExplorer', () => {
     });
   });
 
-  describe('link pick mode', () => {
+  describe('pick mode', () => {
     let picked;
-    let unsub;
 
     beforeEach(async () => {
       el._org = 'org';
@@ -1202,14 +1200,8 @@ describe('EwFileExplorer', () => {
       };
       el._expanded = new Set(['org/site', 'org/site/docs']);
       picked = [];
-      unsub = canvasBus.linkPickState.subscribe((d) => picked.push(d));
-      canvasBus.linkPickRequest.emit({});
+      el.onPick = (href) => picked.push(href);
       await el.updateComplete;
-    });
-
-    afterEach(() => {
-      unsub();
-      canvasBus.linkPickRequest.emit(null);
     });
 
     const row = (name) => [...el.shadowRoot.querySelectorAll('[role="row"]')]
@@ -1219,7 +1211,7 @@ describe('EwFileExplorer', () => {
       const { hash } = window.location;
       row('page.html').click();
       row('index.html').click();
-      expect(picked).to.deep.equal([{ href: '/page' }, { href: '/docs/' }]);
+      expect(picked).to.deep.equal(['/page', '/docs/']);
       expect(window.location.hash).to.equal(hash);
     });
 
@@ -1231,13 +1223,23 @@ describe('EwFileExplorer', () => {
       expect(el._expanded.has('org/site/docs')).to.be.false;
     });
 
-    it('cancels from the banner and leaves pick mode when the request ends', async () => {
-      el.shadowRoot.querySelector('.pick-cancel').click();
-      expect(picked).to.deep.equal([{ cancelled: true }]);
-      canvasBus.linkPickRequest.emit(null);
+    it('hides the copy and new-page actions', () => {
+      expect(el.shadowRoot.querySelector('.copy-url')).to.be.null;
+      expect(el.shadowRoot.querySelector('.new-page-btn')).to.be.null;
+    });
+
+    it('moves focus to the filter once', async () => {
+      await Promise.resolve();
+      const search = el.shadowRoot.querySelector('nx-search');
+      let focused = 0;
+      search.focus = () => { focused += 1; };
+      el._pickFocused = false;
+      el.requestUpdate();
       await el.updateComplete;
-      expect(el.shadowRoot.querySelector('.pick-banner')).to.be.null;
-      expect(row('data.json').hasAttribute('aria-disabled')).to.be.false;
+      el.requestUpdate();
+      await el.updateComplete;
+      await Promise.resolve();
+      expect(focused).to.equal(1);
     });
   });
 

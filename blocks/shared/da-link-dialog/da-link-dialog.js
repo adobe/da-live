@@ -5,8 +5,9 @@ const nx = getNx();
 await import(`${nx}/blocks/shared/dialog/dialog.js`);
 
 const { loadStyle } = await import(`${nx}/utils/utils.js`);
-const [formStyle, styles] = await Promise.all([
+const [formStyle, buttonStyle, styles] = await Promise.all([
   loadStyle(`${getNx2()}/styles/form.css`),
+  loadStyle(`${getNx2()}/styles/buttons.css`),
   loadStyle(import.meta.url),
 ]);
 
@@ -17,7 +18,8 @@ class DaLinkDialog extends LitElement {
     text: { type: String },
     title: { type: String, attribute: 'dialog-title' },
     showTitle: { type: Boolean, attribute: 'show-title' },
-    browsable: { type: Boolean },
+    // Optional async picker; resolves to a URL for the field, or nothing if cancelled.
+    browse: { attribute: false },
     anchorTitle: { type: String },
     saveLabel: { type: String },
     _urlError: { state: true },
@@ -25,7 +27,7 @@ class DaLinkDialog extends LitElement {
 
   connectedCallback() {
     super.connectedCallback();
-    this.shadowRoot.adoptedStyleSheets = [formStyle, styles];
+    this.shadowRoot.adoptedStyleSheets = [formStyle, buttonStyle, styles];
   }
 
   _onSave() {
@@ -52,20 +54,17 @@ class DaLinkDialog extends LitElement {
     }));
   }
 
-  // The host picks the URL elsewhere and reopens the dialog with the result, so
-  // hand over what was typed so far.
-  _onBrowse() {
-    const form = this.shadowRoot.querySelector('.link-form');
-    const detail = {
-      href: form.elements['link-href'].value.trim(),
-      text: form.elements['link-text'].value,
-    };
-    if (this.showTitle) detail.title = form.elements['link-title'].value;
-    this.dispatchEvent(new CustomEvent('da-link-browse', {
-      detail,
-      bubbles: true,
-      composed: true,
-    }));
+  async _onBrowse(e) {
+    // The button sits inside the URL label; don't let the click activate the input.
+    e.preventDefault();
+    const href = await this.browse();
+    const input = this.shadowRoot.querySelector('input[name="link-href"]');
+    if (!input) return;
+    if (href) {
+      input.value = href;
+      this._urlError = '';
+    }
+    input.focus();
   }
 
   _onCancel() {
@@ -87,9 +86,13 @@ class DaLinkDialog extends LitElement {
               <input class="nx-input" name="link-href" type="text" autofocus placeholder="https://…"
                      aria-label="URL" autocomplete="off" .value=${this.href ?? ''}
                      @input=${() => { this._urlError = ''; }} />
-              ${this.browsable ? html`
-                <button type="button" class="nx-form-btn-secondary link-browse"
-                  @click=${this._onBrowse}>Browse</button>` : nothing}
+              ${this.browse ? html`
+                <button type="button" class="nx-action-btn-icon link-browse"
+                  aria-label="Browse" title="Browse" @click=${this._onBrowse}>
+                  <svg aria-hidden="true" class="icon" viewBox="0 0 20 20">
+                    <use href="/img/icons/s2-icon-files-20-n.svg#icon"></use>
+                  </svg>
+                </button>` : nothing}
             </span>
             <span class="nx-input-error-msg" role="alert">${this._urlError}</span>
           </label>

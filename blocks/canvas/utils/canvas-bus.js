@@ -31,9 +31,6 @@ export const canvasBus = Object.freeze({
   toolbarSurfaceRequest: createChannel(),
   // Return keyboard focus to the caret in the WYSIWYG iframe (posts FOCUS_EDITOR).
   wysiwygFocusRequest: createChannel(),
-  // Puts the Browse panel in link-pick mode while truthy; `null` ends it. Replays so a
-  // panel that mounts after the request still enters pick mode.
-  linkPickRequest: createChannel({ replay: Boolean }),
 
   undoState: createChannel(),
   mergeConflictsState: createChannel(),
@@ -52,8 +49,6 @@ export const canvasBus = Object.freeze({
   editorProseSelectState: createChannel(),
   toolPanelViewState: createChannel({ replay: Boolean }),
   comparisonState: createChannel(),
-  // `{ href }` for a picked page, or `{ cancelled: true }`.
-  linkPickState: createChannel(),
 
   // Replays because the split layout re-appends `ew-editor-doc` on every hash
   // sync, so a late resubscribe would otherwise miss an already-emitted port.

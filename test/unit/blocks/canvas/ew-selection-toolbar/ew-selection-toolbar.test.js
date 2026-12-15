@@ -3,7 +3,6 @@ import { TextSelection, NodeSelection } from 'da-y-wrapper';
 import { setNx } from '../../../../../scripts/utils.js';
 import { createTestEditor, destroyEditor } from '../../edit/prose/test-helpers.js';
 import { toolbarController } from '../../../../../blocks/canvas/editor-utils/toolbar-controller.js';
-import { canvasBus } from '../../../../../blocks/canvas/utils/canvas-bus.js';
 
 setNx('/test/fixtures/nx', { hostname: 'example.com' });
 
@@ -275,82 +274,45 @@ describe('ew-selection-toolbar buttons', () => {
   });
 
   describe('browsing for a link target', () => {
-    let panelOpens;
-    const onOpen = (e) => panelOpens.push(e.detail);
+    let browsed;
 
     beforeEach(async () => {
-      panelOpens = [];
-      document.addEventListener('nx-panel-open', onOpen);
-      canvasBus.toolPanelViewState.emit('outline');
       setText('hello');
       selectText(1, 6);
       toolbar.openLinkDialog(editor.view);
       await toolbar.updateComplete;
-      toolbar.shadowRoot.querySelector('da-link-dialog').dispatchEvent(new CustomEvent('da-link-browse', {
-        detail: { href: '/typed', text: 'hello', title: 'Tip' },
-        bubbles: true,
-        composed: true,
-      }));
+      browsed = toolbar.shadowRoot.querySelector('da-link-dialog').browse();
       await toolbar.updateComplete;
     });
 
     afterEach(async () => {
-      document.removeEventListener('nx-panel-open', onOpen);
-      if (toolbar._linkPicking) toolbar._endLinkPick();
+      toolbar._closeLinkPicker();
       toolbar._linkDialogOpen = false;
       await toolbar.updateComplete;
     });
 
-    const dialog = () => toolbar.shadowRoot.querySelector('da-link-dialog');
+    const picker = () => toolbar.shadowRoot.querySelector('nx-dialog.link-picker');
 
-    it('steps the dialog aside and opens the Browse panel in pick mode', () => {
-      expect(dialog().browsable).to.be.true;
-      expect(toolbar.linkDialogOpen).to.be.false;
-      expect(toolbar.isInteracting).to.be.true;
-      expect(panelOpens).to.deep.equal([{ section: 'tools', id: 'files' }]);
-      let request;
-      canvasBus.linkPickRequest.subscribe((r) => { request = r; })();
-      expect(request).to.deep.equal({});
+    it('opens a page picker on top of the still-open link dialog', () => {
+      expect(toolbar.linkDialogOpen).to.be.true;
+      expect(picker()).to.exist;
+      expect(picker().querySelector('ew-file-explorer').onPick).to.be.a('function');
     });
 
-    it('reopens the dialog with the picked URL and the typed text and title', async () => {
-      selectText(2, 3);
-      canvasBus.linkPickState.emit({ href: '/docs/page' });
+    it('resolves with the picked URL and closes the picker', async () => {
+      picker().querySelector('ew-file-explorer').onPick('/docs/page');
+      expect(await browsed).to.equal('/docs/page');
       await toolbar.updateComplete;
+      expect(picker()).to.be.null;
       expect(toolbar.linkDialogOpen).to.be.true;
-      expect(toolbar.isInteracting).to.be.false;
-      expect(dialog().href).to.equal('/docs/page');
-      expect(dialog().text).to.equal('hello');
-      expect(dialog().anchorTitle).to.equal('Tip');
-      const { from, to } = editor.view.state.selection;
-      expect([from, to]).to.deep.equal([1, 6]);
-      let request = 'unset';
-      canvasBus.linkPickRequest.subscribe((r) => { request = r; })();
-      expect(request).to.equal('unset');
     });
 
-    it('cancels on Escape unless something else handled it', async () => {
-      const handled = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
-      handled.preventDefault();
-      document.body.dispatchEvent(handled);
-      expect(toolbar._linkPicking).to.be.true;
-
-      document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    it('resolves with nothing when the picker is closed', async () => {
+      picker().dispatchEvent(new CustomEvent('close'));
+      expect(await browsed).to.be.undefined;
       await toolbar.updateComplete;
-      expect(toolbar._linkPicking).to.be.false;
+      expect(picker()).to.be.null;
       expect(toolbar.linkDialogOpen).to.be.true;
-      expect(dialog().href).to.equal('/typed');
-    });
-
-    it('cancels, keeping the typed URL, once the panel leaves Browse', async () => {
-      canvasBus.toolPanelViewState.emit('outline');
-      expect(toolbar._linkPicking).to.be.true;
-      canvasBus.toolPanelViewState.emit('files');
-      canvasBus.toolPanelViewState.emit(null);
-      await toolbar.updateComplete;
-      expect(toolbar._linkPicking).to.be.false;
-      expect(toolbar.linkDialogOpen).to.be.true;
-      expect(dialog().href).to.equal('/typed');
     });
   });
 

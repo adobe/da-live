@@ -56,7 +56,7 @@
   }
 
   &.selected {
-    background: var(--s2-blue-200);
+    background: var(--s2-blue-100);
     color: var(--s2-blue-900);
   }
 
@@ -186,19 +186,6 @@
 .row:hover .action-btn,
 .row:focus-within .action-btn {
   visibility: visible;
-}
-
-.pick-banner {
-  flex-shrink: 0;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--s2-spacing-100);
-  padding: var(--s2-spacing-75) var(--s2-spacing-100);
-  font-size: var(--s2-body-size-s);
-  font-weight: 700;
-  background: var(--s2-blue-200);
-  border-bottom: 1px solid var(--s2-gray-100);
 }
 
 .row.unpickable {

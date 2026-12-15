@@ -144,23 +144,30 @@ describe('da-link-dialog', () => {
     expect(el._urlError).to.equal('');
   });
 
-  it('shows a Browse button only when browsable', async () => {
+  it('shows a Browse button only when a browse handler is set', async () => {
     await mount({ open: true });
     expect(el.shadowRoot.querySelector('.link-browse')).to.be.null;
-    el.browsable = true;
+    el.browse = async () => undefined;
     await el.updateComplete;
-    expect(el.shadowRoot.querySelector('.link-browse')).to.exist;
+    expect(el.shadowRoot.querySelector('.link-browse').getAttribute('aria-label')).to.equal('Browse');
   });
 
-  it('emits da-link-browse with the values typed so far', async () => {
-    await mount({ open: true, browsable: true, showTitle: true });
-    let detail = null;
-    el.addEventListener('da-link-browse', (e) => { detail = e.detail; });
-    el.shadowRoot.querySelector('input[name="link-href"]').value = ' /draft ';
+  it('puts a browsed URL into the URL field and keeps the other fields', async () => {
+    await mount({ open: true, showTitle: true, browse: async () => '/docs/page' });
     el.shadowRoot.querySelector('input[name="link-text"]').value = 'Text';
     el.shadowRoot.querySelector('input[name="link-title"]').value = 'Tip';
-    el.shadowRoot.querySelector('.link-browse').click();
-    expect(detail).to.deep.equal({ href: '/draft', text: 'Text', title: 'Tip' });
+    await el._onBrowse(new Event('click'));
+    const input = (name) => el.shadowRoot.querySelector(`input[name="${name}"]`).value;
+    expect(input('link-href')).to.equal('/docs/page');
+    expect(input('link-text')).to.equal('Text');
+    expect(input('link-title')).to.equal('Tip');
+  });
+
+  it('keeps the typed URL when browsing is cancelled', async () => {
+    await mount({ open: true, browse: async () => undefined });
+    el.shadowRoot.querySelector('input[name="link-href"]').value = '/typed';
+    await el._onBrowse(new Event('click'));
+    expect(el.shadowRoot.querySelector('input[name="link-href"]').value).to.equal('/typed');
   });
 
   it('emits close when Cancel button is clicked', async () => {
