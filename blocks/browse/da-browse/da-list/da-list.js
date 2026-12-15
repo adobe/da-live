@@ -138,8 +138,7 @@ export default class DaList extends DaListBase {
     }
   }
 
-  updated(changedProps) {
-    super.updated(changedProps);
+  connectAttachedVirtualizers() {
     this.shadowRoot.querySelectorAll('.da-virtual-list').forEach((host) => {
       const virtualizer = host[virtualizerRef];
       if (!host.isConnected || !virtualizer || this._attachedVirtualizers.has(virtualizer)) return;
@@ -148,6 +147,10 @@ export default class DaList extends DaListBase {
       virtualizer.connected();
       this._attachedVirtualizers.add(virtualizer);
     });
+  }
+
+  updated(changedProps) {
+    super.updated(changedProps);
     if (changedProps.has('_sort') || changedProps.has('_sorting') || changedProps.has('_bulkLoading')) {
       this.notifySortState();
     }
@@ -179,6 +182,7 @@ export default class DaList extends DaListBase {
       const [items] = await this._directoryReady;
       if (path !== this.fullpath) {
         super.update(props);
+        this.connectAttachedVirtualizers();
         return;
       }
       this._listItems = items;
@@ -193,6 +197,7 @@ export default class DaList extends DaListBase {
     }
 
     super.update(props);
+    this.connectAttachedVirtualizers();
   }
 
   get items() {

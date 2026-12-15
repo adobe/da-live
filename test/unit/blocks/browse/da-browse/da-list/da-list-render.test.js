@@ -342,6 +342,72 @@ describe('da-list render', () => {
     });
   });
 
+  ['list', 'card'].forEach((view) => {
+    it(`follows nested scrolling after navigating into a large folder in ${view} view`, async function test() {
+      this.timeout(20000);
+      await executeServerCommand('focus-page');
+      scrollContainer = document.createElement('main');
+      scrollContainer.style.cssText = 'height: 600px; overflow: auto;';
+      document.body.append(scrollContainer);
+      window.fetch = () => Promise.resolve(new Response(JSON.stringify([
+        { path: '/org/site/large', name: 'large' },
+      ]), { status: 200 }));
+      await fixture({
+        style: 'display: block; width: 1000px;',
+        fullpath: '/org/site',
+        view,
+        updateDeletePermission: async () => {},
+      }, scrollContainer);
+      const sheet = new CSSStyleSheet();
+      sheet.replaceSync(await (await savedFetch('/blocks/browse/da-browse/da-list/da-list.css')).text());
+      el.shadowRoot.adoptedStyleSheets = [...el.shadowRoot.adoptedStyleSheets, sheet];
+      await new Promise((resolve) => {
+        requestAnimationFrame(() => requestAnimationFrame(resolve));
+      });
+      await el.updateComplete;
+
+      let respond;
+      let start;
+      const started = new Promise((resolve) => { start = resolve; });
+      window.fetch = (url) => {
+        if (url.includes('/ping/')) return Promise.resolve(new Response(''));
+        return new Promise((resolve) => {
+          respond = resolve;
+          start();
+        });
+      };
+      const navigation = updateList(el, () => { el.fullpath = '/org/site/large'; });
+      await started;
+      await el.updateComplete;
+      respond(new Response(JSON.stringify(Array.from({ length: 260 }, (_, index) => ({
+        path: `/org/site/large/${index}.html`,
+        name: String(index).padStart(3, '0'),
+        ext: 'html',
+      }))), { status: 200 }));
+      await navigation;
+
+      const rows = () => [...el.shadowRoot.querySelectorAll('da-file-item')];
+      const settle = async (name) => {
+        for (let frame = 0; frame < 100; frame += 1) {
+          if (rows().some((row) => row.name === name)) return;
+          // eslint-disable-next-line no-await-in-loop
+          await new Promise(requestAnimationFrame);
+        }
+        expect(rows().map((row) => row.name)).to.include(name);
+      };
+      await settle('000');
+      await new Promise((resolve) => {
+        requestAnimationFrame(() => requestAnimationFrame(resolve));
+      });
+      expect(rows().length).to.be.lessThan(200);
+      scrollContainer.scrollTop = scrollContainer.scrollHeight;
+      await settle('259');
+      expect(rows().length).to.be.lessThan(200);
+      scrollContainer.scrollTop = 0;
+      await settle('000');
+    });
+  });
+
   it('Renders an empty list message when no items', async () => {
     await fixture({ fullpath: '/o/r' });
     el._listItems = [];
