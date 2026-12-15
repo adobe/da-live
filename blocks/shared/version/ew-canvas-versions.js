@@ -306,12 +306,15 @@ class EwCanvasVersions extends LitElement {
   }
 
   async handleToggleCompareSplit() {
-    const ctx = this._compareCtx;
-    if (!ctx) return;
-    if (!ctx.diffDom) {
-      const diff = await this._buildDiff(ctx.snapshot, () => this._compareCtx === ctx);
+    const compareContext = this._compareCtx;
+    if (!compareContext) return;
+    if (!compareContext.diffDom) {
+      const diff = await this._buildDiff(
+        compareContext.snapshot,
+        () => this._compareCtx === compareContext && this.isConnected,
+      );
       if (!diff) return;
-      this._compareCtx = { ...ctx, diffDom: diff.dom, cleanup: diff.cleanup };
+      this._compareCtx = { ...compareContext, diffDom: diff.dom, cleanup: diff.cleanup };
     }
     this._compareSplit = !this._compareSplit;
   }

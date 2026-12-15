@@ -1122,6 +1122,26 @@ describe('ew-canvas-versions with another editor adapter', () => {
     expect(cleaned).to.equal(true);
   });
 
+  it('drops a side-by-side diff that finishes after the panel closes', async () => {
+    const { buildDiff } = adapter;
+    let finishDiff;
+    let cleaned = false;
+    adapter.buildDiff = () => new Promise((resolve) => { finishDiff = resolve; });
+    try {
+      await inst.handlePreview(new Event('click'), entry);
+      const opened = inst._compareCtx;
+      const toggling = inst.handleToggleCompareSplit();
+      inst.remove();
+      finishDiff({ dom: document.createElement('div'), cleanup: () => { cleaned = true; } });
+      await toggling;
+      expect(inst._compareCtx).to.equal(opened);
+      expect(inst._compareSplit).to.not.equal(true);
+      expect(cleaned).to.equal(true);
+    } finally {
+      adapter.buildDiff = buildDiff;
+    }
+  });
+
   it('reports a failed restore and keeps the compare open', async () => {
     const { toasts } = await import(`${getNx2()}/blocks/shared/toast/toast.js`);
     toasts.length = 0;
