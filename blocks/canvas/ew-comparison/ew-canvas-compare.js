@@ -150,9 +150,9 @@ class EwCanvasCompare extends LitElement {
       .filter((node) => node.nodeType !== Node.TEXT_NODE || node.textContent.trim())
       .map((node) => {
         const cloneWithout = (tag) => {
-          if (node.nodeType === Node.ELEMENT_NODE && node.localName === tag) return null;
+          if (node.nodeType === Node.ELEMENT_NODE && node.matches(`${tag}:not(.diffmod)`)) return null;
           const clone = node.cloneNode(true);
-          clone.querySelectorAll?.(tag).forEach((el) => el.remove());
+          clone.querySelectorAll?.(`${tag}:not(.diffmod)`).forEach((el) => el.remove());
           return clone;
         };
         return { current: cloneWithout('ins'), version: cloneWithout('del') };

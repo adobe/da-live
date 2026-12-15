@@ -212,7 +212,7 @@ export function installComparison({
       if (!current()) return { ok: false, error: 'stale-context' };
       surface.diffDom = dom;
       surface.missingLive = baseline.missing;
-      surface.identical = !dom.querySelector('ins, del');
+      surface.identical = !dom.querySelector('ins, del, [data-diffmod]');
       surface.loadedAt = new Date().toLocaleTimeString();
       surface.loading = false;
       return { ok: true };
