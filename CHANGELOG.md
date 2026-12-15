@@ -1,3 +1,10 @@
+# [1.49.0](https://github.com/adobe/da-live/compare/v1.48.0...v1.49.0) (2026-12-15)
+
+
+### Features
+
+* **canvas:** support comments on Helix 6 sites ([#1891](https://github.com/adobe/da-live/issues/1891)) ([699a287](https://github.com/adobe/da-live/commit/699a287fe9ffe89434f535f23aaaf64e62e17fb6))
+
 # [1.48.0](https://github.com/adobe/da-live/compare/v1.47.0...v1.48.0) (2026-12-15)
 
 
