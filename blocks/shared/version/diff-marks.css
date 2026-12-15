@@ -19,6 +19,10 @@
   border-radius: 3px;
 }
 
+.diff-marks :is(ins, del):has(> :is(p, div, ul, ol, li, h1, h2, h3, h4, h5, h6, table, pre, blockquote, hr)) {
+  display: block;
+}
+
 .diff-marks ins img {
   outline: 3px solid var(--s2-green-800);
   outline-offset: 2px;

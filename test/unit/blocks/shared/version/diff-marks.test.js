@@ -39,6 +39,17 @@ describe('shared diff marks', () => {
     expect(new Set(backgrounds).size).to.equal(3);
   });
 
+  it('highlights added and removed paragraphs', () => {
+    const root = render('<ins class="diffins"><p>Added</p></ins><del class="diffdel"><p>Removed</p></del><ul><li>Kept</li></ul>');
+    ['ins.diffins', 'del.diffdel'].forEach((selector) => {
+      const mark = root.querySelector(selector);
+      expect(getComputedStyle(mark).display).to.equal('block');
+      expect(mark.getBoundingClientRect().height).to.be.greaterThan(0);
+    });
+    const inline = render(MARKUP).querySelector('ins.diffins');
+    expect(getComputedStyle(inline).display).to.equal('inline');
+  });
+
   it('names changes for screen readers and on hover', () => {
     const root = render(MARKUP);
     const before = (selector) => getComputedStyle(root.querySelector(selector), '::before').content;
