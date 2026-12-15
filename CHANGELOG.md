@@ -1,3 +1,31 @@
+# [1.49.0](https://github.com/adobe/da-live/compare/v1.48.0...v1.49.0) (2026-12-15)
+
+
+### Features
+
+* **canvas:** support comments on Helix 6 sites ([#1891](https://github.com/adobe/da-live/issues/1891)) ([699a287](https://github.com/adobe/da-live/commit/699a287fe9ffe89434f535f23aaaf64e62e17fb6))
+
+# [1.48.0](https://github.com/adobe/da-live/compare/v1.47.0...v1.48.0) (2026-12-15)
+
+
+### Features
+
+* **sc:** add Helix 6 asset support for structured content ([#1885](https://github.com/adobe/da-live/issues/1885)) ([5eab8d0](https://github.com/adobe/da-live/commit/5eab8d0dd07f36ecda3e0ddf82f7f5b7088e32aa))
+
+# [1.47.0](https://github.com/adobe/da-live/compare/v1.46.4...v1.47.0) (2026-12-14)
+
+
+### Features
+
+* redesign the asset picker widget ([#1855](https://github.com/adobe/da-live/issues/1855)) ([62b0d24](https://github.com/adobe/da-live/commit/62b0d24cab40e0b2120cb2a367bd988a5be4f2a7))
+
+## [1.46.4](https://github.com/adobe/da-live/compare/v1.46.3...v1.46.4) (2026-12-14)
+
+
+### Bug Fixes
+
+* wait for the preview origin before requesting asset previews ([#1856](https://github.com/adobe/da-live/issues/1856)) ([7f586c5](https://github.com/adobe/da-live/commit/7f586c5ac0ea9da36d326a202ae54273d934165c))
+
 ## [1.46.3](https://github.com/adobe/da-live/compare/v1.46.2...v1.46.3) (2026-12-11)
 
 

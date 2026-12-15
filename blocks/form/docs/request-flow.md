@@ -34,6 +34,11 @@ decorate(block)                                  ← form.js (EW workspace wrapp
             │    ├─ 'no-schemas'     → "No schemas available" message
             │    ├─ 'outdated-schemas' → "No supported schemas available" message
             │    └─ 'ready'          → _start({ schema, json })
+            ├─ _loadAssetContext(version)        ← for 'ready' and 'select-schema'
+            │    ├─ loadPreviewOrigin({ owner, repo })
+            │    │    ├─ livePreviewLogin(owner, repo, 'main', getPreviewOrigin)
+            │    │    └─ contentLogin(owner, repo) (Helix 5 only, skipped on Helix 6)
+            │    └─ loadAssetSetup({ details, isCurrent })
             └─ _start({ schema, json })
                  ├─ createEngine({ schema, document, onChange })   ← synchronous
                  │    (engine compiles schema, builds model, validates;
@@ -234,6 +239,34 @@ this._onChange = () => {
 ```
 
 That's the entire seam. The shell's reactive Lit property `_state` triggers re-render; `notify()` runs single-flight save (§4). No `requestUpdate`, no events, no manual diffing — every mutation reaches both UI and persistence through this one callback. The engine has no save-status concept of its own; that lives entirely in the form block's `persistence.js`.
+
+---
+
+## 9. Asset selection and preview (Helix 6)
+
+```txt
+Local image upload (ew-form-asset → sources.js → upload.js)
+  └─ uploadFile({ details, file })
+       ├─ check SUPPORTED_IMAGE_TYPES and refuseOversizedImage (4.5 MB on Helix 6)
+       ├─ source.uploadMedia(path, { body: file })
+       └─ return { href: './media_<hash>.<ext>', name }
+            └─ ew-form-asset resolves `${previewOrigin}/media_<hash>.<ext>`
+
+AEM Assets image without link mode on Helix 6 (ew-form-asset → sources.js → ingest.js → upload.js)
+  └─ selectAemAsset({ repositoryConfig, imagesOnly: true })
+       └─ ingestImage({ details, selection })
+            ├─ fetch(selection.href) and validate response MIME type
+            ├─ build File with matching extension and run uploadFile(...)
+            ├─ on fetch, MIME, or upload failure: return { error } (never save raw AEM URL)
+            └─ return { href: './media_<hash>.<ext>', name: selection.name, alt: selection.alt }
+
+Link mode, file fields, or Helix 5
+  └─ selectAemAsset(...) → return resolved AEM URL directly
+```
+
+When a document reloads, `ew-form-asset` leaves `previewHref` undefined for `./media_<hash>.<ext>` until `loadPreviewOrigin({ owner, repo })` completes login against `getPreviewOrigin(owner, repo)`. Once `previewOrigin` settles, the field renders `${previewOrigin}/media_<hash>.<ext>`.
+
+For delivery on `.aem.page`, `.aem.live`, or custom domains, consumers resolve `./media_<hash>.<ext>` against the site origin. They request optimized EDS renditions with `?width=...&format=webply&optimize=medium` or `createOptimizedPicture`.
 
 ---
 

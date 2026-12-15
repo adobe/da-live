@@ -26,7 +26,7 @@ import {
   installEditorSplitDrag,
   removeSplitGutter,
 } from './ew-editor-split/ew-editor-split.js';
-import { resolveEditorDocSession, createdDocSession } from './ew-editor-doc/utils/load-editor-doc.js';
+import { resolveEditorDocSession, createdDocSession, createdDocId } from './ew-editor-doc/utils/load-editor-doc.js';
 import { SEL_BLOCK, SEL_ITEM, SEL_TEXT } from './ew-editor-doc/utils/selection.js';
 import { getChatPanelContent, chatAvailability } from '../shared/chat-panel.js';
 import { canvasBus } from './utils/canvas-bus.js';
@@ -165,11 +165,13 @@ async function handleCanvasNotFound({ mountRoot, header, ctx, session, loadCount
     showNotPermitted(mountRoot, 'Could not create the document.');
     return;
   }
+  const docId = await createdDocId(session.sourceUrl, createResp);
+  if (loadCount !== editorLoadCount) return;
   mountCanvasEditors({
     mountRoot,
     header,
     ctx,
-    session: createdDocSession(session, createResp),
+    session: createdDocSession(session, createResp, docId),
   });
 }
 
