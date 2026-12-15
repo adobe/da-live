@@ -27,7 +27,7 @@ function assertVersionAdapter(adapter) {
  * @param {{ loadAdapter: () => Promise<import('./ew-canvas-versions.js').VersionAdapter> }} options
  *   Loads the editor's adapter when the view first opens.
  */
-export function createVersionHistoryView({ loadAdapter }) {
+export function createVersionHistoryView({ loadAdapter } = {}) {
   if (typeof loadAdapter !== 'function') {
     throw new TypeError('createVersionHistoryView needs a loadAdapter function');
   }

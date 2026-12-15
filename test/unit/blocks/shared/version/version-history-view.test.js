@@ -51,4 +51,8 @@ describe('createVersionHistoryView', () => {
   it('rejects a missing loadAdapter when the view is created', () => {
     expect(() => createVersionHistoryView({})).to.throw(TypeError, 'loadAdapter');
   });
+
+  it('explains the missing loadAdapter when the view is created without options', () => {
+    expect(() => createVersionHistoryView()).to.throw(TypeError, 'createVersionHistoryView needs a loadAdapter function');
+  });
 });
