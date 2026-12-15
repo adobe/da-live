@@ -70,7 +70,7 @@ class EwCanvasVersions extends LitElement {
     super.connectedCallback();
     this.shadowRoot.adoptedStyleSheets = [form, buttons, hints, style];
     this._filter = 'all';
-    this._compareView ??= { show: SHOW.candidate, diff: false };
+    this._compareView ??= { show: SHOW.baseline, diff: false };
     this._canWrite = getExtensionsBridge().view?.editable ?? false;
     this._unsubHtml = canvasBus.editorHtmlState.subscribe(() => {
       this._canWrite = getExtensionsBridge().view?.editable ?? false;
@@ -237,7 +237,7 @@ class EwCanvasVersions extends LitElement {
 
     let diffDom = null;
     let cleanup = () => { };
-    if (needsDiff(view)) {
+    if (needsDiff(view, SHOW.baseline)) {
       const diff = await this._buildDiff(versionBody);
       if (!diff) return;
       ({ dom: diffDom, cleanup } = diff);
@@ -247,12 +247,12 @@ class EwCanvasVersions extends LitElement {
     this._compareTrigger = trigger;
     this._compareView = view;
     const sides = {
-      baseline: { label: 'Current document', icon: 'fileuser' },
-      candidate: {
+      baseline: {
         label: entry.label || `${entry.date}, ${entry.time}`,
         detail: entry.label ? `${entry.date}, ${entry.time}` : undefined,
         icon: 'history',
       },
+      candidate: { label: 'Current document', icon: 'fileuser' },
     };
     this._compareCtx = { previewDom: versionBody, diffDom, cleanup, sides, entry };
   }
@@ -291,8 +291,8 @@ class EwCanvasVersions extends LitElement {
       return null;
     }
     return buildCompareDom({
-      htmlA: docToHtml(view),
-      htmlB: domToHtml(versionBody),
+      htmlA: domToHtml(versionBody),
+      htmlB: docToHtml(view),
       closeOnOutsideClick: false,
     });
   }
@@ -300,7 +300,7 @@ class EwCanvasVersions extends LitElement {
   async handleCompareView(e) {
     if (!this._compareCtx) return;
     const view = e.detail;
-    if (needsDiff(view) && !this._compareCtx.diffDom) {
+    if (needsDiff(view, SHOW.baseline) && !this._compareCtx.diffDom) {
       const { dom: diffDom, cleanup } = await this._buildDiff(this._compareCtx.previewDom) ?? {};
       if (!diffDom) return;
       this._compareCtx = { ...this._compareCtx, diffDom, cleanup };
@@ -509,6 +509,7 @@ class EwCanvasVersions extends LitElement {
           .diffDom=${this._compareCtx.diffDom}
           .path=${this.path}
           .sides=${this._compareCtx.sides}
+          .previewSide=${SHOW.baseline}
           ?canWrite=${this._canWrite}
           .show=${this._compareView.show}
           .diff=${this._compareView.diff}

@@ -17,11 +17,13 @@ const diffMarks = await getSheet('/blocks/shared/version/diff-marks.css');
 
 export const SHOW = Object.freeze({ baseline: 'baseline', candidate: 'candidate', both: 'both', combined: 'combined' });
 
-export const needsDiff = ({ show, diff }) => !(show === SHOW.candidate && !diff);
+export const needsDiff = ({ show, diff }, previewSide = SHOW.candidate) => (
+  !(show === previewSide && !diff)
+);
 
 const DEFAULT_SIDES = {
-  baseline: { label: 'Current document', icon: 'fileuser' },
-  candidate: { label: 'Version', icon: 'history' },
+  baseline: { label: 'Version', icon: 'history' },
+  candidate: { label: 'Current document', icon: 'fileuser' },
 };
 
 function getCanvasSection() {
@@ -74,6 +76,7 @@ class EwCanvasCompare extends LitElement {
     sides: { attribute: false },
     canWrite: { type: Boolean },
     show: { type: String },
+    previewSide: { type: String },
     diff: { type: Boolean },
     embedded: { type: Boolean, reflect: true },
   };
@@ -81,6 +84,7 @@ class EwCanvasCompare extends LitElement {
   constructor() {
     super();
     this.show = SHOW.candidate;
+    this.previewSide = SHOW.candidate;
     this.diff = false;
   }
 
@@ -217,7 +221,7 @@ class EwCanvasCompare extends LitElement {
   }
 
   _sideContent(side) {
-    if (side === SHOW.candidate && !this.diff && this.dom) return this._preview;
+    if (side === this.previewSide && !this.diff && this.dom) return this._preview;
     if (!this.diffDom) return null;
     return this._rows(this.diff).flatMap((row) => row[side]);
   }
@@ -303,7 +307,7 @@ class EwCanvasCompare extends LitElement {
   }
 
   render() {
-    const { label, detail } = this._sides.candidate;
+    const { label, detail } = this._sides[this.previewSide];
     const name = detail ? `${label} (${detail})` : label;
     return this.embedded
       ? html`<section class="ew-cc-embedded" role="region" aria-label="Content comparison">${this.renderContent()}</section>`

@@ -294,7 +294,7 @@ describe('version comparison labels', () => {
       expect(compare.show).to.equal('both');
       expect(compare.diff).to.equal(true);
       expect(sideLabels(compare))
-        .to.deep.equal([['Current document', undefined], ['Published', `Jan 1, ${time}`]]);
+        .to.deep.equal([['Published', `Jan 1, ${time}`], ['Current document', undefined]]);
       expect(compare.shadowRoot.querySelector('nx-popover').getAttribute('aria-label'))
         .to.equal(`Compare with Published (Jan 1, ${time})`);
     }
@@ -303,20 +303,63 @@ describe('version comparison labels', () => {
   it('opens a preview as the clean version and keeps the dated label when showing both', async () => {
     await inst.handlePreview(new Event('click'), ver({ label: 'Sprint 42' }));
     let compare = await comparison();
-    expect([compare.show, compare.diff]).to.deep.equal(['candidate', false]);
+    expect([compare.show, compare.diff]).to.deep.equal(['baseline', false]);
     expect(sideLabels(compare)).to.deep.equal([['Sprint 42', 'Jan 1, 10:00']]);
 
     await inst.handleCompareView({ detail: { show: 'both', diff: false } });
     compare = await comparison();
     expect(sideLabels(compare))
-      .to.deep.equal([['Current document', undefined], ['Sprint 42', 'Jan 1, 10:00']]);
+      .to.deep.equal([['Sprint 42', 'Jan 1, 10:00'], ['Current document', undefined]]);
   });
 
   it('uses the date and time without an empty title for unnamed versions', async () => {
     await inst.handleCompare(new Event('click'), ver({ label: '' }));
     const compare = await comparison();
     expect(sideLabels(compare))
-      .to.deep.equal([['Current document', undefined], ['Jan 1, 10:00', undefined]]);
+      .to.deep.equal([['Jan 1, 10:00', undefined], ['Current document', undefined]]);
+  });
+});
+
+describe('version comparison direction', () => {
+  let inst;
+  let versions;
+  let savedGet;
+  let savedView;
+
+  beforeEach(async () => {
+    ({ versions } = await getNx2Api());
+    savedGet = versions.get;
+    versions.get = async () => new Response('<body><main><div><p>Old text</p></div></main></body>');
+    const { DOMParser, EditorState } = await import('da-y-wrapper');
+    const { getSchema } = await import('da-parser');
+    const schema = getSchema();
+    const holder = document.createElement('div');
+    holder.innerHTML = '<p>New text</p>';
+    savedView = getExtensionsBridge().view;
+    getExtensionsBridge().view = {
+      editable: true,
+      state: EditorState.create({ schema, doc: DOMParser.fromSchema(schema).parse(holder) }),
+    };
+    inst = await createInstance({ path: '/org/site/doc.html', _versions: [] });
+  });
+
+  afterEach(() => {
+    inst?.handleCloseCompare();
+    inst?.remove();
+    versions.get = savedGet;
+    getExtensionsBridge().view = savedView;
+  });
+
+  it('shows the version as removed and the current document as added', async () => {
+    await inst.handleCompare(new Event('click'), ver({ label: 'Published' }));
+    await inst.updateComplete;
+    const compare = inst.shadowRoot.querySelector('ew-canvas-compare');
+    await compare.updateComplete;
+    const [left, right] = compare.shadowRoot.querySelectorAll('.ew-cc-pane');
+    expect(left.querySelector('del')?.textContent).to.contain('Old');
+    expect(left.querySelector('ins')).to.equal(null);
+    expect(right.querySelector('ins')?.textContent).to.contain('New');
+    expect(right.querySelector('del')).to.equal(null);
   });
 });
 

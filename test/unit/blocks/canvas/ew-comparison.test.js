@@ -84,11 +84,11 @@ describe('version-history comparison consumer', () => {
     let cleaned = false;
     versions.path = '/example/site/page.html';
     versions._versions = [];
-    versions._compareView = { show: 'candidate', diff: false };
+    versions._compareView = { show: 'baseline', diff: false };
     versions._compareCtx = {
       previewDom: new DOMParser().parseFromString('<p>Saved content</p>', 'text/html').body,
-      diffDom: new DOMParser().parseFromString('<p><del>Current content</del><ins>Saved content</ins></p>', 'text/html').body,
-      sides: { candidate: { label: 'Saved version', icon: 'history' } },
+      diffDom: new DOMParser().parseFromString('<p><del>Saved content</del><ins>Current content</ins></p>', 'text/html').body,
+      sides: { baseline: { label: 'Saved version', icon: 'history' } },
       entry: {},
       cleanup: () => { cleaned = true; },
     };
@@ -115,8 +115,8 @@ describe('version-history comparison consumer', () => {
     await view.updateComplete;
     expect(view.show).to.equal('both');
     expect([...view.shadowRoot.querySelectorAll('.ew-cc-pane')].map((pane) => pane.textContent))
-      .to.deep.equal(['Current content', 'Saved content']);
-    expect(sideLabels(view)).to.deep.equal(['Current document', 'Saved version']);
+      .to.deep.equal(['Saved content', 'Current content']);
+    expect(sideLabels(view)).to.deep.equal(['Saved version', 'Current document']);
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
     await versions.updateComplete;
     expect(versions.shadowRoot.querySelector('ew-canvas-compare')).to.equal(null);
