@@ -43,6 +43,10 @@
 .da-list-loading {
   margin: 0;
   padding: var(--s2-spacing-100) var(--da-list-pad-inline);
+  font-family: var(--s2-font-family);
+  font-size: var(--s2-component-m-regular-font-size, 14px);
+  line-height: 20px;
+  color: var(--s2-gray-600);
 }
 
 .da-list-group-header {
