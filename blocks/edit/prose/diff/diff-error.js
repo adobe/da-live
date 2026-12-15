@@ -4,7 +4,7 @@ export function showDiffError(container) {
   alert.className = 'diff-load-error';
   alert.setAttribute('role', 'alert');
   alert.textContent = 'Could not complete the merge action. Try again or reload the page.';
-  container.append(alert);
+  container.prepend(alert);
 }
 
 export function clearDiffError(container) {

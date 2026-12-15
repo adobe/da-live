@@ -69,6 +69,30 @@ describe('classic merge tool load failure', () => {
     });
   });
 
+  it('keeps paired action buttons clickable after an error', async () => {
+    const stylesheet = document.createElement('link');
+    stylesheet.rel = 'stylesheet';
+    stylesheet.href = '/blocks/edit/prose/diff/diff-utils.css';
+    const loaded = new Promise((resolve) => { stylesheet.onload = resolve; });
+    document.head.append(stylesheet);
+    await loaded;
+    const instance = await nodeView(true);
+    instance.dom.style.width = '600px';
+    while (!instance.dom.querySelector('.diff-action-buttons button')) {
+      await new Promise((resolve) => { setTimeout(resolve, 0); });
+    }
+    missingNx();
+    await instance.handleKeepDeleted();
+    const button = instance.dom.querySelector('.diff-action-buttons .confirm-btn');
+    const bounds = button.getBoundingClientRect();
+    const x = bounds.left + bounds.width / 2;
+    const y = bounds.top + bounds.height / 2;
+    const hit = document.elementFromPoint(x, y);
+    expect(button.contains(hit)).to.be.true;
+    instance.destroy();
+    stylesheet.remove();
+  });
+
   it('shows an alert and keeps the global controls when loading fails', async () => {
     const { view } = editor;
     const container = view.dom.parentNode;
