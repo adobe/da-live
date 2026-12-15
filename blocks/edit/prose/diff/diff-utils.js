@@ -1,6 +1,7 @@
 import { DOMSerializer } from 'da-y-wrapper';
 import getSheet from '../../../shared/sheet.js';
 import { createElement, getDiffLabels } from '../../utils/helpers.js';
+import { clearDiffError, showDiffError } from './diff-error.js';
 
 let overlayUIModule = null;
 async function loadOverlayUI() {
@@ -473,9 +474,11 @@ export function getDiffClass(elName, getSchema, dispatchTransaction, { isUpstrea
       try {
         const userActions = await loadActions();
         await userActions[actionName](...actionParams);
+        clearDiffError(this.dom);
       } catch (error) {
         // eslint-disable-next-line no-console
         console.warn(`Failed to load user actions for ${errorContext}:`, error);
+        showDiffError(this.dom);
       }
     }
 

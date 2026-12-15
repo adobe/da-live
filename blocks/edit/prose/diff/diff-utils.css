@@ -38,6 +38,15 @@ da-loc-added,
   z-index: 1000;
 }
 
+.diff-load-error {
+  position: relative;
+  z-index: 2001;
+  padding: 12px;
+  color: #861b1b;
+  background: #fff3f1;
+  border-left: 4px solid #c33;
+}
+
 .loc-tab-nav {
   display: none;
 }

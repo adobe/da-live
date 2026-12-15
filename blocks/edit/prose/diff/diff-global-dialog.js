@@ -1,6 +1,7 @@
 // Global dialog management - only needed when multiple LOC nodes exist
 import { createElement, createButton, createTooltip, getDiffLabels } from '../../utils/helpers.js';
 import { loadDiffEngine, resolveAndFinish } from './diff-engine.js';
+import { showDiffError } from './diff-error.js';
 
 const KEEP_LOCAL = 'mine';
 const KEEP_UPSTREAM = 'source';
@@ -22,6 +23,7 @@ async function handleGlobalAction(choice, activeViews) {
   } catch (error) {
     // eslint-disable-next-line no-console
     console.warn('Error loading the diff engine:', error);
+    showDiffError(globalDialog);
     return;
   }
   activeViews.forEach((view) => {

@@ -16,6 +16,7 @@ export function loadDiffEngine() {
     .then((mod) => {
       const adapter = mod.createParserAdapter({ parser, Y, EditorState });
       engine = { ...mod, ...mod.createResolve({ DOMParser, ...adapter }) };
+      failed = false;
       return engine;
     })
     .catch((error) => {

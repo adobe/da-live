@@ -91,15 +91,10 @@ function currentLocPos(view, getPos, isValidPosition, isLocNode) {
 }
 
 async function handleSingleNode(view, getPos, isValidPosition, isLocNode, pick) {
-  try {
-    const { CHOICE } = await loadDiffEngine();
-    const pos = currentLocPos(view, getPos, isValidPosition, isLocNode);
-    if (pos === null) return;
-    resolveAndFinish(view, 'resolveMarkers', { positions: [pos], choice: pick(CHOICE) });
-  } catch (error) {
-    // eslint-disable-next-line no-console
-    console.warn('Error resolving single loc node:', error);
-  }
+  const { CHOICE } = await loadDiffEngine();
+  const pos = currentLocPos(view, getPos, isValidPosition, isLocNode);
+  if (pos === null) return;
+  resolveAndFinish(view, 'resolveMarkers', { positions: [pos], choice: pick(CHOICE) });
 }
 
 export function handleDeleteSingleNode(view, getPos, isValidPosition, isLocNode) {
