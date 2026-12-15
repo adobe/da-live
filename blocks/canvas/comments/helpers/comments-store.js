@@ -29,7 +29,6 @@ export function createCommentsStore({ docId, owner: org, repo: site }) {
   const dir = `/.da/comments/${docId}`;
   const pathOf = (id) => `${dir}/${id}.json`;
 
-  // Helix 6 calls share the site's pacing in daFetch and wait out a 429 there.
   const request = async (task) => task((await getNx2Api()).source);
 
   const fire = () => observers.forEach((fn) => fn());

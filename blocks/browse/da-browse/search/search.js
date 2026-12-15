@@ -15,7 +15,7 @@ const TICK = 1000;
 const isAbort = (error) => error?.name === 'AbortError';
 
 // Helix 6 calls wait out 429s in daFetch; the signal stops a wait when the search is cancelled.
-const getCancellableSource = (source, signal) => ({
+const getCancellableSource = ({ source, signal }) => ({
   get: (path) => source.get(path, { opts: { signal } }),
   save: (path, extras) => source.save(path, { ...extras, opts: { signal } }),
 });
@@ -92,11 +92,6 @@ export default class SearchEngine extends EventTarget {
     this._readPaths = new Set();
   }
 
-  async getPause(path) {
-    return getPathPause(path);
-  }
-
-  // Reports the site's pauses while the search runs.
   watchPause() {
     if (!this._pause) return;
     this._stopWatching ??= this._pause.onPause(this.tickPause);
@@ -105,7 +100,7 @@ export default class SearchEngine extends EventTarget {
 
   async getSource(run) {
     const { source } = await getNx2Api();
-    return this._pause ? getCancellableSource(source, run.signal) : source;
+    return this._pause ? getCancellableSource({ source, signal: run.signal }) : source;
   }
 
   async getSearchScope(startPath, pacedSource) {
@@ -119,7 +114,7 @@ export default class SearchEngine extends EventTarget {
   async getMatches(startPath, term) {
     const run = this._searchRun;
     this._pattern = getSearchPattern({ term, caseSensitive: this._caseSensitive });
-    this._pause = await this.getPause(startPath);
+    this._pause = await getPathPause(startPath);
     if (this._searchRun !== run) return;
     this.watchPause();
     const source = await this.getSource(run);

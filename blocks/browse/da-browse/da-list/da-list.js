@@ -134,9 +134,10 @@ export default class DaList extends DaListBase {
       // Resolve the delete allowlist alongside the listing so the action bar's
       // Delete button is decided before any selection can surface it. The site
       // config is already warm (da-browse fetches it first) so this is cheap.
-      this._directoryReady = Promise.all([this.getList(), this.updateDeletePermission()]);
-      const [items] = await this._directoryReady;
-      if (path !== this.fullpath) {
+      const ready = Promise.all([this.getList(), this.updateDeletePermission()]);
+      this._directoryReady = ready;
+      const [items] = await ready;
+      if (path !== this.fullpath || ready !== this._directoryReady) {
         super.update(props);
         return;
       }

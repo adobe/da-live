@@ -120,13 +120,17 @@ export const getNxEWFlags = () => import(`${getNx2()}/utils/ewFlags.js`);
 
 export const getNxRateLimit = () => import(`${getNx2()}/utils/rate-limit.js`);
 
+const NO_PAUSE = { pausedFor: () => 0, onPause: () => () => {} };
+
 // How long calls to the path's Helix 6 site wait; undefined for legacy DA sites.
 export async function getPathPause(path) {
   const [org, site] = sanitizePathParts(path);
   if (!site) return undefined;
   try {
     const [{ isHlx6 }, { getSitePause }] = await Promise.all([getNx2Api(), getNxRateLimit()]);
-    return await isHlx6(org, site) ? getSitePause({ org, site }) : undefined;
+    if (!await isHlx6(org, site)) return undefined;
+    // An nx2 that doesn't pace yet: the site stays Helix 6, so callers don't retry 429s at once.
+    return getSitePause?.({ org, site }) ?? NO_PAUSE;
   } catch {
     return undefined;
   }

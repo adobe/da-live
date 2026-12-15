@@ -457,7 +457,8 @@ export const fetchConfigBusOptions = (() => {
 
   const fetchOptions = async (org, site) => {
     const url = `${AEM_API_ORIGIN}/${org}/sites/${site}/config.json`;
-    const opts = { method: 'GET', credentials: 'include' };
+    // Optional with a fallback, so it doesn't wait out a pause of the site.
+    const opts = { method: 'GET', credentials: 'include', pace: false };
     const resp = await daFetch(url, opts);
     if (!resp.ok) throw new Error('Error loading site configuration');
     const config = await resp.json();

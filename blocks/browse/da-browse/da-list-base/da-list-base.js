@@ -206,7 +206,8 @@ export default class DaListBase extends LitElement {
       this._isHlx6 = site ? await isHlx6(org, site) : false;
       const pause = this._isHlx6 ? await getPathPause(path) : undefined;
       stopWatching = pause && this.watchPause({ pause, path });
-      const list = await source.list(path, pause && { opts: { signal: controller.signal } });
+      const opts = this._isHlx6 ? { signal: controller.signal } : undefined;
+      const list = await source.list(path, { opts });
       const { ok, items, continuationToken, permissions, status } = list;
       if (!ok) {
         if (this._isHlx6 && status === 429) return this.showBusy(path);
@@ -227,7 +228,7 @@ export default class DaListBase extends LitElement {
       this.scheduleAutoCheck();
       return ordered;
     } catch (error) {
-      if (path !== this.fullpath) return [];
+      if (controller.signal.aborted || path !== this.fullpath) return [];
       this._directoryError = `Directory listing failed: ${error.message}`;
       this._emptyMessage = NOT_PERMITTED;
       this.resetListItemPaths([]);
@@ -649,9 +650,8 @@ export default class DaListBase extends LitElement {
           import(`${getNx()}/public/utils/tree.js`),
           getPathPause(this.fullpath),
         ]);
-        const onPause = () => { this._deleteCountBusy = true; };
-        stopWatching = pause?.onPause(onPause);
-        if (pause?.pausedFor()) onPause();
+        stopWatching = pause?.onPause(() => { this._deleteCountBusy = true; });
+        if (pause?.pausedFor()) this._deleteCountBusy = true;
         const crawlInstance = crawl({
           path: folders.map((folder) => folder.path),
           files,
