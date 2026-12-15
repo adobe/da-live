@@ -179,26 +179,27 @@ describe('DaList helpers', () => {
     });
   });
 
-  describe('update', () => {
-    it('Keeps the list of the newest run when the same folder lists again', async () => {
-      const parentUpdate = stub(Object.getPrototypeOf(DaList.prototype), 'update');
-      try {
-        const el = makeList();
-        const finish = [];
-        el.getList = () => new Promise((resolve) => { finish.push(resolve); });
-        el.updateDeletePermission = async () => {};
-        el.fullpath = '/o/r';
-        const props = new Map([['fullpath', undefined]]);
-        const first = el.update(props);
-        const second = el.update(props);
-        finish[1]([{ path: '/o/r/b.html' }]);
-        await second;
-        finish[0]([]);
-        await first;
-        expect(el._listItems.map((item) => item.path)).to.deep.equal(['/o/r/b.html']);
-      } finally {
-        parentUpdate.restore();
-      }
+  describe('getList superseded by a newer run', () => {
+    let savedFetch;
+    beforeEach(() => { savedFetch = window.fetch; });
+    afterEach(() => { window.fetch = savedFetch; });
+
+    it('Leaves the newer state alone when an older legacy listing comes back late', async () => {
+      let respondOld;
+      window.fetch = async (url) => {
+        if (url.includes('/ping/')) return new Response('');
+        if (url.includes('legold')) return new Promise((resolve) => { respondOld = resolve; });
+        return new Response('[]', { headers: { 'da-continuation-token': 'new-token' } });
+      };
+      const el = makeList();
+      el.fullpath = '/legorg/legold';
+      const older = el.getList();
+      await until(() => respondOld);
+      el.fullpath = '/legorg/legnew';
+      await el.getList();
+      respondOld(new Response('[]', { headers: { 'da-continuation-token': 'old-token' } }));
+      await older;
+      expect(el._continuationToken).to.equal('new-token');
     });
   });
 
@@ -888,6 +889,43 @@ describe('DaList helpers', () => {
       expect((await second).map((item) => item.path)).to.deep.equal(['/busyorg/busyagain/a.html']);
       expect(el._directoryError).to.equal(undefined);
       expect(lists).to.equal(1);
+    });
+
+    it('Lists the folder the author opens while a listing waits', async () => {
+      await pauseSite('busynav', 60);
+      listResponse = listed;
+      const el = document.createElement('da-list');
+      el.updateDeletePermission = async () => {};
+      el.fullpath = '/busyorg/busynav/a';
+      document.body.append(el);
+      try {
+        await until(() => el._emptyMessage !== 'Empty');
+        el.fullpath = '/busyorg2/navother';
+        await until(() => el._listItems.length === 1);
+        expect(el._listItems.map((item) => item.path)).to.deep.equal(['/busyorg2/navother/a.html']);
+        expect(lists).to.equal(1);
+      } finally {
+        el.remove();
+      }
+    });
+
+    it('Lists the same folder again when asked during a wait', async () => {
+      await pauseSite('busyrefresh', 30);
+      listResponse = listed;
+      const el = document.createElement('da-list');
+      el.updateDeletePermission = async () => {};
+      el.fullpath = '/busyorg/busyrefresh';
+      document.body.append(el);
+      try {
+        await until(() => el._emptyMessage !== 'Empty');
+        el.requestUpdate('fullpath');
+        await clock.tickAsync(31000);
+        await until(() => el._listItems.length === 1);
+        expect(lists).to.equal(1);
+        expect(el._directoryError).to.equal(undefined);
+      } finally {
+        el.remove();
+      }
     });
 
     it('Ignores a 429 for a folder the author has left', async () => {
