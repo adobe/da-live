@@ -73,9 +73,16 @@ describe('compare popover area', () => {
 });
 
 describe('compare popover styles', () => {
-  it('adds the host editor styles after its own', async () => {
-    const element = document.createElement('ew-canvas-compare');
+  let element;
+
+  beforeEach(() => {
+    element = document.createElement('ew-canvas-compare');
     element.dom = document.createElement('div');
+  });
+
+  afterEach(() => element.remove());
+
+  it('adds the host editor styles after its own', async () => {
     document.body.append(element);
     await element.updateComplete;
     const own = [...element.shadowRoot.adoptedStyleSheets];
@@ -83,12 +90,9 @@ describe('compare popover styles', () => {
     element.styles = [editorStyle];
     await element.updateComplete;
     expect(element.shadowRoot.adoptedStyleSheets).to.deep.equal([...own, editorStyle]);
-    element.remove();
   });
 
   it('keeps the host editor styles when it is attached again', async () => {
-    const element = document.createElement('ew-canvas-compare');
-    element.dom = document.createElement('div');
     const editorStyle = new CSSStyleSheet();
     element.styles = [editorStyle];
     document.body.append(element);
@@ -97,7 +101,6 @@ describe('compare popover styles', () => {
     document.body.append(element);
     await element.updateComplete;
     expect(element.shadowRoot.adoptedStyleSheets.at(-1)).to.equal(editorStyle);
-    element.remove();
   });
 });
 

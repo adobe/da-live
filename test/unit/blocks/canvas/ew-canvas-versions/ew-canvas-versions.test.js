@@ -967,205 +967,198 @@ describe('handleToggleCompareSplit', () => {
 });
 
 describe('ew-canvas-versions with another editor adapter', () => {
-  let inst;
-  let pathCallback;
-  const calls = [];
   const entry = { isVersion: true, label: 'v1', date: 'Jan 1', time: '10:00', users: [] };
-  const adapter = {
-    subscribePath(callback) { pathCallback = callback; return () => {}; },
-    canWrite: () => true,
-    subscribeCanWrite: () => () => {},
-    async loadVersion(path, { label }) {
-      calls.push(['load', path, label]);
-      return { json: label };
-    },
-    previewDom({ json }) {
-      const dom = document.createElement('div');
-      dom.textContent = `preview ${json}`;
-      return dom;
-    },
-    async buildDiff({ json }) {
-      calls.push(['diff', json]);
-      const dom = document.createElement('div');
-      dom.innerHTML = `<div><del>current</del><ins>${json}</ins></div>`;
-      return { dom, cleanup: () => {} };
-    },
-    getCompareArea: () => [],
-    async restore({ json }) {
-      calls.push(['restore', json]);
-      return json !== 'broken';
-    },
-  };
+  let versionsPanel;
+  let pathCallback;
+  let calls;
 
-  beforeEach(async () => {
-    calls.length = 0;
-    inst = document.createElement('ew-canvas-versions');
-    inst.adapter = adapter;
-    document.body.append(inst);
-    await inst.updateComplete;
-    Object.assign(inst, { path: '/org/site/doc.json', _versions: [entry] });
-    await inst.updateComplete;
-  });
+  // A fresh adapter per test, so an overridden method never leaks into the next one.
+  function createAdapter(overrides = {}) {
+    return {
+      subscribePath(callback) { pathCallback = callback; return () => {}; },
+      canWrite: () => true,
+      subscribeCanWrite: () => () => {},
+      async loadVersion(path, { label }) {
+        calls.push(['load', path, label]);
+        return { json: label };
+      },
+      previewDom({ json }) {
+        const dom = document.createElement('div');
+        dom.textContent = `preview ${json}`;
+        return dom;
+      },
+      async buildDiff({ json }) {
+        calls.push(['diff', json]);
+        const dom = document.createElement('div');
+        dom.innerHTML = `<div><del>current</del><ins>${json}</ins></div>`;
+        return { dom, cleanup: () => {} };
+      },
+      getCompareArea: () => [],
+      async restore({ json }) {
+        calls.push(['restore', json]);
+        return json !== 'broken';
+      },
+      ...overrides,
+    };
+  }
 
-  afterEach(() => inst.remove());
+  async function openVersionsPanel(overrides) {
+    versionsPanel = document.createElement('ew-canvas-versions');
+    versionsPanel.adapter = createAdapter(overrides);
+    document.body.append(versionsPanel);
+    await versionsPanel.updateComplete;
+    Object.assign(versionsPanel, { path: '/org/site/doc.json', _versions: [entry] });
+    await versionsPanel.updateComplete;
+  }
 
-  it('previews and compares a version through the adapter', async () => {
-    await inst.handlePreview(new Event('click'), entry);
-    await inst.updateComplete;
-    const compare = inst.shadowRoot.querySelector('ew-canvas-compare');
+  function deferred() {
+    let resolve;
+    const promise = new Promise((done) => { resolve = done; });
+    return { promise, resolve };
+  }
+
+  beforeEach(() => { calls = []; });
+
+  afterEach(() => versionsPanel?.remove());
+
+  it('previews a version through the adapter', async () => {
+    await openVersionsPanel();
+    await versionsPanel.handlePreview(new Event('click'), entry);
+    await versionsPanel.updateComplete;
+    const compare = versionsPanel.shadowRoot.querySelector('ew-canvas-compare');
     await compare.updateComplete;
     expect(compare.shadowRoot.querySelector('.ew-cc-body').textContent).to.equal('preview v1');
+    expect(calls).to.deep.equal([['load', '/org/site/doc.json', 'v1']]);
+  });
 
-    await inst.handleToggleCompareSplit();
-    await inst.updateComplete;
+  it('compares a version side by side through the adapter', async () => {
+    await openVersionsPanel();
+    await versionsPanel.handlePreview(new Event('click'), entry);
+    await versionsPanel.handleToggleCompareSplit();
+    await versionsPanel.updateComplete;
+    const compare = versionsPanel.shadowRoot.querySelector('ew-canvas-compare');
     await compare.updateComplete;
     expect([...compare.shadowRoot.querySelectorAll('.ew-cc-pane')].map((pane) => pane.textContent))
       .to.deep.equal(['current', 'v1']);
-    expect(calls).to.deep.equal([['load', '/org/site/doc.json', 'v1'], ['diff', 'v1']]);
+    expect(calls.at(-1)).to.deep.equal(['diff', 'v1']);
   });
 
   it('restores the loaded version through the adapter', async () => {
-    await inst.handlePreview(new Event('click'), entry);
-    inst.handleRestoreFromCompare();
-    await inst.handleRestoreConfirm();
+    await openVersionsPanel();
+    await versionsPanel.handlePreview(new Event('click'), entry);
+    versionsPanel.handleRestoreFromCompare();
+    await versionsPanel.handleRestoreConfirm();
     expect(calls.at(-1)).to.deep.equal(['restore', 'v1']);
-    expect(inst._compareCtx).to.equal(null);
+    expect(versionsPanel._compareCtx).to.equal(null);
   });
 
   it('does not restore when the document changes while the version loads', async () => {
-    const { loadVersion } = adapter;
-    let finishLoad;
-    adapter.loadVersion = () => new Promise((resolve) => { finishLoad = resolve; });
-    try {
-      inst.handleRestoreClick(entry);
-      const restoring = inst.handleRestoreConfirm();
-      pathCallback('/org/site/other.json');
-      finishLoad({ json: 'v1' });
-      await restoring;
-    } finally {
-      adapter.loadVersion = loadVersion;
-    }
+    const load = deferred();
+    await openVersionsPanel({ loadVersion: () => load.promise });
+    versionsPanel.handleRestoreClick(entry);
+    const restoring = versionsPanel.handleRestoreConfirm();
+    pathCallback('/org/site/other.json');
+    load.resolve({ json: 'v1' });
+    await restoring;
     expect(calls.some(([name]) => name === 'restore')).to.equal(false);
   });
 
   it('does not restore when the panel closes while the version loads', async () => {
-    const { loadVersion } = adapter;
-    let finishLoad;
-    adapter.loadVersion = () => new Promise((resolve) => { finishLoad = resolve; });
-    try {
-      inst.handleRestoreClick(entry);
-      const restoring = inst.handleRestoreConfirm();
-      inst.remove();
-      finishLoad({ json: 'v1' });
-      await restoring;
-    } finally {
-      adapter.loadVersion = loadVersion;
-    }
+    const load = deferred();
+    await openVersionsPanel({ loadVersion: () => load.promise });
+    versionsPanel.handleRestoreClick(entry);
+    const restoring = versionsPanel.handleRestoreConfirm();
+    versionsPanel.remove();
+    load.resolve({ json: 'v1' });
+    await restoring;
     expect(calls.some(([name]) => name === 'restore')).to.equal(false);
   });
 
   it('leaves the next document alone when it changes during restore', async () => {
     const { toasts } = await import(`${getNx2()}/blocks/shared/toast/toast.js`);
     toasts.length = 0;
-    const { restore } = adapter;
-    let finishRestore;
-    adapter.restore = () => new Promise((resolve) => { finishRestore = resolve; });
-    try {
-      await inst.handlePreview(new Event('click'), entry);
-      inst.handleRestoreFromCompare();
-      const restoring = inst.handleRestoreConfirm();
-      await nextFrame();
-      pathCallback('/org/site/other.json');
-      await inst.handlePreview(new Event('click'), entry);
-      const nextCompare = inst._compareCtx;
-      finishRestore(false);
-      await restoring;
-      expect(inst._compareCtx).to.equal(nextCompare);
-      await nextFrame();
-      expect(toasts.length).to.equal(0);
-    } finally {
-      adapter.restore = restore;
-    }
+    const restore = deferred();
+    await openVersionsPanel({ restore: () => restore.promise });
+    await versionsPanel.handlePreview(new Event('click'), entry);
+    versionsPanel.handleRestoreFromCompare();
+    const restoring = versionsPanel.handleRestoreConfirm();
+    await nextFrame();
+    pathCallback('/org/site/other.json');
+    await versionsPanel.handlePreview(new Event('click'), entry);
+    const nextCompare = versionsPanel._compareCtx;
+    restore.resolve(false);
+    await restoring;
+    expect(versionsPanel._compareCtx).to.equal(nextCompare);
+    await nextFrame();
+    expect(toasts.length).to.equal(0);
   });
 
   it('does not open a version that finishes loading after the document changes', async () => {
-    const { loadVersion } = adapter;
-    let finishLoad;
-    adapter.loadVersion = () => new Promise((resolve) => { finishLoad = resolve; });
-    try {
-      const opening = inst.handlePreview(new Event('click'), entry);
-      pathCallback('/org/site/other.json');
-      finishLoad({ json: 'v1' });
-      await opening;
-    } finally {
-      adapter.loadVersion = loadVersion;
-    }
-    expect(inst._compareCtx).to.equal(null);
+    const load = deferred();
+    await openVersionsPanel({ loadVersion: () => load.promise });
+    const opening = versionsPanel.handlePreview(new Event('click'), entry);
+    pathCallback('/org/site/other.json');
+    load.resolve({ json: 'v1' });
+    await opening;
+    expect(versionsPanel._compareCtx).to.equal(null);
   });
 
   it('drops a side-by-side diff that finishes after the compare closes', async () => {
-    const { buildDiff } = adapter;
-    let finishDiff;
+    const diff = deferred();
     let cleaned = false;
-    adapter.buildDiff = () => new Promise((resolve) => { finishDiff = resolve; });
-    try {
-      await inst.handlePreview(new Event('click'), entry);
-      const toggling = inst.handleToggleCompareSplit();
-      inst.handleCloseCompare();
-      finishDiff({ dom: document.createElement('div'), cleanup: () => { cleaned = true; } });
-      await toggling;
-    } finally {
-      adapter.buildDiff = buildDiff;
-    }
-    expect(inst._compareCtx).to.equal(null);
-    expect(inst._compareSplit).to.not.equal(true);
+    await openVersionsPanel({ buildDiff: () => diff.promise });
+    await versionsPanel.handlePreview(new Event('click'), entry);
+    const toggling = versionsPanel.handleToggleCompareSplit();
+    versionsPanel.handleCloseCompare();
+    diff.resolve({ dom: document.createElement('div'), cleanup: () => { cleaned = true; } });
+    await toggling;
+    expect(versionsPanel._compareCtx).to.equal(null);
+    expect(versionsPanel._compareSplit).to.not.equal(true);
     expect(cleaned).to.equal(true);
   });
 
   it('drops a side-by-side diff that finishes after the panel closes', async () => {
-    const { buildDiff } = adapter;
-    let finishDiff;
+    const diff = deferred();
     let cleaned = false;
-    adapter.buildDiff = () => new Promise((resolve) => { finishDiff = resolve; });
-    try {
-      await inst.handlePreview(new Event('click'), entry);
-      const opened = inst._compareCtx;
-      const toggling = inst.handleToggleCompareSplit();
-      inst.remove();
-      finishDiff({ dom: document.createElement('div'), cleanup: () => { cleaned = true; } });
-      await toggling;
-      expect(inst._compareCtx).to.equal(opened);
-      expect(inst._compareSplit).to.not.equal(true);
-      expect(cleaned).to.equal(true);
-    } finally {
-      adapter.buildDiff = buildDiff;
-    }
+    await openVersionsPanel({ buildDiff: () => diff.promise });
+    await versionsPanel.handlePreview(new Event('click'), entry);
+    const opened = versionsPanel._compareCtx;
+    const toggling = versionsPanel.handleToggleCompareSplit();
+    versionsPanel.remove();
+    diff.resolve({ dom: document.createElement('div'), cleanup: () => { cleaned = true; } });
+    await toggling;
+    expect(versionsPanel._compareCtx).to.equal(opened);
+    expect(versionsPanel._compareSplit).to.not.equal(true);
+    expect(cleaned).to.equal(true);
   });
 
   it('reports a failed restore and keeps the compare open', async () => {
     const { toasts } = await import(`${getNx2()}/blocks/shared/toast/toast.js`);
     toasts.length = 0;
+    await openVersionsPanel();
     const broken = { ...entry, label: 'broken' };
-    await inst.handlePreview(new Event('click'), broken);
-    inst.handleRestoreFromCompare();
-    await inst.handleRestoreConfirm();
+    await versionsPanel.handlePreview(new Event('click'), broken);
+    versionsPanel.handleRestoreFromCompare();
+    await versionsPanel.handleRestoreConfirm();
     expect(calls.at(-1)).to.deep.equal(['restore', 'broken']);
-    expect(inst._compareCtx).to.not.equal(null);
+    expect(versionsPanel._compareCtx).to.not.equal(null);
     await nextFrame();
     expect(toasts.at(-1)?.text).to.equal('Could not restore the selected version.');
     toasts.length = 0;
   });
 
-  it('hides the shortcut hint when the editor has no shortcut', () => {
-    expect(inst.shadowRoot.querySelector('.da-hint')).to.equal(null);
+  it('hides the shortcut hint when the editor has no shortcut', async () => {
+    await openVersionsPanel();
+    expect(versionsPanel.shadowRoot.querySelector('.da-hint')).to.equal(null);
   });
 
   it('follows the document the adapter reports', async () => {
-    await inst.handlePreview(new Event('click'), entry);
+    await openVersionsPanel();
+    await versionsPanel.handlePreview(new Event('click'), entry);
     pathCallback('');
-    await inst.updateComplete;
-    expect(inst.path).to.equal('');
-    expect(inst._compareCtx).to.equal(null);
+    await versionsPanel.updateComplete;
+    expect(versionsPanel.path).to.equal('');
+    expect(versionsPanel._compareCtx).to.equal(null);
   });
 });
 
@@ -1185,9 +1178,9 @@ describe('canvas version adapter', () => {
     const view = makeView({ type: 'doc', content: [paragraph('current')] });
     let dispatched;
     const { dispatch } = view;
-    view.dispatch = (tr) => {
-      dispatched = tr;
-      dispatch(tr);
+    view.dispatch = (transaction) => {
+      dispatched = transaction;
+      dispatch(transaction);
     };
     getExtensionsBridge().view = view;
     const version = document.createElement('div');
@@ -1199,29 +1192,44 @@ describe('canvas version adapter', () => {
     expect(dispatched.getMeta(trackingPluginKey)).to.equal(true);
   });
 
-  it('covers the canvas section and the visible chat when comparing', () => {
-    const section = document.createElement('div');
-    section.innerHTML = '<ew-canvas-header></ew-canvas-header>';
-    const chat = document.createElement('aside');
-    chat.className = 'panel';
-    chat.dataset.position = 'before';
-    document.body.append(section, chat);
-    try {
-      expect(canvasVersionAdapter.getCompareArea()).to.deep.equal([section, chat]);
-      chat.hidden = true;
-      expect(canvasVersionAdapter.getCompareArea()).to.deep.equal([section, null]);
-      chat.hidden = false;
-      section.remove();
-      expect(canvasVersionAdapter.getCompareArea()).to.deep.equal([]);
-    } finally {
-      section.remove();
-      chat.remove();
-    }
+  it('does not restore without an editor', () => {
+    expect(canvasVersionAdapter.restore(document.createElement('div'))).to.equal(false);
   });
 
-  it('does not restore or compare without an editor', async () => {
-    const version = document.createElement('div');
-    expect(canvasVersionAdapter.restore(version)).to.equal(false);
-    expect(await canvasVersionAdapter.buildDiff(version)).to.equal(null);
+  it('does not compare without an editor', async () => {
+    expect(await canvasVersionAdapter.buildDiff(document.createElement('div'))).to.equal(null);
+  });
+
+  describe('compare area', () => {
+    let section;
+    let chat;
+
+    beforeEach(() => {
+      section = document.createElement('div');
+      section.innerHTML = '<ew-canvas-header></ew-canvas-header>';
+      chat = document.createElement('aside');
+      chat.className = 'panel';
+      chat.dataset.position = 'before';
+      document.body.append(section, chat);
+    });
+
+    afterEach(() => {
+      section.remove();
+      chat.remove();
+    });
+
+    it('covers the canvas section and the visible chat', () => {
+      expect(canvasVersionAdapter.getCompareArea()).to.deep.equal([section, chat]);
+    });
+
+    it('leaves out a hidden chat', () => {
+      chat.hidden = true;
+      expect(canvasVersionAdapter.getCompareArea()).to.deep.equal([section, null]);
+    });
+
+    it('covers nothing without the canvas section', () => {
+      section.remove();
+      expect(canvasVersionAdapter.getCompareArea()).to.deep.equal([]);
+    });
   });
 });
