@@ -62,7 +62,7 @@ test('Regional Edit Document', async ({ page, context }, workerInfo) => {
   await expect(newPage.getByText('Added H1 Here', { exact: true })).toBeVisible();
   await expect(newPage.getByText('Deleted H1 Here', { exact: true })).not.toBeVisible();
 
-  await newPage.locator('div.diff-action-buttons').getByRole('button', { name: 'Upstream', exact: true }).click();
+  await newPage.locator('div.diff-action-buttons').getByRole('button', { name: 'Source', exact: true }).click();
 
   await expect(newPage.getByText('Added H1 Here', { exact: true })).not.toBeVisible();
   await expect(newPage.getByText('Deleted H1 Here', { exact: true })).toBeVisible();
@@ -83,7 +83,7 @@ test('Regional Edit Document', async ({ page, context }, workerInfo) => {
 
   await sendUndo(newPage);
 
-  await newPage.locator('div.diff-action-buttons').getByRole('button', { name: 'Accept Upstream', exact: true }).click();
+  await newPage.locator('div.diff-action-buttons').getByRole('button', { name: 'Accept Source', exact: true }).click();
 
   await expect(newPage.getByText('Added H1 Here', { exact: true })).not.toBeVisible();
   await expect(newPage.getByText('Deleted H1 Here', { exact: true })).toBeVisible();
@@ -107,7 +107,7 @@ test('Regional Edit Document', async ({ page, context }, workerInfo) => {
 
   await sendUndo(newPage);
 
-  await newPage.locator('div.da-regional-edits-actions').getByRole('button', { name: 'Keep All Upstream', exact: true }).click();
+  await newPage.locator('div.da-regional-edits-actions').getByRole('button', { name: 'Keep All Source', exact: true }).click();
   await expect(newPage.getByText('Added H1 Here', { exact: true })).not.toBeVisible();
   await expect(newPage.getByText('Deleted H1 Here', { exact: true })).toBeVisible();
   await expect(newPage.getByText('DeletedAdded H1 Here', { exact: true })).not.toBeVisible();
