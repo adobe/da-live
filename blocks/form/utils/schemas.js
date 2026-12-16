@@ -3,6 +3,7 @@ import { checkHelix6, fetchSourceByPath, listPath } from './da-api.js';
 
 const FORMS_BASE_PATH = '/.da/forms';
 const cache = new Map();
+const listings = new Map();
 
 function cacheKey(owner, repo) {
   if (!owner || !repo) return '';
@@ -62,16 +63,24 @@ const SCHEMA_FORMATS = {
 };
 
 /**
+ * @typedef {object} SchemaResult
+ * @property {object} [schema] The schema the form can open.
+ * @property {true} [outdated] The schema is in an older format.
+ * @property {string} [error] Why the schema could not be read.
+ */
+
+/**
  * Loads one schema file. The form does not change the schema.
  * @param {{ path: string }} entry The schema file.
  * @param {SchemaFormat} format The schema format of the site.
  * @param {Function} fetch Gets the source of the file.
- * @returns {Promise<{ schema?: object, outdated?: true }|undefined>} The schema, or
- *   `{ outdated: true }`. Undefined when the form cannot read the file.
+ * @returns {Promise<SchemaResult|undefined>} The schema, `{ outdated: true }`, or the `error`
+ *   of the read. Undefined when the file is not a schema.
  */
-async function loadSchema(entry, format, fetch) {
+async function loadSchemaFile(entry, format, fetch) {
   const result = await fetch({ path: entry.path });
-  if (result.error || !result.html) return undefined;
+  if (result.error) return { error: result.error };
+  if (!result.html) return undefined;
 
   try {
     const schemaJson = format.readJson(result.html);
@@ -86,6 +95,31 @@ async function loadSchema(entry, format, fetch) {
 }
 
 const noSchemas = () => ({ schemas: {}, outdated: new Set() });
+
+/**
+ * Lists the schema files of a site once and keeps the list in the module cache, also after a
+ * failure. Never rejects: a thrown error resolves to `{ error }`, because the list can start
+ * before anything awaits it.
+ * @param {{ owner: string, repo: string, list: Function, checkSite: Function }} options
+ * @returns {Promise<{ format: SchemaFormat, entries: object[] }|{ error: string }>} The schema
+ *   format of the site and its schema files, or the `error` of the list or the site check.
+ */
+function listSchemaFiles({ owner, repo, list, checkSite }) {
+  const key = cacheKey(owner, repo);
+  if (!listings.has(key)) {
+    const path = `/${owner}/${repo}${FORMS_BASE_PATH}/schemas`;
+    listings.set(key, Promise.all([list({ path }), checkSite({ owner, repo })])
+      .then(([listed, site]) => {
+        if (listed.error || site.error) return { error: listed.error ?? site.error };
+        const format = site.hlx6 ? SCHEMA_FORMATS.helix6 : SCHEMA_FORMATS.legacy;
+        const entries = listed.json
+          .filter((entry) => entry.name && entry.ext === format.extension);
+        return { format, entries };
+      })
+      .catch((error) => ({ error: error?.message ?? String(error) })));
+  }
+  return listings.get(key);
+}
 
 /**
  * Loads the schemas of a site one time and keeps them in the module cache, also after a failure.
@@ -115,17 +149,15 @@ export async function loadSchemas({
 
   if (cache.has(key)) return cache.get(key);
 
-  const path = `/${owner}/${repo}${FORMS_BASE_PATH}/schemas`;
-  const [listed, site] = await Promise.all([list({ path }), checkSite({ owner, repo })]);
-  if (listed.error || site.error) {
-    const failed = { ...noSchemas(), error: listed.error ?? site.error };
+  const listed = await listSchemaFiles({ owner, repo, list, checkSite });
+  if (listed.error) {
+    const failed = { ...noSchemas(), error: listed.error };
     cache.set(key, failed);
     return failed;
   }
 
-  const format = site.hlx6 ? SCHEMA_FORMATS.helix6 : SCHEMA_FORMATS.legacy;
-  const entries = listed.json.filter((entry) => entry.name && entry.ext === format.extension);
-  const loaded = await Promise.all(entries.map((entry) => loadSchema(entry, format, fetch)));
+  const { format, entries } = listed;
+  const loaded = await Promise.all(entries.map((entry) => loadSchemaFile(entry, format, fetch)));
 
   const result = noSchemas();
   loaded.forEach((item, i) => {
@@ -136,4 +168,65 @@ export async function loadSchemas({
 
   cache.set(key, result);
   return result;
+}
+
+/**
+ * Loads one schema of a site, the one a document names, without reading the other schemas.
+ * Uses the schemas of `loadSchemas` when they are already loaded.
+ * Takes the same options as `loadSchemas`.
+ * @param {object} [options]
+ * @param {string} [options.name] The schema name of the document, the file name of the schema.
+ * @returns {Promise<SchemaResult>} The schema, `{ outdated: true }`, or an `error` when the
+ *   list, the site check or the read fails. Empty when the site has no schema of that name.
+ */
+export async function loadSchemaByName({
+  owner,
+  repo,
+  name,
+  list = listPath,
+  fetch = fetchSourceByPath,
+  checkSite = checkHelix6,
+} = {}) {
+  const key = cacheKey(owner, repo);
+  if (!key || !name) return {};
+
+  const loaded = cache.get(key);
+  if (loaded) {
+    if (loaded.error) return { error: loaded.error };
+    if (loaded.outdated.has(name)) return { outdated: true };
+    return loaded.schemas[name] ? { schema: loaded.schemas[name] } : {};
+  }
+
+  const listed = await listSchemaFiles({ owner, repo, list, checkSite });
+  if (listed.error) return { error: listed.error };
+
+  const entry = listed.entries.find((item) => item.name === name);
+  if (!entry) return {};
+  return (await loadSchemaFile(entry, listed.format, fetch)) ?? {};
+}
+
+/**
+ * Starts to list the schema folder of a site, so that the list loads with the document. The
+ * schemas are read only once the document shows which ones the form needs.
+ * Takes the same options as `loadSchemas`.
+ * @param {object} [options]
+ * @returns {{
+ *   all: () => Promise<SiteSchemas>,
+ *   byName: (name: string) => Promise<SchemaResult>,
+ * }} Loads all the schemas, for the picker of a new document, or only the schema an existing
+ *   document names.
+ */
+export function openSiteSchemas({
+  owner,
+  repo,
+  list = listPath,
+  fetch = fetchSourceByPath,
+  checkSite = checkHelix6,
+} = {}) {
+  const options = { owner, repo, list, fetch, checkSite };
+  if (cacheKey(owner, repo)) listSchemaFiles(options);
+  return {
+    all: () => loadSchemas(options),
+    byName: (name) => loadSchemaByName({ ...options, name }),
+  };
 }

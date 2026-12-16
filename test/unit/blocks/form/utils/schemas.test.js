@@ -1,7 +1,7 @@
 import { expect } from '@esm-bundle/chai';
 import '../../../setup-nx.js';
 import { getNx2Api } from '../../../../../scripts/utils.js';
-import { loadSchemas } from '../../../../../blocks/form/utils/schemas.js';
+import { loadSchemaByName, loadSchemas, openSiteSchemas } from '../../../../../blocks/form/utils/schemas.js';
 
 const { source } = await getNx2Api();
 
@@ -467,5 +467,108 @@ describe('loadSchemas', () => {
       expect(Object.keys(resB.schemas)).to.deep.equal(['b-schema']);
       expect(listCalls).to.equal(2); // listed once per (owner, repo)
     });
+  });
+});
+
+describe('loadSchemaByName', () => {
+  const entries = [
+    { name: 'article', ext: 'html', path: '/s/article.html' },
+    { name: 'product', ext: 'html', path: '/s/product.html' },
+    { name: 'event', ext: 'html', path: '/s/event.html' },
+  ];
+  const recordingFetch = (html) => {
+    const paths = [];
+    const fetch = async ({ path }) => {
+      paths.push(path);
+      return { html };
+    };
+    return { fetch, paths };
+  };
+  const loadByName = ({ hlx6 = false, ...opts }) => loadSchemaByName({
+    checkSite: async () => ({ hlx6 }),
+    ...opts,
+  });
+
+  it('reads only the file of the named schema', async () => {
+    const { fetch, paths } = recordingFetch(buildSchemaHtml({ type: 'object', title: 'Product' }));
+    const result = await loadByName({ ...uniqueOrgRepo(), name: 'product', list: listOk(entries), fetch });
+    expect(result).to.deep.equal({ schema: { type: 'object', title: 'Product' } });
+    expect(paths).to.deep.equal(['/s/product.html']);
+  });
+
+  it('reads nothing for a schema the site does not have', async () => {
+    const { fetch, paths } = recordingFetch(buildSchemaHtml({ type: 'object' }));
+    const result = await loadByName({ ...uniqueOrgRepo(), name: 'missing', list: listOk(entries), fetch });
+    expect(result).to.deep.equal({});
+    expect(paths).to.deep.equal([]);
+  });
+
+  it('marks a Helix 6 schema of an older shape as outdated', async () => {
+    const result = await loadByName({
+      ...uniqueOrgRepo(),
+      hlx6: true,
+      name: 'old',
+      list: listOk([{ name: 'old', ext: 'json', path: '/s/old.json' }]),
+      fetch: async () => ({ html: JSON.stringify({ type: 'object', properties: {} }) }),
+    });
+    expect(result).to.deep.equal({ outdated: true });
+  });
+
+  it('returns the error when the schema folder cannot be listed', async () => {
+    const result = await loadByName({ ...uniqueOrgRepo(), name: 'product', list: async () => ({ error: 'down' }) });
+    expect(result).to.deep.equal({ error: 'down' });
+  });
+
+  it('returns the error when the schema cannot be read', async () => {
+    const result = await loadByName({
+      ...uniqueOrgRepo(),
+      name: 'product',
+      list: listOk(entries),
+      fetch: async () => ({ error: 'Could not load source path.', status: 500 }),
+    });
+    expect(result).to.deep.equal({ error: 'Could not load source path.' });
+  });
+
+  it('uses the schemas loadSchemas already loaded, without a read', async () => {
+    const site = uniqueOrgRepo();
+    const list = listOk(entries);
+    const checkSite = async () => ({ hlx6: false });
+    const { fetch } = recordingFetch(buildSchemaHtml({ type: 'object', title: 'Any' }));
+    await loadSchemas({ ...site, list, fetch, checkSite });
+
+    const { fetch: again, paths } = recordingFetch(buildSchemaHtml({ type: 'object' }));
+    const result = await loadSchemaByName({ ...site, name: 'event', list, fetch: again, checkSite });
+    expect(result).to.deep.equal({ schema: { type: 'object', title: 'Any' } });
+    expect(paths).to.deep.equal([]);
+  });
+
+  it('returns an error, and does not reject, when the list throws', async () => {
+    const result = await loadByName({
+      ...uniqueOrgRepo(),
+      name: 'product',
+      list: async () => { throw new Error('offline'); },
+    });
+    expect(result).to.deep.equal({ error: 'offline' });
+  });
+});
+
+describe('openSiteSchemas', () => {
+  it('lists the schema folder once, for the document and for the picker', async () => {
+    let listCalls = 0;
+    const list = async () => {
+      listCalls += 1;
+      return { json: [{ name: 'project', ext: 'html', path: '/p.html' }] };
+    };
+    const site = openSiteSchemas({
+      ...uniqueOrgRepo(),
+      list,
+      fetch: async () => ({ html: buildSchemaHtml({ type: 'object' }) }),
+      checkSite: async () => ({ hlx6: false }),
+    });
+    expect(listCalls).to.equal(1);
+
+    expect(await site.byName('project')).to.deep.equal({ schema: { type: 'object' } });
+    expect(Object.keys((await site.all()).schemas)).to.deep.equal(['project']);
+    expect(listCalls).to.equal(1);
   });
 });

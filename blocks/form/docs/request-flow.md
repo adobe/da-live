@@ -25,9 +25,12 @@ decorate(block)                                  ← form.js (EW workspace wrapp
             │    (`.json` on Helix 6, `.html` otherwise; a named extension is replaced)
             ├─ status = 'loading' → render nothing (no spinner, no message)
             ├─ loadFormContext({ details })      ← network
-            │    ├─ loadSchemas({ owner, repo })     ← DA list + N source GETs
-            │    └─ fetchSourceHtml({ sourceUrl })    ← single GET
-            │       (fetchSourceText({ path }) for a `.json` document)
+            │    ├─ openSiteSchemas({ owner, repo })  ← DA list of the schema folder
+            │    ├─ fetchSourceHtml({ sourceUrl })    ← single GET, with the list
+            │    │  (fetchSourceText({ path }) for a `.json` document)
+            │    └─ after the document:
+            │         ├─ existing → loadSchemaByName(schemaName) ← single GET
+            │         └─ new or empty → loadSchemas()            ← N source GETs
             ├─ Route by status:
             │    ├─ 'blocked'        → inline message
             │    ├─ 'select-schema'  → schema picker
@@ -57,6 +60,7 @@ decorate(block)                                  ← form.js (EW workspace wrapp
 | Source GET fails 401/403          | `blocked: no-access`        | "No access"            |
 | Source GET fails 404              | `blocked: not-document`     | "Unsupported resource" |
 | Source GET fails other            | `blocked: load-failed`      | "Couldn't open"        |
+| Schemas fail to load              | `blocked: load-failed`      | "Couldn't open"        |
 | HTML is empty AND schemas exist   | `select-schema`             | Schema picker          |
 | HTML is empty AND no schemas      | `no-schemas`                | "No schemas available" message  |
 | HTML is empty AND only outdated schemas (Helix 6) | `outdated-schemas` | "No supported schemas available" message |
@@ -77,6 +81,8 @@ A `.json` document (Helix 6) is read as is, without an HTML conversion:
 | Invalid JSON or no `metadata.schemaName`   | `blocked: not-form-content` | "Unsupported resource" |
 | Unknown or outdated `schemaName`           | `blocked: missing-schema` / `outdated-schema` | As for HTML |
 | Otherwise                                  | `ready`                     | Editor                 |
+
+An existing document reads only the schema it names; only a new or empty document reads all the schemas of the site, for the picker. The schema list is cached per site, so a schema created after the first load shows after a reload.
 
 **What's lazy.** `views/editor.js` dynamically imports `array-menu`, `reorder` and the nx2 dialog in `firstUpdated`, which Lit calls after the first render. While the status is `loading`, the editor renders nothing.
 

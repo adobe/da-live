@@ -1,6 +1,6 @@
 import { convertHtmlToJson } from '../../../deps/da-sc-sdk/dist/index.js';
 import { fetchSourceHtml, fetchSourceText } from './da-api.js';
-import { loadSchemas } from './schemas.js';
+import { openSiteSchemas } from './schemas.js';
 import { HTML_EXTENSION, JSON_EXTENSION } from './source.js';
 
 export { convertHtmlToJson };
@@ -54,7 +54,7 @@ function loadErrorToBlocker(result) {
   return { type: 'load-failed' };
 }
 
-function withBase(details, schemas) {
+function withBase(details, schemas = {}) {
   return {
     details,
     schemas,
@@ -62,32 +62,40 @@ function withBase(details, schemas) {
   };
 }
 
-function resolveDocument({ json, schemas, outdated, details }) {
+// An existing document reads only the schema it names, not the other schemas of the site.
+async function resolveDocument({ json, siteSchemas, details }) {
   const schemaName = json?.metadata?.schemaName;
-  if (outdated.has(schemaName)) {
+  const found = schemaName ? await siteSchemas.byName(schemaName) : {};
+  if (found.error) {
+    return {
+      status: 'blocked',
+      blocker: { type: 'load-failed' },
+      ...withBase(details),
+    };
+  }
+  if (found.outdated) {
     return {
       status: 'blocked',
       blocker: { type: 'outdated-schema', schemaName },
       json,
-      ...withBase(details, schemas),
+      ...withBase(details),
     };
   }
-  const schema = schemaName ? schemas[schemaName] : null;
-  if (!schema) {
+  if (!found.schema) {
     return {
       status: 'blocked',
       blocker: { type: 'missing-schema', schemaName: schemaName ?? '' },
       json,
-      ...withBase(details, schemas),
+      ...withBase(details),
     };
   }
 
   return {
     status: 'ready',
     schemaName,
-    schema,
+    schema: found.schema,
     json,
-    ...withBase(details, schemas),
+    ...withBase(details, { [schemaName]: found.schema }),
   };
 }
 
@@ -152,60 +160,62 @@ const SOURCE_FORMATS = {
   },
 };
 
-// `fetchHtml`, `fetchJson` and `fetchSchemas` are injectable for testability;
-// defaults are the production network calls. Tests pass stubs without touching
-// importmaps or stubbing globals.
+/**
+ * Loads the document of the form and the schemas it needs: the one it names, or all the schemas
+ * of the site for a new or empty document.
+ * `fetchHtml`, `fetchJson` and `openSchemas` are injectable for testability; defaults are the
+ * production network calls. Tests pass stubs without touching importmaps or stubbing globals.
+ * @param {object} [options]
+ * @param {object} [options.details] The document.
+ * @param {Function} [options.fetchHtml] Reads an `.html` document.
+ * @param {Function} [options.fetchJson] Reads a `.json` document.
+ * @param {Function} [options.openSchemas] Opens the schemas of the site, see `openSiteSchemas`.
+ * @returns {Promise<object>} The form context.
+ */
 export async function loadFormContext({
   details,
   fetchHtml = fetchSourceHtml,
   fetchJson = fetchSourceText,
-  fetchSchemas = loadSchemas,
+  openSchemas = openSiteSchemas,
 } = {}) {
-  const schemasPromise = fetchSchemas({
-    owner: details?.owner,
-    repo: details?.repo,
-  });
-
   const format = details && SOURCE_FORMATS[details.hlx6 ? JSON_EXTENSION : HTML_EXTENSION];
   if (!format) {
-    const { schemas } = await schemasPromise;
     return {
       status: 'blocked',
       blocker: { type: 'not-document' },
-      ...withBase(details, schemas),
+      ...withBase(details),
     };
   }
 
-  const [siteSchemas, sourceDocument] = await Promise.all([
-    schemasPromise,
-    format.fetch({ details, fetchHtml, fetchJson }),
-  ]);
-  const { schemas, outdated } = siteSchemas;
+  // List the schema folder while the document loads, so the picker of a new document does not
+  // wait for the list after the document.
+  const siteSchemas = openSchemas({ owner: details.owner, repo: details.repo });
+  const sourceDocument = await format.fetch({ details, fetchHtml, fetchJson });
   const isNew = format.missingIsNew && sourceDocument.error && sourceDocument.status === 404;
 
   if (sourceDocument.error && !isNew) {
     return {
       status: 'blocked',
       blocker: loadErrorToBlocker(sourceDocument),
-      ...withBase(details, schemas),
+      ...withBase(details),
     };
   }
 
-  if (siteSchemas.error) {
+  const { empty, blocker, json } = isNew ? EMPTY : format.parse(sourceDocument);
+  if (blocker) {
+    return { status: 'blocked', blocker, ...withBase(details) };
+  }
+  if (!empty) {
+    return resolveDocument({ json, siteSchemas, details });
+  }
+
+  const { schemas, outdated, error } = await siteSchemas.all();
+  if (error) {
     return {
       status: 'blocked',
       blocker: { type: 'load-failed' },
       ...withBase(details, schemas),
     };
   }
-
-  const { empty, blocker, json } = isNew ? EMPTY : format.parse(sourceDocument);
-  if (blocker) {
-    return { status: 'blocked', blocker, ...withBase(details, schemas) };
-  }
-  if (empty) {
-    return emptyDocument({ schemas, outdated, details });
-  }
-
-  return resolveDocument({ json, schemas, outdated, details });
+  return emptyDocument({ schemas, outdated, details });
 }
