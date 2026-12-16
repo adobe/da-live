@@ -1,8 +1,8 @@
 import { LitElement, html, nothing } from 'da-lit';
 import { formatDate } from '../utils.js';
 import { getNx2Api } from '../../../scripts/utils.js';
-import { formatVersions, formatUser } from './helpers.js';
-import { getVersionId } from './version-actions.js';
+import { formatUser } from './helpers.js';
+import { fetchVersions, getVersionId } from './version-actions.js';
 
 export default class DaVersionsBase extends LitElement {
   static properties = {
@@ -17,18 +17,7 @@ export default class DaVersionsBase extends LitElement {
     if (!this.path) return;
     this._loading = true;
     this._versions = null;
-    const { versions } = await getNx2Api();
-    const resp = await versions.list(this.path);
-    if (!resp.ok) {
-      this._loading = false;
-      return;
-    }
-    try {
-      const json = await resp.json();
-      this._versions = formatVersions(json);
-    } catch {
-      this._versions = [];
-    }
+    this._versions = await fetchVersions(this.path);
     this._loading = false;
   }
 
@@ -96,7 +85,7 @@ export default class DaVersionsBase extends LitElement {
         <ul class="da-version-audit-entries">
           ${entry.audits.map((auEntry) => html`
             <li class="da-version-audit-entry">
-              <p class="da-version-time">${auEntry.time}</p>
+              <p class="da-version-time">${auEntry.time}${auEntry.action ? ` · ${auEntry.action}` : ''}</p>
               <div class="da-audit-names">
               ${auEntry.users.map((user) => html`<p>${formatUser(user)}</p>`)}
               </div>

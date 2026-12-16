@@ -362,6 +362,8 @@ describe('version history refresh', () => {
         return Promise.resolve(new Response('', { status: 200 }));
       }
       if (url.includes('/versionlist/refreshorg/refreshsite/')) return respond(url);
+      // Admin log (publish events) is best effort; keep it off the network.
+      if (url.includes('/log/refreshorg/refreshsite/')) return Promise.resolve(new Response('', { status: 404 }));
       return savedFetch(url, opts);
     };
   }

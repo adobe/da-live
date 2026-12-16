@@ -2,17 +2,51 @@ import { DOMSerializer, Y } from 'da-y-wrapper';
 import { aem2doc, getSchema, yDocToProsemirror } from 'da-parser';
 import { formatDate } from '../utils.js';
 import { getNx2Api } from '../../../scripts/utils.js';
-import { formatVersions } from './helpers.js';
+import { AEM_ORIGIN } from '../constants.js';
+import { formatVersions, formatLogEvents } from './helpers.js';
 import { wrapTablesInWrappers } from './compare.js';
 
-// Fetch and format the version list for a document path.
+// shortcut: the admin log is site-wide with no path filter, so only the last
+// 7 days (and at most LOG_MAX_PAGES pages) are scanned; widen if audits need more.
+const LOG_SINCE = '7d';
+const LOG_MAX_PAGES = 10;
+
+// Preview/publish/unpreview/unpublish events for the doc from the admin audit log.
+// Best effort: any failure (no permission, network) yields no events.
+export async function fetchLogEvents(path) {
+  try {
+    const { daFetch, isHlx6, AEM_API } = await getNx2Api();
+    const [, org, site] = path.split('/');
+    const base = await isHlx6(org, site)
+      ? `${AEM_API}/${org}/sites/${site}/log`
+      : `${AEM_ORIGIN}/log/${org}/${site}/main`;
+    const entries = [];
+    let url = `${base}?since=${LOG_SINCE}`;
+    for (let page = 0; url && page < LOG_MAX_PAGES; page += 1) {
+      // eslint-disable-next-line no-await-in-loop
+      const resp = await daFetch({ url });
+      if (!resp.ok) break;
+      // eslint-disable-next-line no-await-in-loop
+      const json = await resp.json();
+      entries.push(...(json.entries ?? []));
+      if (json.links?.next) url = new URL(json.links.next, base).href;
+      else if (json.nextToken) url = `${base}?since=${LOG_SINCE}&nextToken=${encodeURIComponent(json.nextToken)}`;
+      else url = null;
+    }
+    return formatLogEvents(entries, path);
+  } catch {
+    return [];
+  }
+}
+
+// Fetch and format the version list (plus publish log events) for a document path.
 // Returns the formatted array on success, null on network/auth failure.
 export async function fetchVersions(path) {
   try {
     const { versions } = await getNx2Api();
-    const resp = await versions.list(path);
+    const [resp, events] = await Promise.all([versions.list(path), fetchLogEvents(path)]);
     if (!resp.ok) return null;
-    return formatVersions(await resp.json());
+    return formatVersions([...await resp.json(), ...events]);
   } catch {
     return null;
   }
