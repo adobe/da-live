@@ -281,6 +281,50 @@ describe('blocks import: run', () => {
     expect([...pages.keys()]).to.deep.equal(['/index']);
   });
 
+  it('imports Helix documents with exact extensionless page grants and a JSON list grant', async () => {
+    const allowed = new Set(['/library/blocks/hero', '/library/blocks.json']);
+    const checks = [];
+    window.fetch = async (url, opts = {}) => {
+      const href = String(url);
+      if (href.includes('/ping/')) {
+        return new Response('', { headers: { 'x-api-upgrade-available': 'true' } });
+      }
+      if (href.includes('/status/')) {
+        const path = href.split('/status')[1];
+        checks.push(path);
+        return json({ preview: { permissions: allowed.has(path) ? ['read', 'write'] : [] } });
+      }
+      const path = new URL(url).pathname.split('/source')[1];
+      if (opts.method === 'POST') {
+        saves.push({ path, body: opts.body });
+        return new Response('', { status: 200 });
+      }
+      return json({ data: [], ':type': 'sheet' });
+    };
+    const result = await runImport({
+      org: 'heliximport',
+      site: 'exact',
+      listPath: '/library/blocks.json',
+      blocks: [{ name: 'hero' }],
+    });
+    expect(result.imported).to.deep.equal(['Hero']);
+    expect(checks.sort()).to.deep.equal(['/library/blocks.json', '/library/blocks/hero']);
+    expect(saves.map((s) => s.path)).to.deep.equal(['/library/blocks/hero.html', '/library/blocks.json']);
+
+    saves.length = 0;
+    let error;
+    try {
+      await runImport({
+        org: 'heliximport',
+        site: 'exact',
+        listPath: '/library/blocks.json',
+        blocks: [{ name: 'hero' }, { name: 'denied' }],
+      });
+    } catch (e) { error = e; }
+    expect(error?.message).to.include('every destination document');
+    expect(saves).to.have.length(0);
+  });
+
   it('uploads a doc per block and adds them to the list, keeping its other sheets', async () => {
     const htmls = await readPages('o', 's', ['/index']);
     const result = await runImport({ org: 'o', site: 's', listPath: '/docs/library/blocks.json', blocks: [{ name: 'hero' }, { name: 'cards' }, { name: 'broken' }], htmls });

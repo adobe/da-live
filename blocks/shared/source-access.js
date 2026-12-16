@@ -7,8 +7,9 @@ export async function canEditSource(org, site, path) {
     if (!org || !site || !path?.startsWith('/')) throw new TypeError('A source scope and absolute path are required');
     const api = await getNx2Api();
     if (await api.isHlx6(org, site)) {
+      const webPath = path.replace(/\/index\.html$/, '/').replace(/\.html$/, '');
       const response = await api.daFetch({
-        url: `https://api.aem.live/${org}/sites/${site}/status${path}`,
+        url: `https://api.aem.live/${org}/sites/${site}/status${webPath}`,
         opts: { cache: 'no-store' },
       });
       if ([401, 403].includes(response.status)) return false;

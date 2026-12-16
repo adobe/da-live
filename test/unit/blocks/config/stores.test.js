@@ -52,6 +52,34 @@ describe('source edit access', () => {
       expect(await canEditSource('sourceaccess', 'denied', '/file.json')).to.equal(false);
     }
   });
+
+  it('checks HTML writes at their exact web paths without changing other file extensions', async () => {
+    const granted = new Set(['/docs/page', '/docs/', '/', '/data.json', '/logo.svg', '/image.jpg', '/manual.pdf']);
+    window.fetch = async (url) => {
+      const href = String(url);
+      if (href.includes('/ping/')) {
+        return new Response('', { headers: { 'x-api-upgrade-available': 'true' } });
+      }
+      const path = href.split('/status')[1];
+      return new Response(JSON.stringify({ preview: { status: 404, permissions: granted.has(path) ? ['read', 'write'] : [] } }));
+    };
+    for (const path of ['/docs/page.html', '/docs/index.html', '/index.html', '/data.json', '/logo.svg', '/image.jpg', '/manual.pdf']) {
+      // eslint-disable-next-line no-await-in-loop
+      expect(await canEditSource('sourcepaths', 'helix', path), path).to.equal(true);
+    }
+    expect(await canEditSource('sourcepaths', 'helix', '/docs/denied.html')).to.equal(false);
+    expect(await canEditSource('sourcepaths', 'helix', '/denied.json')).to.equal(false);
+  });
+
+  it('keeps DA HTML source paths unchanged', async () => {
+    const sources = [];
+    window.fetch = async (url) => {
+      if (String(url).includes('/source/')) sources.push(new URL(url).pathname);
+      return new Response('', { headers: { 'x-da-actions': 'read,write' } });
+    };
+    expect(await canEditSource('sourcepaths', 'da', '/docs/index.html')).to.equal(true);
+    expect(sources).to.deep.equal(['/source/sourcepaths/da/docs/index.html']);
+  });
 });
 
 // Answers source reads with `sources[path]` (404 when absent) and records every request.
