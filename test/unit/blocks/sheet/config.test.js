@@ -9,7 +9,7 @@ const KEY = 'editor.sheetRichText';
 
 // Each test uses its own org because fetchDaConfigs caches the configs per org and site.
 function mockFetch({
-  org, orgValue, siteValue, configStatus = 200, siteStatus = 200, sheets,
+  org, orgValue, siteValue, configStatus = 200, siteStatus = 200, orgStatus = 200, orgBody, sheets,
 }) {
   const rows = (value) => (value === undefined ? [] : [{ key: KEY, value }]);
   const config = (value) => JSON.stringify(sheets ?? { data: rows(value) });
@@ -20,7 +20,9 @@ function mockFetch({
     if (u.includes(`/config/${org}/site`)) {
       return new Response(siteStatus === 200 ? config(siteValue) : '', { status: siteStatus });
     }
-    if (u.includes(`/config/${org}`)) return new Response(config(orgValue));
+    if (u.includes(`/config/${org}`)) {
+      return new Response(orgStatus === 200 ? orgBody ?? config(orgValue) : '', { status: orgStatus });
+    }
     return new Response('', { status: 404 });
   };
 }
@@ -85,8 +87,34 @@ describe('isRichTextOn', () => {
     expect(await flag('rt-site-fail', { orgValue: 'true', siteStatus: 503 })).to.equal(false);
   });
 
-  it('uses the org value when the site has no config', async () => {
+  it('uses the org value when the site config is missing (404)', async () => {
     expect(await flag('rt-site-missing', { orgValue: 'true', siteStatus: 404 })).to.equal(true);
+  });
+
+  it('uses the site value when the org config cannot be read (403)', async () => {
+    const warnings = [];
+    console.warn = (...args) => warnings.push(args);
+    expect(await flag('rt-site-on-org-403', { siteValue: 'true', orgStatus: 403 })).to.equal(true);
+    expect(warnings).to.deep.equal([]);
+  });
+
+  it('uses the site value when the org config fails to parse', async () => {
+    const rejections = [];
+    const onRejection = (e) => rejections.push(e.reason);
+    window.addEventListener('unhandledrejection', onRejection);
+    const on = await flag('rt-site-on-org-bad', { siteValue: 'true', orgBody: '{' });
+    // Unhandled rejections are reported after the current task
+    await new Promise((resolve) => { setTimeout(resolve); });
+    window.removeEventListener('unhandledrejection', onRejection);
+    expect([on, rejections]).to.deep.equal([true, []]);
+  });
+
+  it('is off with a warning when the site does not set it and the org config cannot be read (403)', async () => {
+    const warnings = [];
+    console.warn = (...args) => warnings.push(args);
+    expect(await flag('rt-site-unset-org-403', { orgStatus: 403 })).to.equal(false);
+    expect(warnings.map(([message]) => message))
+      .to.deep.equal(['Rich text in sheets is off: the config could not be read.']);
   });
 
   it('reads the flag from the data sheet the config editor writes to', async () => {
