@@ -416,11 +416,11 @@ describe('da-preflight publish hook', () => {
       cap = captureStatus();
 
       requestRun(detail);
-      expect(takeParkedRequest()).to.equal(null);
+      expect(takeParkedRequest()).to.equal(undefined);
       await tick();
 
       requestRun(detail);
-      expect(takeParkedRequest()).to.equal(null);
+      expect(takeParkedRequest()).to.equal(undefined);
       await tick();
 
       el.remove();
@@ -465,7 +465,7 @@ describe('da-preflight publish hook', () => {
       expect(el._gateRequestId).to.equal('active');
       expect(el._gatePath).to.equal('/org/site/b.html');
       expect(el._gateSettled).to.equal(false);
-      expect(takeParkedRequest()).to.equal(null);
+      expect(takeParkedRequest()).to.equal(undefined);
     } finally {
       cap?.stop();
       el.remove();
@@ -510,7 +510,7 @@ describe('da-preflight publish hook', () => {
         { path: '/org/site/a.html', status: 'cancelled', requestId: 'parked-a' },
       ]);
       expect(runs).to.deep.equal([{ path: '/b', requestId: undefined }]);
-      expect(takeParkedRequest()).to.equal(null);
+      expect(takeParkedRequest()).to.equal(undefined);
     } finally {
       cap.stop();
       el.remove();

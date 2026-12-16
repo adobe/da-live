@@ -46,15 +46,15 @@ describe('publish hook', () => {
   it('hands the parked request out once', () => {
     requestRun({ paths: [PAGE_PATH], requestId: 'run-2' });
     expect(hook.takePendingRunRequest()).to.deep.equal({ path: PAGE_PATH, requestId: 'run-2' });
-    expect(hook.takePendingRunRequest()).to.equal(null);
+    expect(hook.takePendingRunRequest()).to.equal(undefined);
   });
 
   it('claims only the matching requestId without discarding a newer request', () => {
     requestRun({ paths: [PAGE_PATH], requestId: 'older' });
     requestRun({ paths: ['/org/site/b.html'], requestId: 'newer' });
-    expect(hook.takePendingRunRequest('older')).to.equal(null);
+    expect(hook.takePendingRunRequest('older')).to.equal(undefined);
     expect(hook.takePendingRunRequest('newer')).to.deep.equal({ path: '/org/site/b.html', requestId: 'newer' });
-    expect(hook.takePendingRunRequest()).to.equal(null);
+    expect(hook.takePendingRunRequest()).to.equal(undefined);
   });
 
   it('ignores runs without a requestId or for several pages', () => {
@@ -64,7 +64,7 @@ describe('publish hook', () => {
     requestRun();
     opened.stop();
     expect(opened.events).to.deep.equal([]);
-    expect(hook.takePendingRunRequest()).to.equal(null);
+    expect(hook.takePendingRunRequest()).to.equal(undefined);
   });
 
   it('passes each run request on to subscribers until they unsubscribe', () => {
@@ -85,6 +85,20 @@ describe('publish hook', () => {
     requestRun({ paths: [PAGE_PATH], requestId: 'run-6' });
     unsubscribe();
     expect(claimed).to.deep.equal([{ path: PAGE_PATH, requestId: 'run-6' }]);
+  });
+
+  it('notifies subscribers before opening the panel', () => {
+    const order = [];
+    const unsubscribe = hook.subscribeRunRequest(() => order.push('subscriber'));
+    const onOpen = () => order.push('panel-open');
+    document.addEventListener(PANEL_OPEN, onOpen);
+    try {
+      requestRun({ paths: [PAGE_PATH], requestId: 'run-order' });
+      expect(order).to.deep.equal(['subscriber', 'panel-open']);
+    } finally {
+      document.removeEventListener(PANEL_OPEN, onOpen);
+      unsubscribe();
+    }
   });
 
   it('reports a verdict on the document', () => {
@@ -109,12 +123,13 @@ describe('publish hook', () => {
     requestRun({ paths: [PAGE_PATH], requestId: 'run-9' });
     opened.stop();
     expect(opened.events).to.deep.equal([]);
-    expect(hook.takePendingRunRequest()).to.equal(null);
+    expect(hook.takePendingRunRequest()).to.equal(undefined);
   });
 });
 
 describe('publish hook with Preflight', () => {
   let hashChange;
+  let panel;
   let hook;
   let stop;
 
@@ -122,15 +137,18 @@ describe('publish hook with Preflight', () => {
     ({ publishHook: hook } = await import('../../../../../blocks/shared/preflight/publish-hook.js'));
     await import('../../../../../blocks/shared/preflight/preflight.js');
     ({ hashChange } = await import(`${getNx()}/utils/utils.js`));
+    panel = await import(`${getNx()}/utils/panel.js`);
   });
 
   beforeEach(() => {
     stop = hook.start();
+    panel.setVisiblePanelSections([]);
     hashChange._set({ org: 'org', site: 'site', path: '/a' });
   });
 
   afterEach(() => {
     stop();
+    panel.setVisiblePanelSections([]);
     hashChange._set({});
   });
 
@@ -152,7 +170,7 @@ describe('publish hook with Preflight', () => {
       requestRun({ paths: [PAGE_PATH], requestId: 'h1' });
       document.body.append(el);
       await tick();
-      expect(hook.takePendingRunRequest()).to.equal(null);
+      expect(hook.takePendingRunRequest()).to.equal(undefined);
       expect(evaluations).to.equal(1);
       expect(reported.events).to.deep.equal([{ path: PAGE_PATH, status: 'success', requestId: 'h1' }]);
     } finally {
@@ -169,10 +187,44 @@ describe('publish hook with Preflight', () => {
       await tick();
       reported = captureEvents(STATUS);
       requestRun({ paths: [PAGE_PATH], requestId: 'h2' });
-      expect(hook.takePendingRunRequest()).to.equal(null);
+      expect(hook.takePendingRunRequest()).to.equal(undefined);
       await tick();
       expect(reported.events).to.deep.equal([{ path: PAGE_PATH, status: 'fail', requestId: 'h2' }]);
     } finally {
+      reported?.stop();
+      el.remove();
+    }
+  });
+
+  it('evaluates once when publishing after navigation while the tools panel is closed', async () => {
+    panel.setVisiblePanelSections(['tools']);
+    const evaluatedPaths = [];
+    const el = createPreflight(async ({ path }) => {
+      evaluatedPaths.push(path);
+      return { failed: 0 };
+    });
+    const onPanelOpen = ({ detail }) => {
+      if (detail?.section === 'tools') {
+        panel.setVisiblePanelSections(['tools']);
+      }
+    };
+    document.addEventListener(PANEL_OPEN, onPanelOpen);
+    let reported;
+    try {
+      document.body.append(el);
+      await tick();
+      panel.setVisiblePanelSections([]);
+      hashChange._set({ org: 'org', site: 'site', path: '/b' });
+      await tick();
+      reported = captureEvents(STATUS);
+
+      requestRun({ paths: ['/org/site/b.html'], requestId: 'h3' });
+      await tick();
+
+      expect(evaluatedPaths).to.deep.equal(['/a', '/b']);
+      expect(reported.events).to.deep.equal([{ path: '/org/site/b.html', status: 'success', requestId: 'h3' }]);
+    } finally {
+      document.removeEventListener(PANEL_OPEN, onPanelOpen);
       reported?.stop();
       el.remove();
     }
