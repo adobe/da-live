@@ -1,6 +1,6 @@
 import { LitElement, html, nothing } from 'da-lit';
 import { getNx, getNx2 } from '../../../../scripts/utils.js';
-import { canEditOrgConfig } from '../../../shared/utils.js';
+import { getSettingsAccess } from '../../../shared/utils.js';
 import { getSettingsMenuItems } from '../shared/settings-menu.js';
 
 await import(`${getNx()}/blocks/shared/switch/switch.js`);
@@ -30,7 +30,7 @@ export default class DaBrowseHeader extends LitElement {
     cardSize: { type: String },
     _appearanceOpen: { state: true },
     _sortOpen: { state: true },
-    _canEditOrgConfig: { state: true },
+    _settingsAccess: { state: true },
     typesFilterState: { attribute: false },
     sortState: { attribute: false },
     searchState: { attribute: false },
@@ -46,10 +46,10 @@ export default class DaBrowseHeader extends LitElement {
     const { org, site } = this.details ?? {};
     const previous = changed.get('details');
     if (org === previous?.org && site === previous?.site) return;
-    this._canEditOrgConfig = false;
-    this._orgConfigCheck = canEditOrgConfig(org, site).then((canEdit) => {
+    this._settingsAccess = {};
+    this._settingsCheck = getSettingsAccess(org, site).then((access) => {
       if (this.details?.org === org && this.details?.site === site) {
-        this._canEditOrgConfig = canEdit;
+        this._settingsAccess = access;
       }
     });
   }
@@ -150,7 +150,7 @@ export default class DaBrowseHeader extends LitElement {
   renderSettingsActions() {
     if (!this.details?.org || this.details.path) return nothing;
     const { org, site } = this.details;
-    const items = getSettingsMenuItems({ org, site, canEditOrgConfig: this._canEditOrgConfig });
+    const items = getSettingsMenuItems({ org, site, ...this._settingsAccess });
     const label = `${site ? 'Site' : 'Org'} Settings`;
     return html`
       <nx-menu class="browse-settings-menu" size="m" placement="auto" .items=${items}
