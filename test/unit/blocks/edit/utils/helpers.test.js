@@ -1,7 +1,7 @@
 import { readFile } from '@web/test-runner-commands';
 import { expect } from '@esm-bundle/chai';
 import { DOMSerializer, Y } from 'da-y-wrapper';
-import { aem2doc, getSchema, yDocToProsemirror } from 'da-parser';
+import { aem2doc, doc2aem, getSchema, yDocToProsemirror } from 'da-parser';
 
 const { setNx } = await import('../../../../../scripts/utils.js');
 setNx('/test/fixtures/nx', { hostname: 'example.com' });
@@ -24,10 +24,7 @@ const {
   htmlToProse,
 } = await import('../../../../../blocks/edit/utils/helpers.js');
 
-const {
-  saveToAem,
-  saveDaVersion,
-} = await import('../../../../../blocks/shared/utils.js');
+const { saveToAem } = await import('../../../../../blocks/shared/utils.js');
 
 // Skip the api.js hlx6 upgrade probe so source/config URLs stay on DA_ADMIN.
 const skipPing = (handler) => async (url, opts) => {
@@ -80,6 +77,22 @@ describe('aem2doc', () => {
     // The third section's block content is preserved in table structure
     const tables = document.querySelectorAll('table');
     expect(tables.length).to.be.greaterThan(0);
+  });
+
+  it('Keeps image focal point data attributes', () => {
+    const html = '<body><header></header><main><div><p><img src="/a.png" data-focal-x="25.00" data-focal-y="15.00"></p></div></main><footer></footer></body>';
+    const ydoc = new Y.Doc();
+    aem2doc(html, ydoc);
+    const schema = getSchema();
+    const images = [];
+    yDocToProsemirror(schema, ydoc).descendants((node) => {
+      if (node.type === schema.nodes.image) images.push(node.attrs);
+    });
+    expect(images).to.have.lengthOf(1);
+    expect(images[0]).to.include({ dataFocalX: '25.00', dataFocalY: '15.00' });
+    const result = doc2aem(ydoc);
+    expect(result).to.contain('data-focal-x="25.00"');
+    expect(result).to.contain('data-focal-y="15.00"');
   });
 });
 
@@ -744,59 +757,6 @@ describe('saveDaConfig', () => {
   });
 });
 
-describe('saveDaVersion', () => {
-  let savedFetch;
-  beforeEach(() => { savedFetch = window.fetch; });
-  afterEach(() => { window.fetch = savedFetch; });
-
-  it('POSTs the label as a JSON body and swallows errors', async () => {
-    let captured;
-    window.fetch = (url, opts) => {
-      captured = { url, opts };
-      return Promise.resolve(new Response('', { status: 200 }));
-    };
-    await saveDaVersion('/org/site/page', 'My Label');
-    expect(captured.url).to.contain('/versionsource/org/site/page');
-    expect(captured.opts.method).to.equal('POST');
-    expect(captured.opts.body).to.equal(JSON.stringify({ label: 'My Label' }));
-  });
-
-  it('Defaults the label to "Published"', async () => {
-    let captured;
-    window.fetch = (url, opts) => {
-      captured = { url, opts };
-      return Promise.resolve(new Response('', { status: 200 }));
-    };
-    await saveDaVersion('/org/site/page');
-    expect(captured.opts.body).to.equal(JSON.stringify({ label: 'Published' }));
-  });
-
-  it('Sends comment as a query param with no body on hlx6', async () => {
-    let captured;
-    window.fetch = (url, opts) => {
-      const u = String(url);
-      // The hlx6 upgrade probe — advertise the upgrade so the call routes to AEM.
-      if (u.startsWith('https://admin.hlx.page/ping')) {
-        return Promise.resolve(new Response('', {
-          status: 200,
-          headers: { 'x-api-upgrade-available': 'da-admin' },
-        }));
-      }
-      captured = { url: u, opts };
-      return Promise.resolve(new Response('', { status: 201 }));
-    };
-    try {
-      await saveDaVersion('/hlx6org/hlx6site/page', 'My Label');
-      expect(captured.url).to.contain('/hlx6org/sites/hlx6site/source/page/.versions');
-      expect(captured.url).to.contain('comment=My+Label');
-      expect(captured.opts.method).to.equal('POST');
-      expect(captured.opts.body).to.equal(undefined);
-    } finally {
-      window.localStorage.removeItem('hlx6-upgrade');
-    }
-  });
-});
-
 describe('debounce', () => {
   it('Calls the function only once within the wait window', async () => {
     let calls = 0;
@@ -846,5 +806,33 @@ describe('htmlToProse', () => {
     expect(result.dom).to.be.instanceOf(HTMLElement);
     expect(result.dom.textContent).to.contain('Hello');
     expect(result.ydoc).to.exist;
+  });
+});
+
+describe('link-image (data-edit-as) parsing', () => {
+  const src = 'https://delivery-p1.adobeaemcloud.com/adobe/assets/urn:aaid:aem:1/as/hero.jpg';
+  const html = `<body><main><div><p><a href="${src}" title="Hero alt" data-edit-as="image">${src}</a></p></div></main></body>`;
+
+  const findImage = (ydoc) => {
+    const pmDoc = yDocToProsemirror(getSchema(), ydoc);
+    let image;
+    pmDoc.descendants((node) => {
+      if (node.type.name === 'image') image = node;
+    });
+    return image;
+  };
+
+  it('loads a saved link-image anchor as an image node with editAs', () => {
+    const { ydoc } = htmlToProse(html);
+    const image = findImage(ydoc);
+    expect(image, 'anchor should parse as an image node').to.exist;
+    expect(image.attrs.editAs).to.equal('image');
+  });
+
+  it('saves a link-image back as the same anchor', () => {
+    const { ydoc } = htmlToProse(html);
+    const saved = doc2aem(ydoc);
+    expect(saved).to.contain(`<a href="${src}" title="Hero alt" data-edit-as="image">${src}</a>`);
+    expect(saved).to.not.contain('<img');
   });
 });

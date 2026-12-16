@@ -14,6 +14,11 @@ html:has(aside.panel[data-position="after"]:not([hidden])) ew-canvas-header::par
   display: none;
 }
 
+html:has(ew-canvas-header[has-conflicts]) aside.panel[data-position="before"] {
+  pointer-events: none;
+  opacity: 0.45;
+}
+
 .fragment-content:has(nx-chat) {
   height: 100%;
 
@@ -40,6 +45,10 @@ nx-chat {
   height: calc(100vh - var(--ew-canvas-header-height) - var(--s2-nav-height) - 2px);
 }
 
+.ew-comparison-host {
+  position: relative;
+}
+
 ew-editor-doc {
   display: block;
   flex: 1;
@@ -64,7 +73,5 @@ ew-editor-wysiwyg[hidden] {
   align-items: center;
   justify-content: center;
   flex: 1;
-  color: light-dark(#555, #aaa);
-  font: var(--nx-font-body, 14px/1.4 system-ui, sans-serif);
 }
 

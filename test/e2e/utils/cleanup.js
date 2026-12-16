@@ -14,6 +14,9 @@ import { getTestResourceAge } from './page.js';
 
 const DA_ADMIN = 'https://admin.da.live';
 const AEM_API = 'https://api.aem.live';
+const MS_PER_HOUR = 60 * 60 * 1000;
+
+export const FORM_SCHEMAS_FOLDER = '/.da/forms/schemas';
 
 // Same discriminator the rest of the suite already uses
 // (test.skip(TEST_SITE !== 'da-status', ...)).
@@ -26,19 +29,21 @@ export function parseTestUrl(url) {
 
 export const DELETE_CONCURRENCY = 5;
 
-export async function mapWithConcurrency(items, limit, fn) {
-  const results = new Array(items.length);
-  let next = 0;
+export async function mapWithConcurrency(iterable, limit, fn) {
+  const iterator = iterable[Symbol.asyncIterator]();
+  let count = 0;
   async function worker() {
-    while (next < items.length) {
-      const i = next;
-      next += 1;
+    for (;;) {
       // eslint-disable-next-line no-await-in-loop
-      results[i] = await fn(items[i], i);
+      const { value, done } = await iterator.next();
+      if (done) return;
+      count += 1;
+      // eslint-disable-next-line no-await-in-loop
+      await fn(value);
     }
   }
-  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
-  return results;
+  await Promise.all(Array.from({ length: limit }, worker));
+  return count;
 }
 
 function buildSourceUrl(org, site, path) {
@@ -51,6 +56,63 @@ function buildListUrl(org, site, path) {
   if (!IS_HLX6_SITE) return `${DA_ADMIN}/list/${org}/${site}${path}`;
   const slashed = path.endsWith('/') ? path : `${path}/`;
   return buildSourceUrl(org, site, slashed);
+}
+
+/**
+ * Returns the time before which a test resource counts as stale.
+ *
+ * @param {number} minHours - Minimum age in hours for a resource to count as stale
+ * @returns {number} The cutoff in milliseconds since the epoch
+ */
+function getStaleCutoff(minHours) {
+  return Date.now() - MS_PER_HOUR * minHours;
+}
+
+/**
+ * Lists the immediate children of a folder. Makes a single list request and
+ * does not follow pagination.
+ *
+ * @param {import('@playwright/test').Page} page - Page whose request context calls the API
+ * @param {string} authHeader - Bearer token sent as the Authorization header
+ * @param {string} org - DA organization that owns the site
+ * @param {string} site - DA site the tests write to
+ * @param {string} path - Folder path relative to the site
+ * @returns {Promise<Array<{ name: string, isFolder: boolean }>>} The children
+ *   with file names stripped of their extension, or an empty array when the
+ *   request fails
+ */
+async function listChildren(page, authHeader, org, site, path) {
+  const headers = { Authorization: authHeader };
+  if (IS_HLX6_SITE) {
+    headers['x-content-source-authorization'] = authHeader;
+  }
+
+  const url = buildListUrl(org, site, path);
+  const response = await page.request.get(url, { headers, failOnStatusCode: false });
+  if (!response.ok()) {
+    console.warn(`listChildren: list failed (${response.status()}) for ${path}`);
+    return [];
+  }
+
+  const items = await response.json().catch(() => []);
+  if (!Array.isArray(items)) {
+    return [];
+  }
+
+  return items
+    .map((item) => {
+      const rawName = item.name ?? item.path?.split('/').pop();
+      if (!rawName) {
+        return null;
+      }
+
+      const isFolder = IS_HLX6_SITE ? rawName.endsWith('/') : !item.ext;
+      // hlx6 lists file names with their extension and da-admin without.
+      // deleteResource adds the extension back.
+      const name = isFolder ? rawName.replace(/\/$/, '') : rawName.replace(/\.\w+$/, '');
+      return { name, isFolder };
+    })
+    .filter(Boolean);
 }
 
 /**
@@ -67,42 +129,81 @@ export async function deleteResource(page, authHeader, org, site, path, opts = {
   return page.request.delete(url, { headers, failOnStatusCode: false });
 }
 
-export async function listOldTestResources(page, authHeader, org, site, path, minHours) {
-  const cutoff = Date.now() - (1000 * 60 * 60 * minHours);
-  const stale = [];
-  const listUrl = buildListUrl(org, site, path);
-  let token;
-  // Same 500-iteration safety cap as da-list.js's loadAllPages(), so a runaway
-  // continuation token can't spin forever.
-  for (let i = 0; i < 500; i += 1) {
-    const headers = { Authorization: authHeader };
-    if (IS_HLX6_SITE) headers['x-content-source-authorization'] = authHeader;
-    if (token) headers['da-continuation-token'] = token;
+export function MARKER_DOC(branch, sha, iso) {
+  return `<body><header></header><main><div><p>Playwright run marker</p><ul><li>branch: ${branch}</li><li>commit: ${sha}</li><li>started: ${iso}</li></ul></div></main><footer></footer></body>`;
+}
 
-    // eslint-disable-next-line no-await-in-loop
-    const resp = await page.request.get(listUrl, { headers, failOnStatusCode: false });
-    if (!resp.ok()) {
-      // Surface this instead of quietly returning no stragglers - a failed list
-      // call and an empty folder look identical to the caller otherwise.
-      if (i === 0) console.warn(`listOldTestResources: list failed (${resp.status()}) for ${listUrl}`);
-      break;
-    }
-
-    // eslint-disable-next-line no-await-in-loop
-    const items = await resp.json().catch(() => []);
-    if (Array.isArray(items)) {
-      items.forEach((item) => {
-        const rawName = item.name ?? item.path?.split('/').pop();
-        if (!rawName) return;
-        const isFolder = IS_HLX6_SITE ? rawName.endsWith('/') : !item.ext;
-        const name = isFolder ? rawName.replace(/\/$/, '') : rawName;
-        const age = getTestResourceAge(name);
-        if (age && age < cutoff) stale.push({ path: `${path}/${name}`, isFolder });
-      });
-    }
-
-    token = resp.headers()['da-continuation-token'];
-    if (!token) break;
+/**
+ * Creates a page directly via the admin API. da-admin takes a multipart `data`
+ * field; hlx6 takes the raw body with a Content-Type header.
+ */
+export async function createResource(page, authHeader, org, site, path, body, opts = {}) {
+  const resourcePath = `${path}${opts.ext ?? '.html'}`;
+  const url = buildSourceUrl(org, site, resourcePath);
+  const headers = { Authorization: authHeader };
+  if (IS_HLX6_SITE) headers['x-content-source-authorization'] = authHeader;
+  if (IS_HLX6_SITE) {
+    headers['Content-Type'] = 'text/html';
+    return page.request.post(url, { headers, data: body, failOnStatusCode: false });
   }
-  return stale;
+  return page.request.post(url, {
+    headers,
+    multipart: { data: { name: 'index.html', mimeType: 'text/html', buffer: Buffer.from(body, 'utf-8') } },
+    failOnStatusCode: false,
+  });
+}
+
+/**
+ * Lists the run folders in `/tests` whose newest run marker is older than
+ * minHours. Folders without a parseable `pw-run-*-marker` file are skipped.
+ *
+ * @param {import('@playwright/test').Page} page - Page whose request context calls the API
+ * @param {string} authHeader - Bearer token sent as the Authorization header
+ * @param {string} org - DA organization that owns the site
+ * @param {string} site - DA site the tests write to
+ * @param {number} minHours - Minimum age in hours for a run folder to count as stale
+ * @yields {{ path: string, isFolder: true }} Each stale run folder, with its
+ *   path relative to the site
+ */
+export async function* listStaleRunFolders(page, authHeader, org, site, minHours) {
+  const cutoff = getStaleCutoff(minHours);
+  const folders = (await listChildren(page, authHeader, org, site, '/tests'))
+    .filter((child) => child.isFolder && child.name.startsWith('pw-'));
+  // eslint-disable-next-line no-restricted-syntax
+  for (const folder of folders) {
+    const folderPath = `/tests/${folder.name}`;
+    // eslint-disable-next-line no-await-in-loop
+    const children = await listChildren(page, authHeader, org, site, folderPath);
+    const markerCreationTimes = children
+      .filter((child) => /^pw-run-\w+-marker$/.test(child.name))
+      .map((child) => getTestResourceAge(child.name))
+      .filter((createdAt) => createdAt !== null);
+    const isStale = markerCreationTimes.length > 0 && Math.max(...markerCreationTimes) < cutoff;
+    if (isStale) {
+      yield { path: folderPath, isFolder: true };
+    }
+  }
+}
+
+/**
+ * Lists the test files directly inside a folder whose name timestamp is older
+ * than minHours.
+ *
+ * @param {import('@playwright/test').Page} page - Page whose request context calls the API
+ * @param {string} authHeader - Bearer token sent as the Authorization header
+ * @param {string} org - DA organization that owns the site
+ * @param {string} site - DA site the tests write to
+ * @param {string} folderPath - Folder to list, such as `/.da/forms/schemas`
+ * @param {number} minHours - Minimum age in hours for a file to count as stale
+ * @yields {{ path: string, isFolder: false }} Each stale file, with its path
+ *   relative to the site and without an extension
+ */
+export async function* listStaleTestFiles(page, authHeader, org, site, folderPath, minHours) {
+  const cutoff = getStaleCutoff(minHours);
+  const children = await listChildren(page, authHeader, org, site, folderPath);
+  const staleFiles = children.filter(({ name, isFolder }) => {
+    const createdAt = getTestResourceAge(name);
+    return !isFolder && name.startsWith('pw-') && createdAt !== null && createdAt < cutoff;
+  });
+  yield* staleFiles.map(({ name }) => ({ path: `${folderPath}/${name}`, isFolder: false }));
 }

@@ -2,7 +2,8 @@ import { DA_ORIGIN, CON_ORIGIN, DA_ETC_ORIGIN, getLivePreviewUrl, AEM_ORIGIN } f
 import { getNx, getNx2Api } from '../../scripts/utils.js';
 
 const DA_ORIGINS = ['https://da.live', 'https://da.page', 'https://admin.da.live', 'https://admin.da.page', 'https://stage-admin.da.live', 'https://content.da.live', 'http://localhost:8787'];
-const AEM_ORIGINS = ['https://admin.hlx.page', 'https://admin.aem.live'];
+const AEM_API_ORIGIN = 'https://api.aem.live';
+const AEM_ORIGINS = ['https://admin.hlx.page', 'https://admin.aem.live', AEM_API_ORIGIN];
 const ETC_ORIGINS = ['https://stage-content.da.live', 'https://helix-snapshot-scheduler-ci.adobeaem.workers.dev', 'https://helix-snapshot-scheduler-prod.adobeaem.workers.dev'];
 const ALLOWED_TOKEN = [...DA_ORIGINS, ...AEM_ORIGINS, ...ETC_ORIGINS];
 
@@ -128,21 +129,6 @@ export function etcFetch(href, api, options) {
   return fetch(url, opts);
 }
 
-export async function aemAdmin(path, api, method = 'POST') {
-  const [owner, repo, ...parts] = path.slice(1).split('/');
-  const name = parts.pop() || repo || owner;
-  parts.push(name.replace('.html', ''));
-  const aemUrl = `https://admin.hlx.page/${api}/${owner}/${repo}/main/${parts.join('/')}`;
-  const resp = await daFetch(aemUrl, { method });
-  if (method === 'DELETE' && resp.status === 204) return {};
-  if (!resp.ok) return undefined;
-  try {
-    return resp.json();
-  } catch {
-    return undefined;
-  }
-}
-
 /* eslint-disable max-len */
 /**
  * [admin] Unable to preview '.../page.md': source contains large image: error fetching resource at http.../hello: Image 1 exceeds allowed limit of 10.00MB
@@ -168,9 +154,12 @@ export function parseAemError(xError) {
   return xError.replace('[admin] ', '');
 }
 
-// `action` is the admin API namespace: 'preview' or 'live' (the latter is the
-// admin API's name for publish). Routes through nx's `aem` API, which detects
-// HLX6 vs legacy (via isHlx6) and calls the correct endpoint for the org/site.
+/**
+ * Publishes or previews a path via AEM.
+ * @param {string} path - The path to save.
+ * @param {'live'|'preview'} action - 'live' publishes, anything else previews.
+ * @returns {Promise<object>} The AEM response body, or an { error } object on failure.
+ */
 export async function saveToAem(path, action) {
   const { aem } = await getNx2Api();
   const aemPath = path.toLowerCase();
@@ -200,16 +189,18 @@ export async function getExistingSchedule(org, site, path) {
   }
 }
 
-export async function saveDaVersion(pathname, label = 'Published') {
-  try {
-    const { versions } = await getNx2Api();
-    await versions.create(pathname, { comment: label });
-  } catch {
-    // eslint-disable-next-line no-console
-    console.log(`Error creating auto version (${label}).`);
-  }
-}
-
+/**
+ * Runs the preview-then-publish flow for a path. Always previews first;
+ * when publishing, checks for an existing snapshot schedule unless skipped
+ * and lets the caller decide whether to proceed via `opts.onScheduled`.
+ * @param {string} path - The path to act on.
+ * @param {'preview'|'live'} action - 'preview' stops after preview; 'live' also publishes.
+ * @param {object} [opts]
+ * @param {boolean} [opts.skipSchedule] - Skip the existing-schedule check before publishing.
+ * @param {(schedule: object) => Promise<boolean>|boolean} [opts.onScheduled] - Called with the
+ *   existing schedule when one is found; return true to proceed with publish anyway.
+ * @returns {Promise<object>} The AEM response, `{ cancelled: true }`, or an `{ error }` object.
+ */
 export async function aemAction(path, action, opts = {}) {
   const previewJson = await saveToAem(path, 'preview');
   if (previewJson.error) return previewJson;
@@ -226,7 +217,10 @@ export async function aemAction(path, action, opts = {}) {
   }
 
   const liveJson = await saveToAem(path, 'live');
-  if (liveJson.error) return { ...liveJson, error: { ...liveJson.error, action: 'publish' } };
+  if (liveJson.error) {
+    const message = liveJson.error.message.replace(/ live$/, ' publish');
+    return { ...liveJson, error: { ...liveJson.error, action: 'publish', message } };
+  }
   return liveJson;
 }
 
@@ -245,17 +239,19 @@ export async function saveToDa({ path, formData, blob, props, preview = false })
   const daResp = await daFetch(`${DA_ORIGIN}/source${path}`, opts);
   if (!daResp.ok) return undefined;
   if (!preview) return undefined;
-  return aemAdmin(path, 'preview');
+  return aemAction(path, 'preview');
 }
 
 export const getSheetByIndex = (json, index = 0) => {
+  if (!json) return undefined;
   if (json[':type'] !== 'multi-sheet') {
     return json.data;
   }
-  return json[Object.keys(json)[index]]?.data;
+  return json[json[':names']?.[index]]?.data;
 };
 
 export const getSheetByName = (json, name) => {
+  if (!json) return undefined;
   if (json[':type'] !== 'multi-sheet') {
     return json[':sheetname'] === name ? json.data : undefined;
   }
@@ -263,6 +259,15 @@ export const getSheetByName = (json, name) => {
 };
 
 export const getFirstSheet = (json) => getSheetByIndex(json, 0);
+
+export function getEditorConfigs(configs) {
+  const rows = configs.filter(Boolean).reverse().flatMap((config) => getFirstSheet(config) || []);
+  return {
+    editorConfs: rows.filter(({ key }) => key === 'editor.path').map(({ value }) => value),
+    hidePublishConfs: rows.filter(({ key }) => key === 'editor.hidePublish').map(({ value }) => value),
+    enforcePreflight: rows.some(({ key, value }) => key === 'editor.enforcePreflight' && `${value}`.toLowerCase() === 'true'),
+  };
+}
 
 export function isValidHref(href) {
   if (typeof href !== 'string' || !href) return false;
@@ -284,6 +289,30 @@ export function getPostMessageTargetOrigin(url, fallback = '/') {
   }
 }
 
+/** True for the requestId an SDK request carries when it expects an `sdkResponse`. */
+export function isRequestId(value) {
+  return typeof value === 'string' && value.length > 0 && value.length <= 100;
+}
+
+/**
+ * Answers a plugin's getSelection request. Requests with a requestId get an `sdkResponse` on the
+ * port; older SDK copies send none and still get `sendSelection` on window or `error` on the port.
+ */
+export function replyToGetSelection({
+  port, target, targetOrigin, requestId, html, error,
+}) {
+  if (isRequestId(requestId)) {
+    const result = html ? { ok: true, html } : { ok: false, error };
+    port.postMessage({ action: 'sdkResponse', requestId, result });
+    return;
+  }
+  if (html) {
+    target.postMessage({ action: 'sendSelection', details: html }, targetOrigin);
+    return;
+  }
+  port.postMessage({ action: 'error', details: error });
+}
+
 export async function contentLogin(owner, repo) {
   try {
     const { accessToken } = await initIms();
@@ -297,16 +326,19 @@ export async function contentLogin(owner, repo) {
   }
 }
 
-export async function livePreviewLogin(owner, repo) {
+export async function livePreviewLogin(owner, repo, branch = 'main', getUrl = getLivePreviewUrl) {
   try {
-    const { accessToken } = await initIms();
-    await fetch(`${getLivePreviewUrl(owner, repo)}/gimme_cookie`, {
+    const token = await getAuthToken();
+    if (!token) return false;
+    const resp = await fetch(`${getUrl(owner, repo, branch)}/gimme_cookie`, {
       credentials: 'include',
-      headers: { Authorization: `Bearer ${accessToken.token}` },
+      headers: { Authorization: `Bearer ${token}` },
     });
+    return resp.ok;
   } catch (e) {
     // eslint-disable-next-line no-console
     console.warn('Live Preview Login failed', e);
+    return false;
   }
 }
 
@@ -339,41 +371,156 @@ export async function checkLockdownImages(owner) {
   }
 }
 
+const configPermissions = new WeakMap();
+
+export function getConfigPermissions(config) {
+  return config && typeof config === 'object' ? configPermissions.get(config) : undefined;
+}
+
+/**
+ * Fetches org and (optionally) site configs, caching the in-flight/resolved
+ * promises by path so repeated calls for the same org/site reuse one request
+ * instead of firing duplicate fetches.
+ * @param {object} params
+ * @param {string} params.org - The org to fetch config for.
+ * @param {string} [params.site] - The site to also fetch config for.
+ * @returns {Promise[]} `[orgConfigPromise]`, or `[orgConfigPromise, siteConfigPromise]`
+ *   when `site` is given (the org promise resolves to null for hlx6);
+ *   `[Promise.resolve(null)]` when `org` is missing.
+ */
 export const fetchDaConfigs = (() => {
   const configCache = {};
 
-  const fetchConfig = async (pathname) => {
-    const resp = await daFetch(`${DA_ORIGIN}/config${pathname}/`);
-    if (!resp.ok) return { error: `Error loading ${pathname}`, status: resp.status };
-    return resp.json();
+  const fetchConfig = async (org, site) => {
+    const { config: configApi } = await getNx2Api();
+    const resp = await configApi.get({ org, site });
+    const pathname = site ? `/${org}/${site}` : `/${org}`;
+    const result = resp.ok
+      ? await resp.json()
+      : { error: `Error loading ${pathname}`, status: resp.status };
+    // Not on the config itself: org configs have a `permissions` sheet.
+    if (result && typeof result === 'object') configPermissions.set(result, resp.permissions);
+    return result;
+  };
+
+  const cacheConfig = (key, org, site) => {
+    configCache[key] = fetchConfig(org, site).then(
+      (result) => {
+        if (result.error) delete configCache[key];
+        return result;
+      },
+      (error) => {
+        delete configCache[key];
+        throw error;
+      },
+    );
+    return configCache[key];
+  };
+
+  const fetchOrgConfig = async (org, site) => {
+    if (site) {
+      const { isHlx6 } = await getNx2Api();
+      if (await isHlx6(org, site)) return null;
+    }
+    configCache[`/${org}`] ??= cacheConfig(`/${org}`, org);
+    return configCache[`/${org}`];
   };
 
   return ({ org, site }) => {
     if (!org) return [Promise.resolve(null)];
 
-    // Set the org config promise if it does not exist
-    configCache[`/${org}`] ??= fetchConfig(`/${org}`);
+    const orgConfig = fetchOrgConfig(org, site);
 
     if (site) {
       // Set the site config promise if it does not exist
-      configCache[`/${org}/${site}`] ??= fetchConfig(`/${org}/${site}`);
+      configCache[`/${org}/${site}`] ??= cacheConfig(`/${org}/${site}`, org, site);
     }
 
     // return array of cached configs (org = 0, site = 1)
-    const configs = [configCache[`/${org}`]];
+    const configs = [orgConfig];
     if (site) configs.push(configCache[`/${org}/${site}`]);
 
     return configs;
   };
 })();
 
+export const fetchConfigBusOptions = (() => {
+  const inFlight = {};
+  const ttl = 15 * 60 * 1000;
+
+  const fetchOptions = async (org, site) => {
+    const url = `${AEM_API_ORIGIN}/${org}/sites/${site}/config.json`;
+    const opts = { method: 'GET', credentials: 'include' };
+    const resp = await daFetch(url, opts);
+    if (!resp.ok) throw new Error('Error loading site configuration');
+    const config = await resp.json();
+    const { version } = config.features?.rendering ?? {};
+    if (version !== undefined) return { legacySectionMetadata: !(version >= 2) };
+
+    return { legacySectionMetadata: !(new Date(config.created) >= new Date('2026-05-01')) };
+  };
+
+  return ({ org, site }) => {
+    if (!org || !site) return Promise.resolve({ legacySectionMetadata: false });
+    const path = `/${org}/${site}`;
+    const key = `da-rendering-v2:${path}`;
+    try {
+      const cached = JSON.parse(localStorage.getItem(key));
+      if (typeof cached?.enabled === 'boolean'
+        && Number.isFinite(cached.expiresAt) && cached.expiresAt > Date.now()) {
+        return Promise.resolve({ legacySectionMetadata: !cached.enabled });
+      }
+    } catch { /* Invalid or unavailable storage must not block preview rendering. */ }
+
+    inFlight[path] ??= fetchOptions(org, site)
+      .then((options) => {
+        try {
+          localStorage.setItem(key, JSON.stringify({
+            enabled: !options.legacySectionMetadata,
+            expiresAt: Date.now() + ttl,
+          }));
+        } catch { /* Caching is optional when storage is unavailable or full. */ }
+        return options;
+      })
+      .catch(() => ({ legacySectionMetadata: false }))
+      .finally(() => { delete inFlight[path]; });
+    return inFlight[path];
+  };
+})();
+
+/** Checks legacy org-config or hlx6 site-config write access for the Permissions action. */
+export async function canEditOrgConfig(org, site) {
+  try {
+    const hlx6 = site && await getNx2Api().then(({ isHlx6 }) => isHlx6(org, site));
+    const configs = fetchDaConfigs({ org, site: hlx6 ? site : undefined });
+    const config = await configs[hlx6 ? 1 : 0];
+    if (config?.error && config.status !== 404) return false;
+    return !!getConfigPermissions(config)?.includes('write');
+  } catch (error) {
+    // eslint-disable-next-line no-console
+    console.warn('Could not check config permissions', error);
+    return false;
+  }
+}
+
 export const getSidekickConfig = (() => {
   const configCache = {};
 
+  // HLX6 sites serve sidekick config from api.aem.live; legacy DA sites
+  // still use the admin.hlx.page sidekick endpoint.
   const fetchConfig = async (org, site) => {
-    const aemPath = `/${org}/${site}/config.json`;
-
-    return aemAdmin(aemPath, 'sidekick', 'GET');
+    const { isHlx6 } = await getNx2Api();
+    const hlx6 = await isHlx6(org, site);
+    const url = hlx6
+      ? `${AEM_API_ORIGIN}/${org}/sites/${site}/sidekick`
+      : `${AEM_ORIGIN}/sidekick/${org}/${site}/main/config.json`;
+    const resp = await daFetch(url, { method: 'GET' });
+    if (!resp.ok) return undefined;
+    try {
+      return await resp.json();
+    } catch {
+      return undefined;
+    }
   };
 
   return ({ org, site }) => {
@@ -417,6 +564,23 @@ export function formatDate(timestamp) {
   return { date, time };
 }
 
+export const NOT_PERMITTED_HINT = 'Please make sure you are logged in with the correct user and have selected the right Adobe org.';
+
+export function openProfileMenu({ navSelector = 'nx-nav', profileSelector = 'nx-profile' } = {}) {
+  const nav = document.querySelector(navSelector);
+  const profile = nav?.shadowRoot?.querySelector(profileSelector);
+  const menu = profile?.shadowRoot?.querySelector('[popover]');
+  if (!menu?.showPopover) return false;
+  if (!menu.matches(':popover-open')) menu.showPopover();
+  // Programmatic showPopover() has no invoker, so focus stays on the page and
+  // Tab skips the menu. Move focus in — preferring the org switcher, since the
+  // not-permitted hint is usually resolved by picking another org.
+  const target = menu.querySelector('.nx-menu-btn-org')
+    ?? menu.querySelector('button, a[href], [tabindex]:not([tabindex="-1"])');
+  target?.focus();
+  return true;
+}
+
 export function delay(ms) {
   return new Promise((res) => { setTimeout(res, ms); });
 }
@@ -437,3 +601,6 @@ export function sanitizeName(value, { allowDot = false, trimTrailing = false } =
   if (trimTrailing) result = result.replace(/[^a-zA-Z0-9]+$/, '');
   return result;
 }
+
+// The minimal valid shape for a brand-new AEM document.
+export const EMPTY_DOC = '<body><header></header><main><div></div></main><footer></footer></body>';

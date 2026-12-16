@@ -42,7 +42,39 @@ If you wish to do any testing that involves Edge Delivery, please note the follo
 1. Your local/stage project will need to have a stage compatible fstab entry. Hostname: `stage-content.da.live`
 1. Edge Delivery cannot validate a Stage Adobe Identity. Your stage project should have auth turned off: `requireAuth: false`
 
+## Testing
+
+See [TESTING.md](TESTING.md) for unit, end-to-end and CI details.
+
 ## Additional details
+### Legacy section metadata in previews
+Canvas and live preview follow the HTML pipeline's rendering feature decision.
+They use `https://api.aem.live/<org>/sites/<site>/config.json`:
+`features.rendering.version >= 2` enables section metadata extraction. If no version is set,
+the same configuration's `created` date enables extraction for sites created
+on or after May 1, 2026. Otherwise, the original `.section-metadata` blocks are
+preserved for client-side decoration.
+
+DA configuration flags are not used. Enabled and disabled rendering decisions are
+cached per org/site in local storage for 15 minutes, including across reloads.
+Once the cache expires, the next lookup refreshes it from the API. If the
+configuration cannot be loaded, previews keep the existing extraction behavior
+without caching the failure, so later requests can retry.
+
+This affects client-side preview serialization only, not da-universal's initial
+server-rendered HTML or standalone preview rendering.
+
+### Version history in Experience Workspace
+The Versions panel refreshes automatically after the current page is successfully
+previewed or published and its history version is saved. The Refresh icon reloads
+history on demand, including versions created by other authors. Both preserve the
+current filter and review state and do not replace document content.
+Refresh keeps keyboard focus while loading and ignores repeated manual activation.
+Automatic version-created notifications still refresh history during an existing request.
+
+The automatic refresh consumes Nexter's `VERSION_EVENT.CREATED` contract from
+`nx2/utils/version-events.js`, through the canvas version bridge.
+
 ### Recommendations
 1. We recommend running `npm install` for linting.
 
@@ -59,4 +91,4 @@ npm run build:da-y-wrapper
 
 Additional details can be [found here](https://github.com/adobe/da-live/wiki/Dependencies).
 
-
+Canvas library behavior is documented in [docs/canvas-library.md](docs/canvas-library.md).

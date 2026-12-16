@@ -1,21 +1,27 @@
 import { expect } from '@esm-bundle/chai';
+import sinon from 'sinon';
 import { setNx } from '../../../../scripts/utils.js';
+import { DA_ORIGIN } from '../../../../blocks/shared/constants.js';
 import {
   daFetch,
   etcFetch,
-  aemAdmin,
   aemAction,
   saveToDa,
-  saveDaVersion,
   getSheetByIndex,
   getSheetByName,
   getFirstSheet,
+  getEditorConfigs,
   delay,
   getSidekickConfig,
   sanitizeName,
   fetchDaConfigs,
+  fetchConfigBusOptions,
+  canEditOrgConfig,
+  getConfigPermissions,
   getAuthToken,
   isValidHref,
+  livePreviewLogin,
+  openProfileMenu,
 } from '../../../../blocks/shared/utils.js';
 
 // daFetch's 401-no-token path lazy-loads the banner module, which resolves
@@ -24,20 +30,35 @@ import {
 setNx('/test/fixtures/nx', { hostname: 'example.com' });
 
 describe('getSheetByIndex', () => {
+  it('Handles an absent hlx6 org config', () => {
+    expect(getSheetByIndex(null)).to.equal(undefined);
+    expect(getFirstSheet(null)).to.equal(undefined);
+    expect(getSheetByName(null, 'library')).to.equal(undefined);
+  });
+
   it('Returns data directly for non-multi-sheet', () => {
     const json = { ':type': 'sheet', data: [{ a: 1 }] };
     expect(getSheetByIndex(json)).to.deep.equal([{ a: 1 }]);
   });
 
-  it('Returns first sheet data for multi-sheet at index 1', () => {
-    // index 0 is the ':type' key, so the first sheet is at index 1
-    const json = { ':type': 'multi-sheet', sheet1: { data: [{ a: 1 }] }, sheet2: { data: [{ b: 2 }] } };
-    expect(getSheetByIndex(json, 1)).to.deep.equal([{ a: 1 }]);
+  it('Returns first declared sheet data at index 0, independent of metadata order', () => {
+    const json = {
+      ':type': 'multi-sheet',
+      ':names': ['sheet1', 'sheet2'],
+      sheet2: { data: [{ b: 2 }] },
+      sheet1: { data: [{ a: 1 }] },
+    };
+    expect(getSheetByIndex(json, 0)).to.deep.equal([{ a: 1 }]);
   });
 
-  it('Returns second sheet data for multi-sheet at index 2', () => {
-    const json = { ':type': 'multi-sheet', sheet1: { data: [{ a: 1 }] }, sheet2: { data: [{ b: 2 }] } };
-    expect(getSheetByIndex(json, 2)).to.deep.equal([{ b: 2 }]);
+  it('Returns second declared sheet data at index 1', () => {
+    const json = {
+      ':type': 'multi-sheet',
+      ':names': ['sheet1', 'sheet2'],
+      sheet1: { data: [{ a: 1 }] },
+      sheet2: { data: [{ b: 2 }] },
+    };
+    expect(getSheetByIndex(json, 1)).to.deep.equal([{ b: 2 }]);
   });
 
   it('Returns undefined for out-of-bounds index', () => {
@@ -45,10 +66,13 @@ describe('getSheetByIndex', () => {
     expect(getSheetByIndex(json, 5)).to.equal(undefined);
   });
 
-  it('Defaults to index 0 which is the type key', () => {
-    // index 0 is ':type' which has no .data, so returns undefined
-    const json = { ':type': 'multi-sheet', sheet1: { data: [{ x: 99 }] } };
-    expect(getSheetByIndex(json)).to.equal(undefined);
+  it('Defaults to the first declared sheet, not the type key', () => {
+    const json = {
+      ':type': 'multi-sheet',
+      ':names': ['sheet1'],
+      sheet1: { data: [{ x: 99 }] },
+    };
+    expect(getSheetByIndex(json)).to.deep.equal([{ x: 99 }]);
   });
 });
 
@@ -94,6 +118,53 @@ describe('getFirstSheet', () => {
   it('Returns data directly for non-multi-sheet', () => {
     const json = { ':type': 'sheet', data: [{ c: 3 }] };
     expect(getFirstSheet(json)).to.deep.equal([{ c: 3 }]);
+  });
+});
+
+describe('getEditorConfigs', () => {
+  it('keeps site settings before org settings and uses only the first declared sheet', () => {
+    const orgConfig = {
+      data: [
+        { key: 'editor.path', value: '/org/site=/org-editor#' },
+        { key: 'editor.hidePublish', value: '/org/site/org-hidden' },
+      ],
+    };
+    const siteConfig = {
+      ':type': 'multi-sheet',
+      ':names': ['settings', 'other'],
+      other: { data: [{ key: 'editor.path', value: '/org/site=/wrong-editor#' }] },
+      settings: {
+        data: [
+          { key: 'editor.path', value: '/org/site=/site-editor#' },
+          { key: 'editor.path', value: '/org/site/docs=/docs-editor#' },
+          { key: 'editor.hidePublish', value: '/org/site/site-hidden' },
+          { key: 'unrelated', value: 'ignored' },
+        ],
+      },
+    };
+    const configs = [orgConfig, null, siteConfig];
+    expect(getEditorConfigs(configs)).to.deep.equal({
+      editorConfs: [
+        '/org/site=/site-editor#',
+        '/org/site/docs=/docs-editor#',
+        '/org/site=/org-editor#',
+      ],
+      hidePublishConfs: ['/org/site/site-hidden', '/org/site/org-hidden'],
+      enforcePreflight: false,
+    });
+    expect(configs).to.deep.equal([orgConfig, null, siteConfig]);
+  });
+
+  it('returns no editor settings when configs or first sheets are missing', () => {
+    expect(getEditorConfigs([null, {}, { ':type': 'multi-sheet', ':names': [] }]))
+      .to.deep.equal({ editorConfs: [], hidePublishConfs: [], enforcePreflight: false });
+  });
+
+  it('enables enforcePreflight when any config sets it to true, case-insensitively', () => {
+    const on = { data: [{ key: 'editor.enforcePreflight', value: 'TRUE' }] };
+    const off = { data: [{ key: 'editor.enforcePreflight', value: 'false' }] };
+    expect(getEditorConfigs([on, off]).enforcePreflight).to.equal(true);
+    expect(getEditorConfigs([off]).enforcePreflight).to.equal(false);
   });
 });
 
@@ -233,6 +304,89 @@ describe('getAuthToken', () => {
     window.localStorage.setItem('nx-ims', 'true');
     window.adobeIMS = { getAccessToken: () => null };
     expect(await getAuthToken()).to.be.null;
+  });
+});
+
+describe('livePreviewLogin', () => {
+  let savedAdobeIMS;
+  let savedFetch;
+
+  beforeEach(() => {
+    savedAdobeIMS = window.adobeIMS;
+    savedFetch = window.fetch;
+    window.localStorage.removeItem('nx-ims');
+  });
+
+  afterEach(() => {
+    window.fetch = savedFetch;
+    window.localStorage.removeItem('nx-ims');
+    if (savedAdobeIMS === undefined) delete window.adobeIMS; else window.adobeIMS = savedAdobeIMS;
+  });
+
+  it('is a no-op when there is no IMS token', async () => {
+    delete window.adobeIMS;
+    let called = false;
+    window.fetch = async () => {
+      called = true;
+      return new Response('', { status: 200 });
+    };
+
+    expect(await livePreviewLogin('org', 'site', 'main')).to.equal(false);
+
+    expect(called).to.be.false;
+  });
+
+  it('does not request a cookie without an nx-ims session', async () => {
+    window.adobeIMS = { getAccessToken: () => ({ token: 'T1' }) };
+    let called = false;
+    window.fetch = async () => {
+      called = true;
+      return new Response('', { status: 200 });
+    };
+
+    await livePreviewLogin('org', 'site', 'main');
+
+    expect(called).to.be.false;
+  });
+
+  it('requests /gimme_cookie from the default live preview origin', async () => {
+    window.localStorage.setItem('nx-ims', 'true');
+    window.adobeIMS = { getAccessToken: () => ({ token: 'T1' }) };
+    const calls = [];
+    window.fetch = async (url, opts) => {
+      calls.push({ url, headers: opts?.headers });
+      return new Response('', { status: 200 });
+    };
+
+    expect(await livePreviewLogin('org', 'site', 'feat')).to.equal(true);
+
+    expect(calls).to.have.lengthOf(1);
+    expect(calls[0].url).to.equal('https://feat--site--org.preview.da.live/gimme_cookie');
+    expect(calls[0].headers.Authorization).to.equal('Bearer T1');
+  });
+
+  [401, 403, 503].forEach((status) => {
+    it(`reports a failed cookie exchange for HTTP ${status}`, async () => {
+      window.localStorage.setItem('nx-ims', 'true');
+      window.adobeIMS = { getAccessToken: () => ({ token: 'T1' }) };
+      window.fetch = async () => new Response('', { status });
+      expect(await livePreviewLogin('org', 'site', 'feat')).to.equal(false);
+    });
+  });
+
+  it('requests /gimme_cookie from a custom origin builder when provided', async () => {
+    window.localStorage.setItem('nx-ims', 'true');
+    window.adobeIMS = { getAccessToken: () => ({ token: 'T1' }) };
+    const calls = [];
+    window.fetch = async (url) => {
+      calls.push(url);
+      return new Response('', { status: 200 });
+    };
+    const getUrl = (org, site, branch) => `https://${branch}--${site}--${org}.stage-preview.da.live`;
+
+    await livePreviewLogin('org', 'site', 'feat', getUrl);
+
+    expect(calls).to.deep.equal(['https://feat--site--org.stage-preview.da.live/gimme_cookie']);
   });
 });
 
@@ -403,63 +557,6 @@ describe('etcFetch', () => {
   });
 });
 
-describe('aemAdmin', () => {
-  let savedFetch;
-  let savedLocalStorage;
-
-  beforeEach(() => {
-    savedFetch = window.fetch;
-    savedLocalStorage = window.localStorage.getItem('nx-ims');
-    window.localStorage.removeItem('nx-ims');
-  });
-
-  afterEach(() => {
-    window.fetch = savedFetch;
-    if (savedLocalStorage) {
-      window.localStorage.setItem('nx-ims', savedLocalStorage);
-    } else {
-      window.localStorage.removeItem('nx-ims');
-    }
-  });
-
-  it('Constructs correct AEM admin URL from path', async () => {
-    let capturedUrl;
-    window.fetch = (url) => {
-      capturedUrl = url;
-      return Promise.resolve(new Response(JSON.stringify({ ok: true }), { status: 200 }));
-    };
-
-    await aemAdmin('/owner/repo/folder/page.html', 'preview');
-    expect(capturedUrl).to.equal('https://admin.hlx.page/preview/owner/repo/main/folder/page');
-  });
-
-  it('Strips .html extension from name', async () => {
-    let capturedUrl;
-    window.fetch = (url) => {
-      capturedUrl = url;
-      return Promise.resolve(new Response(JSON.stringify({}), { status: 200 }));
-    };
-
-    await aemAdmin('/owner/repo/test.html', 'preview');
-    expect(capturedUrl).to.include('/test');
-    expect(capturedUrl).not.to.include('.html');
-  });
-
-  it('Returns empty object for DELETE with 204', async () => {
-    window.fetch = () => Promise.resolve(new Response(null, { status: 204 }));
-
-    const result = await aemAdmin('/owner/repo/page', 'preview', 'DELETE');
-    expect(result).to.deep.equal({});
-  });
-
-  it('Returns undefined when response is not ok', async () => {
-    window.fetch = () => Promise.resolve(new Response('error', { status: 500 }));
-
-    const result = await aemAdmin('/owner/repo/page', 'preview');
-    expect(result).to.equal(undefined);
-  });
-});
-
 describe('saveToDa', () => {
   let savedFetch;
   let savedLocalStorage;
@@ -518,15 +615,60 @@ describe('saveToDa', () => {
     expect(capturedBody.get('data')).to.be.instanceOf(Blob);
     expect(capturedBody.get('props')).to.equal(JSON.stringify(props));
   });
+
+  // preview:true now goes through aemAction (getNx2Api's isHlx6-aware aem.preview),
+  // not the legacy aemAdmin() helper.
+  it('Runs the AEM preview via aemAction when preview is true', async () => {
+    const org = 'savetodaorg';
+    const site = 'savetodasite';
+    const calls = [];
+    window.fetch = async (url, opts) => {
+      const href = String(url);
+      calls.push({ url: href, opts });
+      if (href.includes(`${DA_ORIGIN}/source/`)) return new Response('ok', { status: 200 });
+      if (href.includes('/ping/')) return new Response('', { status: 200 });
+      if (href.includes(`/preview/${org}/${site}/`)) {
+        return new Response(JSON.stringify({ preview: { status: 200 } }), { status: 200 });
+      }
+      return new Response('', { status: 404 });
+    };
+
+    const result = await saveToDa({ path: `/${org}/${site}/page`, preview: true });
+
+    expect(result).to.deep.equal({ preview: { status: 200 } });
+    const previewCall = calls.find((c) => c.url.includes(`/preview/${org}/${site}/`));
+    expect(previewCall, 'AEM preview was not called').to.exist;
+    expect(previewCall.opts.method).to.equal('POST');
+  });
+
+  it('Returns an error object when the AEM preview fails', async () => {
+    const org = 'savetodaerr';
+    const site = 'savetodaerr';
+    window.fetch = async (url) => {
+      const href = String(url);
+      if (href.includes(`${DA_ORIGIN}/source/`)) return new Response('ok', { status: 200 });
+      if (href.includes('/ping/')) return new Response('', { status: 200 });
+      return new Response('', { status: 500 });
+    };
+
+    const result = await saveToDa({ path: `/${org}/${site}/page`, preview: true });
+    expect(result.error).to.be.an('object');
+    expect(result.error.action).to.equal('preview');
+  });
 });
 
 describe('getSidekickConfig', () => {
-  it('Returns preview and prod when both hosts are available', async () => {
+  afterEach(() => {
+    window.localStorage.removeItem('hlx6-upgrade');
+  });
+
+  it('Returns preview and prod when both hosts are available (legacy DA)', async () => {
     const org = 'org1';
     const site = 'site1';
     const configUrl = `https://admin.hlx.page/sidekick/${org}/${site}/main/config.json`;
 
     const mockFetch = (url) => {
+      if (String(url).includes('/ping/')) return Promise.resolve(new Response('', { status: 200 }));
       if (url === configUrl) {
         return Promise.resolve(new Response(JSON.stringify({
           previewHost: 'preview.example.com',
@@ -549,12 +691,13 @@ describe('getSidekickConfig', () => {
     }
   });
 
-  it('Returns object when only previewHost is available', async () => {
+  it('Returns object when only previewHost is available (legacy DA)', async () => {
     const org = 'org2';
     const site = 'site2';
     const configUrl = `https://admin.hlx.page/sidekick/${org}/${site}/main/config.json`;
 
     const mockFetch = (url) => {
+      if (String(url).includes('/ping/')) return Promise.resolve(new Response('', { status: 200 }));
       if (url === configUrl) {
         return Promise.resolve(new Response(JSON.stringify({ previewHost: 'preview.example.com' }), { status: 200 }));
       }
@@ -571,12 +714,13 @@ describe('getSidekickConfig', () => {
     }
   });
 
-  it('Returns object when only host is available', async () => {
+  it('Returns object when only host is available (legacy DA)', async () => {
     const org = 'org3';
     const site = 'site3';
     const configUrl = `https://admin.hlx.page/sidekick/${org}/${site}/main/config.json`;
 
     const mockFetch = (url) => {
+      if (String(url).includes('/ping/')) return Promise.resolve(new Response('', { status: 200 }));
       if (url === configUrl) {
         return Promise.resolve(new Response(JSON.stringify({ host: 'www.example.com' }), { status: 200 }));
       }
@@ -593,12 +737,13 @@ describe('getSidekickConfig', () => {
     }
   });
 
-  it('Returns empty object when neither previewHost nor host is available', async () => {
+  it('Returns empty object when neither previewHost nor host is available (legacy DA)', async () => {
     const org = 'org4';
     const site = 'site4';
     const configUrl = `https://admin.hlx.page/sidekick/${org}/${site}/main/config.json`;
 
     const mockFetch = (url) => {
+      if (String(url).includes('/ping/')) return Promise.resolve(new Response('', { status: 200 }));
       if (url === configUrl) {
         return Promise.resolve(new Response(JSON.stringify({}), { status: 200 }));
       }
@@ -615,15 +760,12 @@ describe('getSidekickConfig', () => {
     }
   });
 
-  it('Returns undefined when fetch fails', async () => {
+  it('Returns undefined when fetch fails (legacy DA)', async () => {
     const org = 'org5';
     const site = 'site5';
-    const configUrl = `https://admin.hlx.page/sidekick/${org}/${site}/main/config.json`;
 
     const mockFetch = (url) => {
-      if (url === configUrl) {
-        return Promise.resolve(new Response('', { status: 404 }));
-      }
+      if (String(url).includes('/ping/')) return Promise.resolve(new Response('', { status: 200 }));
       return Promise.resolve(new Response('', { status: 404 }));
     };
 
@@ -634,6 +776,253 @@ describe('getSidekickConfig', () => {
       expect(result).to.equal(undefined);
     } finally {
       window.fetch = savedFetch;
+    }
+  });
+
+  it('Uses api.aem.live for an HLX6 site', async () => {
+    const org = 'sidekickhlx6org';
+    const site = 'sidekickhlx6site';
+    const configUrl = `https://api.aem.live/${org}/sites/${site}/sidekick`;
+
+    const mockFetch = (url) => {
+      if (String(url).includes('/ping/')) {
+        return Promise.resolve(new Response('', { status: 200, headers: { 'x-api-upgrade-available': 'true' } }));
+      }
+      if (url === configUrl) {
+        return Promise.resolve(new Response(JSON.stringify({ previewHost: 'preview.example.com' }), { status: 200 }));
+      }
+      return Promise.resolve(new Response('', { status: 404 }));
+    };
+
+    const savedFetch = window.fetch;
+    try {
+      window.fetch = mockFetch;
+      const result = await getSidekickConfig({ org, site });
+      expect(result).to.deep.equal({ previewHost: 'preview.example.com' });
+    } finally {
+      window.fetch = savedFetch;
+    }
+  });
+});
+
+describe('fetchConfigBusOptions', () => {
+  let savedFetch;
+  let sandbox;
+  let index = 0;
+
+  beforeEach(() => {
+    savedFetch = window.fetch;
+    sandbox = sinon.createSandbox();
+    index += 1;
+  });
+
+  afterEach(() => {
+    sandbox.restore();
+    window.fetch = savedFetch;
+    Object.keys(localStorage)
+      .filter((key) => key.startsWith(`da-rendering-v2:/preview-options-${index}/`))
+      .forEach((key) => localStorage.removeItem(key));
+  });
+
+  const cases = [
+    { title: 'preserves metadata for rendering version 1', version: 1, expected: true },
+    { title: 'extracts metadata for rendering version 2', version: 2, expected: false },
+    { title: 'extracts metadata for later rendering versions', version: 3, expected: false },
+    { title: 'compares string versions like the pipeline', version: '2', expected: false },
+    { title: 'does not treat null as an absent version', version: null, expected: true },
+  ];
+
+  cases.forEach(({ title, version, expected }) => {
+    it(title, async () => {
+      const org = `preview-options-${index}`;
+      const site = 'site';
+      const requested = [];
+      window.fetch = async (url) => {
+        requested.push(url);
+        return new Response(JSON.stringify({
+          features: { rendering: { version } },
+          created: expected ? '2026-05-01' : '2026-04-30',
+        }), { status: 200 });
+      };
+      expect(await fetchConfigBusOptions({ org, site }))
+        .to.deep.equal({ legacySectionMetadata: expected });
+      expect(requested).to.deep.equal([`https://api.aem.live/${org}/sites/${site}/config.json`]);
+    });
+  });
+
+  [
+    { created: '2026-04-30T23:59:59.999Z', expected: true },
+    { created: '2026-05-01T00:00:00.000Z', expected: false },
+    { created: '2026-11-10T00:00:00.000Z', expected: false },
+    { created: undefined, expected: true },
+    { created: 'invalid', expected: true },
+  ].forEach(({ created, expected }) => {
+    it(`uses the pipeline creation-date fallback for ${created}`, async () => {
+      const org = `preview-options-${index}`;
+      const configUrl = `https://api.aem.live/${org}/sites/site/config.json`;
+      const requested = [];
+      window.fetch = async (url) => {
+        requested.push(url);
+        return new Response(JSON.stringify({ created }));
+      };
+      expect(await fetchConfigBusOptions({ org, site: 'site' }))
+        .to.deep.equal({ legacySectionMetadata: expected });
+      expect(requested).to.deep.equal([configUrl]);
+    });
+  });
+
+  it('uses the creation date when rendering exists without a version', async () => {
+    window.fetch = async () => new Response(JSON.stringify({
+      features: { rendering: {} },
+      created: '2026-04-30',
+    }));
+    expect(await fetchConfigBusOptions({ org: `preview-options-${index}`, site: 'site' }))
+      .to.deep.equal({ legacySectionMetadata: true });
+  });
+
+  it('shares in-flight and resolved requests for a site, but not across sites', async () => {
+    const org = `preview-options-${index}`;
+    const requested = [];
+    window.fetch = async (url) => {
+      requested.push(url);
+      return new Response(JSON.stringify({ features: { rendering: { version: url.includes('/sites/legacy/') ? 1 : 2 } } }));
+    };
+    const first = fetchConfigBusOptions({ org, site: 'legacy' });
+    const second = fetchConfigBusOptions({ org, site: 'legacy' });
+    expect(first).to.equal(second);
+    expect(await first).to.deep.equal({ legacySectionMetadata: true });
+    expect(await fetchConfigBusOptions({ org, site: 'legacy' }))
+      .to.deep.equal({ legacySectionMetadata: true });
+    expect(await fetchConfigBusOptions({ org, site: 'modern' }))
+      .to.deep.equal({ legacySectionMetadata: false });
+    expect(requested).to.have.lengthOf(2);
+    expect(JSON.parse(localStorage.getItem(`da-rendering-v2:/${org}/legacy`)).enabled)
+      .to.equal(false);
+    expect(JSON.parse(localStorage.getItem(`da-rendering-v2:/${org}/modern`)).enabled)
+      .to.equal(true);
+  });
+
+  [true, false].forEach((enabled) => {
+    it(`uses a persisted ${enabled} decision without an API request`, async () => {
+      const org = `preview-options-${index}`;
+      localStorage.setItem(`da-rendering-v2:/${org}/site`, JSON.stringify({
+        enabled,
+        expiresAt: Date.now() + 15 * 60 * 1000,
+      }));
+      const fetch = sandbox.stub(window, 'fetch').rejects(new Error('unexpected fetch'));
+      expect(await fetchConfigBusOptions({ org, site: 'site' }))
+        .to.deep.equal({ legacySectionMetadata: !enabled });
+      expect(fetch.called).to.equal(false);
+    });
+
+    it(`refreshes a ${enabled} decision exactly when its 15-minute TTL expires`, async () => {
+      const org = `preview-options-${index}`;
+      const key = `da-rendering-v2:/${org}/site`;
+      const clock = sandbox.useFakeTimers({ now: Date.now(), toFake: ['Date'] });
+      const expiresAt = Date.now() + 15 * 60 * 1000;
+      let version = enabled ? 2 : 1;
+      const fetch = sandbox.stub(window, 'fetch').callsFake(async () => new Response(
+        JSON.stringify({ features: { rendering: { version } } }),
+      ));
+      expect(await fetchConfigBusOptions({ org, site: 'site' }))
+        .to.deep.equal({ legacySectionMetadata: !enabled });
+      expect(JSON.parse(localStorage.getItem(key))).to.deep.equal({ enabled, expiresAt });
+      version = enabled ? 1 : 2;
+      clock.tick(15 * 60 * 1000 - 1);
+      expect(await fetchConfigBusOptions({ org, site: 'site' }))
+        .to.deep.equal({ legacySectionMetadata: !enabled });
+      expect(fetch.callCount).to.equal(1);
+      clock.tick(1);
+      expect(await fetchConfigBusOptions({ org, site: 'site' }))
+        .to.deep.equal({ legacySectionMetadata: enabled });
+      expect(fetch.callCount).to.equal(2);
+      expect(JSON.parse(localStorage.getItem(key))).to.deep.equal({
+        enabled: !enabled,
+        expiresAt: expiresAt + 15 * 60 * 1000,
+      });
+    });
+  });
+
+  ['invalid', 'null', '{"enabled":"false","expiresAt":9999999999999}', '{"enabled":true}']
+    .forEach((cached) => {
+      it(`refreshes an invalid cache entry: ${cached}`, async () => {
+        const org = `preview-options-${index}`;
+        const key = `da-rendering-v2:/${org}/site`;
+        localStorage.setItem(key, cached);
+        const fetch = sandbox.stub(window, 'fetch').resolves(new Response(
+          JSON.stringify({ features: { rendering: { version: 1 } } }),
+        ));
+        expect(await fetchConfigBusOptions({ org, site: 'site' }))
+          .to.deep.equal({ legacySectionMetadata: true });
+        expect(fetch.callCount).to.equal(1);
+        expect(JSON.parse(localStorage.getItem(key)).enabled).to.equal(false);
+      });
+    });
+
+  it('still returns the API decision when cache reads and writes fail', async () => {
+    const org = `preview-options-${index}`;
+    const key = `da-rendering-v2:/${org}/site`;
+    const originalGet = Storage.prototype.getItem;
+    sandbox.stub(Storage.prototype, 'getItem').callsFake(function getItem(name) {
+      if (name === key) throw new Error('storage unavailable');
+      return originalGet.call(this, name);
+    });
+    sandbox.stub(Storage.prototype, 'setItem').throws(new Error('storage full'));
+    const fetch = sandbox.stub(window, 'fetch').callsFake(async () => new Response(
+      JSON.stringify({ features: { rendering: { version: 1 } } }),
+    ));
+    expect(await fetchConfigBusOptions({ org, site: 'site' }))
+      .to.deep.equal({ legacySectionMetadata: true });
+    expect(await fetchConfigBusOptions({ org, site: 'site' }))
+      .to.deep.equal({ legacySectionMetadata: true });
+    expect(fetch.callCount).to.equal(2);
+  });
+
+  ['unauthorized', 'offline', 'invalid JSON', 'missing site'].forEach((failure) => {
+    it(`keeps extraction on ${failure} and allows a retry`, async () => {
+      const params = { org: `preview-options-${index}`, site: 'site' };
+      window.fetch = async () => {
+        if (failure === 'offline') throw new Error('offline');
+        if (failure === 'invalid JSON') return new Response('invalid');
+        if (failure === 'missing site') return new Response('', { status: 404 });
+        return new Response('', { status: 401 });
+      };
+      expect(await fetchConfigBusOptions(params)).to.deep.equal({ legacySectionMetadata: false });
+      expect(localStorage.getItem(`da-rendering-v2:/${params.org}/${params.site}`)).to.equal(null);
+      window.fetch = async () => new Response(
+        JSON.stringify({ features: { rendering: { version: 1 } } }),
+      );
+      expect(await fetchConfigBusOptions(params)).to.deep.equal({ legacySectionMetadata: true });
+    });
+  });
+
+  it('does not request config without an org and site', async () => {
+    window.fetch = () => { throw new Error('unexpected fetch'); };
+    expect(await fetchConfigBusOptions({ org: 'org' }))
+      .to.deep.equal({ legacySectionMetadata: false });
+    expect(await fetchConfigBusOptions({ site: 'site' }))
+      .to.deep.equal({ legacySectionMetadata: false });
+  });
+
+  it('authenticates config requests with the existing AEM fetch helper', async () => {
+    const savedIms = window.adobeIMS;
+    const savedLocalStorage = localStorage.getItem('nx-ims');
+    localStorage.setItem('nx-ims', 'true');
+    window.adobeIMS = { getAccessToken: () => ({ token: 'test-token' }) };
+    let options;
+    window.fetch = async (url, opts) => {
+      options = opts;
+      return new Response(JSON.stringify({ features: { rendering: { version: 2 } } }));
+    };
+    try {
+      await fetchConfigBusOptions({ org: `preview-options-${index}`, site: 'site' });
+      expect(options.credentials).to.equal('include');
+      expect(options.headers.Authorization).to.equal('Bearer test-token');
+      expect(options.headers['x-content-source-authorization']).to.equal('Bearer test-token');
+    } finally {
+      window.adobeIMS = savedIms;
+      if (savedLocalStorage === null) localStorage.removeItem('nx-ims');
+      else localStorage.setItem('nx-ims', savedLocalStorage);
     }
   });
 });
@@ -684,31 +1073,245 @@ describe('fetchDaConfigs', () => {
     expect(resolved).to.equal(null);
     expect(fetchCalled).to.be.false;
   });
-});
 
-describe('saveDaVersion', () => {
-  let savedFetch;
-  beforeEach(() => { savedFetch = window.fetch; });
-  afterEach(() => { window.fetch = savedFetch; });
-
-  it('POSTs to the versionsource endpoint with the correct path and label', async () => {
-    let capturedUrl;
-    let capturedOpts;
-    window.fetch = (url, opts) => {
-      capturedUrl = url;
-      capturedOpts = opts;
-      return Promise.resolve(new Response('ok', { status: 200 }));
+  // fetchDaConfigs routes through getNx2Api's config.get, which pings isHlx6
+  // (HLX_ADMIN/ping/{org}/{site}) before resolving the config url.
+  it('goes through the isHlx6-aware config route, not a hardcoded da-admin fetch', async () => {
+    const calls = [];
+    window.fetch = async (url) => {
+      calls.push(String(url));
+      if (String(url).includes('/ping/')) return new Response('', { status: 200 });
+      return new Response(JSON.stringify({ data: [{ key: 'k', value: 'v' }] }), { status: 200 });
     };
 
-    await saveDaVersion('/org/site/doc', 'Previewed');
-    expect(capturedUrl).to.include('/versionsource/org/site/doc');
-    expect(capturedOpts.method).to.equal('POST');
-    expect(JSON.parse(capturedOpts.body)).to.deep.equal({ label: 'Previewed' });
+    const [orgConfig, siteConfig] = await Promise.all(
+      fetchDaConfigs({ org: 'cfgorg', site: 'cfgsite' }),
+    );
+
+    expect(calls.some((u) => u.includes('/ping/cfgorg/cfgsite'))).to.equal(true, 'isHlx6 was not consulted');
+    expect(orgConfig).to.deep.equal({ data: [{ key: 'k', value: 'v' }] });
+    expect(siteConfig).to.deep.equal({ data: [{ key: 'k', value: 'v' }] });
   });
 
-  it('Silently swallows fetch errors', async () => {
-    window.fetch = () => Promise.reject(new Error('network error'));
-    await saveDaVersion('/org/site/doc', 'Published');
+  it('reports the store status without throwing when the config fetch fails', async () => {
+    window.fetch = async (url) => {
+      if (String(url).includes('/ping/')) return new Response('', { status: 200 });
+      return new Response('', { status: 500 });
+    };
+
+    const [orgConfig] = await Promise.all(fetchDaConfigs({ org: 'cfgfail' }));
+    expect(orgConfig).to.deep.equal({ error: 'Error loading /cfgfail', status: 500 });
+  });
+
+  it('uses only the hlx6 site config and shares concurrent and repeated requests', async () => {
+    const org = 'cfg-hlx6-only';
+    const site = 'site';
+    const calls = [];
+    window.fetch = async (url) => {
+      calls.push(String(url));
+      if (String(url).includes('/ping/')) {
+        return new Response('', { headers: { 'x-api-upgrade-available': 'true' } });
+      }
+      if (String(url).startsWith(DA_ORIGIN)) return new Response('', { status: 404 });
+      return new Response(JSON.stringify({ config: [{ key: 'editor.path', value: '/canvas#' }] }));
+    };
+
+    const [first, second] = await Promise.all([
+      Promise.all(fetchDaConfigs({ org, site })),
+      Promise.all(fetchDaConfigs({ org, site })),
+    ]);
+    const repeated = await Promise.all(fetchDaConfigs({ org, site }));
+    expect(first).to.have.lengthOf(2);
+    expect(first[0]).to.equal(null);
+    expect(getFirstSheet(first[1])).to.deep.equal([{ key: 'editor.path', value: '/canvas#' }]);
+    expect(second).to.deep.equal(first);
+    expect(repeated).to.deep.equal(first);
+    expect(calls).to.deep.equal([
+      `https://admin.hlx.page/ping/${org}/${site}`,
+      `https://api.aem.live/${org}/sites/${site}/config/editor/da.json`,
+    ]);
+  });
+
+  it('does not inherit cached org config on hlx6 or affect a legacy site in the same org', async () => {
+    const org = 'cfg-mixed-backends';
+    const orgJson = { data: [{ key: 'legacy', value: 'org' }] };
+    const calls = [];
+    window.fetch = async (url) => {
+      calls.push(String(url));
+      if (String(url).includes('/ping/')) {
+        return new Response('', { headers: String(url).endsWith('/upgraded') ? { 'x-api-upgrade-available': 'true' } : {} });
+      }
+      if (String(url).startsWith('https://api.aem.live')) {
+        return new Response(JSON.stringify({ config: [] }));
+      }
+      return new Response(JSON.stringify(orgJson));
+    };
+
+    const [cachedOrg] = await Promise.all(fetchDaConfigs({ org }));
+    const [hlx6Org] = await Promise.all(fetchDaConfigs({ org, site: 'upgraded' }));
+    const [legacyOrg] = await Promise.all(fetchDaConfigs({ org, site: 'legacy' }));
+    expect(hlx6Org).to.equal(null);
+    expect(legacyOrg).to.equal(cachedOrg);
+    expect(calls.filter((url) => url === `${DA_ORIGIN}/config/${org}/`)).to.have.lengthOf(1);
+  });
+
+  it('exposes the x-da-actions permissions without changing the config', async () => {
+    window.fetch = async (url) => {
+      if (String(url).includes('/ping/')) return new Response('', { status: 200 });
+      return new Response(JSON.stringify({ data: [] }), {
+        status: 200,
+        headers: { 'X-da-actions': '/cfgperm=read,write' },
+      });
+    };
+
+    const [orgConfig] = await Promise.all(fetchDaConfigs({ org: 'cfgperm' }));
+    expect(getConfigPermissions(orgConfig)).to.deep.equal(['read', 'write']);
+    expect(orgConfig).to.deep.equal({ data: [] });
+  });
+
+  it('keeps the x-da-actions permissions on a failed config fetch', async () => {
+    window.fetch = async (url) => {
+      if (String(url).includes('/ping/')) return new Response('', { status: 200 });
+      return new Response('', { status: 403, headers: { 'X-da-actions': '/cfgdenied=read' } });
+    };
+
+    const [orgConfig] = await Promise.all(fetchDaConfigs({ org: 'cfgdenied' }));
+    expect(getConfigPermissions(orgConfig)).to.deep.equal(['read']);
+    expect(orgConfig).to.deep.equal({ error: 'Error loading /cfgdenied', status: 403 });
+  });
+
+  it('does not throw when the same config object is returned twice', async () => {
+    const shared = { data: [] };
+    window.fetch = async (url) => {
+      if (String(url).includes('/ping/')) return new Response('', { status: 200 });
+      const resp = new Response('', { status: 200, headers: { 'X-da-actions': '/x=read' } });
+      resp.json = async () => shared;
+      return resp;
+    };
+
+    const [first] = await Promise.all(fetchDaConfigs({ org: 'cfgshared1' }));
+    const [second] = await Promise.all(fetchDaConfigs({ org: 'cfgshared2' }));
+    expect(first).to.equal(shared);
+    expect(getConfigPermissions(second)).to.deep.equal(['read']);
+  });
+
+  it('leaves the org config permissions sheet untouched', async () => {
+    const sheet = { data: [{ path: 'CONFIG', groups: 'a@b.c', actions: 'write' }] };
+    window.fetch = async (url) => {
+      if (String(url).includes('/ping/')) return new Response('', { status: 200 });
+      return new Response(JSON.stringify({ ':names': ['permissions'], ':type': 'multi-sheet', permissions: sheet }), {
+        status: 200,
+        headers: { 'X-da-actions': '/x=read,write' },
+      });
+    };
+
+    const [orgConfig] = await Promise.all(fetchDaConfigs({ org: 'cfgsheet' }));
+    expect(orgConfig.permissions).to.deep.equal(sheet);
+    expect(JSON.parse(JSON.stringify(orgConfig)).permissions).to.deep.equal(sheet);
+    expect(getConfigPermissions(orgConfig)).to.deep.equal(['read', 'write']);
+  });
+});
+
+describe('canEditOrgConfig', () => {
+  let savedFetch;
+  beforeEach(() => {
+    savedFetch = window.fetch;
+    window.localStorage.removeItem('nx-ims');
+  });
+  afterEach(() => { window.fetch = savedFetch; });
+
+  const mockActions = (actions) => {
+    window.fetch = async (url) => {
+      if (String(url).includes('/ping/')) return new Response('', { status: 200 });
+      return new Response(JSON.stringify({ data: [] }), {
+        status: 200,
+        headers: { 'X-da-actions': `/x=${actions}` },
+      });
+    };
+  };
+
+  it('is true when the org config grants write', async () => {
+    mockActions('read,write');
+    expect(await canEditOrgConfig('settings-write')).to.be.true;
+  });
+
+  it('is false when the org config grants only read', async () => {
+    mockActions('read');
+    expect(await canEditOrgConfig('settings-read')).to.be.false;
+  });
+
+  it('is false when the config fetch fails without an x-da-actions header', async () => {
+    window.fetch = async (url) => {
+      if (String(url).includes('/ping/')) return new Response('', { status: 200 });
+      return new Response('', { status: 500 });
+    };
+    expect(await canEditOrgConfig('settings-500')).to.be.false;
+    window.fetch = async (url) => {
+      if (String(url).includes('/ping/')) return new Response('', { status: 200 });
+      return new Response('', { status: 403 });
+    };
+    expect(await canEditOrgConfig('settings-403')).to.be.false;
+  });
+
+  it('trusts the header on 404 (org without a config yet)', async () => {
+    window.fetch = async (url) => {
+      if (String(url).includes('/ping/')) return new Response('', { status: 200 });
+      return new Response('', { status: 404, headers: { 'X-da-actions': '/x=read,write' } });
+    };
+    expect(await canEditOrgConfig('settings-404')).to.be.true;
+  });
+
+  it('checks hlx6 site-config write access without requesting legacy org config', async () => {
+    const org = 'settings-hlx6-write';
+    const site = 'site';
+    const calls = [];
+    window.fetch = async (url) => {
+      calls.push(String(url));
+      if (String(url).includes('/ping/')) {
+        return new Response('', { headers: { 'x-api-upgrade-available': 'true' } });
+      }
+      return new Response(JSON.stringify({ config: [] }), { headers: { 'X-da-actions': '/x=read,write' } });
+    };
+
+    expect(await canEditOrgConfig(org, site)).to.be.true;
+    expect(calls).to.deep.equal([
+      `https://admin.hlx.page/ping/${org}/${site}`,
+      `https://api.aem.live/${org}/sites/${site}/config/editor/da.json`,
+    ]);
+  });
+
+  it('does not offer permissions when the hlx6 site config denies access', async () => {
+    const calls = [];
+    window.fetch = async (url) => {
+      calls.push(String(url));
+      if (String(url).includes('/ping/')) {
+        return new Response('', { headers: { 'x-api-upgrade-available': 'true' } });
+      }
+      return new Response('', { status: 403 });
+    };
+
+    expect(await canEditOrgConfig('settings-hlx6-denied', 'site')).to.be.false;
+    expect(calls.filter((url) => url.startsWith(DA_ORIGIN))).to.have.lengthOf(0);
+  });
+
+  it('is false when the config fetch throws', async () => {
+    window.fetch = async () => { throw new Error('offline'); };
+    expect(await canEditOrgConfig('settings-throw')).to.be.false;
+  });
+
+  it('is false when the site upgrade probe fails', async () => {
+    window.fetch = async () => { throw new Error('offline'); };
+    expect(await canEditOrgConfig('settings-probe-throw', 'site')).to.be.false;
+  });
+
+  it('is false without an org, without fetching', async () => {
+    let called = false;
+    window.fetch = async () => {
+      called = true;
+      return new Response('');
+    };
+    expect(await canEditOrgConfig('')).to.be.false;
+    expect(called).to.be.false;
   });
 });
 
@@ -730,6 +1333,23 @@ describe('aemAction', () => {
     expect(result.error).to.exist;
     expect(result.error.type).to.equal('error');
     expect(result.error.message).to.equal('Not authorized to preview');
+  });
+
+  it('Returns a publish-worded error message when the live/publish fetch fails', async () => {
+    window.fetch = (url) => {
+      if (url.includes('/preview/')) {
+        return Promise.resolve(new Response(
+          JSON.stringify({ preview: { url: 'https://x.hlx.page/' }, webPath: '/' }),
+          { status: 200 },
+        ));
+      }
+      return Promise.resolve(new Response('forbidden', { status: 403 }));
+    };
+
+    const result = await aemAction('/org/site/doc', 'publish', { skipSchedule: true });
+    expect(result.error).to.exist;
+    expect(result.error.action).to.equal('publish');
+    expect(result.error.message).to.equal('Not authorized to publish');
   });
 
   it('Returns cancelled when publish is blocked by onScheduled returning false', async () => {
@@ -853,5 +1473,66 @@ describe('saveToDa — malformed path guard', () => {
 
     await saveToDa({ path: '/org/repo/page' });
     expect(fetchCalled).to.be.true;
+  });
+});
+
+describe('openProfileMenu', () => {
+  let header;
+
+  afterEach(() => header?.remove());
+
+  function mountProfile({ withOrg = true } = {}) {
+    header = document.createElement('header');
+    const nav = document.createElement('div');
+    nav.className = 'test-nx-nav';
+    const navRoot = nav.attachShadow({ mode: 'open' });
+    const profile = document.createElement('nx-profile-test');
+    profile.setAttribute('data-profile', '');
+    const profileRoot = profile.attachShadow({ mode: 'open' });
+    const menu = document.createElement('div');
+    menu.id = 'nx-menu-profile';
+    menu.setAttribute('popover', '');
+    const details = document.createElement('button');
+    details.className = 'nx-menu-btn nx-menu-btn-details';
+    menu.append(details);
+    if (withOrg) {
+      const org = document.createElement('button');
+      org.className = 'nx-menu-btn nx-menu-btn-org';
+      menu.append(org);
+    }
+    profileRoot.append(menu);
+    navRoot.append(profile);
+    header.append(nav);
+    document.body.append(header);
+    return menu;
+  }
+
+  const opts = { navSelector: '.test-nx-nav', profileSelector: '[data-profile]' };
+
+  it('opens the profile popover inside nested shadow roots', () => {
+    const menu = mountProfile();
+    expect(openProfileMenu(opts)).to.be.true;
+    expect(menu.matches(':popover-open')).to.be.true;
+    menu.hidePopover();
+  });
+
+  it('moves focus to the organization button inside the menu', () => {
+    const menu = mountProfile();
+    openProfileMenu(opts);
+    expect(menu.getRootNode().activeElement)
+      .to.equal(menu.querySelector('.nx-menu-btn-org'));
+    menu.hidePopover();
+  });
+
+  it('falls back to the first focusable control when there is no org button', () => {
+    const menu = mountProfile({ withOrg: false });
+    openProfileMenu(opts);
+    expect(menu.getRootNode().activeElement)
+      .to.equal(menu.querySelector('.nx-menu-btn-details'));
+    menu.hidePopover();
+  });
+
+  it('returns false when no profile menu exists', () => {
+    expect(openProfileMenu({ navSelector: '.does-not-exist' })).to.be.false;
   });
 });

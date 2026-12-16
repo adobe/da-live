@@ -2,6 +2,8 @@
 
 Integrates the [AEM Asset Selector](https://experience.adobe.com/solutions/CQ-assets-selectors) into the DA editor, allowing authors to browse and insert assets from an AEM as a Cloud Service instance directly into a document.
 
+The non-UI logic lives in Nexter at `nx2/utils/aem-assets/`. The classic editor and Canvas import it through `getNx2()`. This folder keeps the dialog, Smart Crop, and ProseMirror insertion.
+
 ## File structure
 
 ```
@@ -9,9 +11,6 @@ da-assets/
   da-assets.js        Orchestrator — IMS auth, dialog lifecycle, selector mount
   da-assets.css       Dialog and crop selector styles
   helpers/
-    config.js         DA site config fetch/cache and repository mode resolution
-    constants.js      Shared constants (DEFAULT_ASSET_BASE_PATH)
-    urls.js           Asset URL builders (one per repository mode) and rendition resolution
     insert.js         ProseMirror insertion helpers
     smart-crop.js     Smart Crop selection dialog UI
 ```
@@ -39,6 +38,7 @@ The behaviour of the asset selector is determined entirely by the `aem.repositor
 - Asset browser shows the full **folder hierarchy** from AEM DAM.
 - Inserted URLs are **DM delivery URLs**: `https://delivery-p…/<basePath>/<id>/as/<name>.avif`
 - Assets must be **approved** (`dam:assetStatus = approved`) and **activated for delivery** (`dam:activationTarget = delivery`) before they can be inserted. Unapproved assets show an error panel.
+- Content Advisor filters the author-tier listing to **Approved** assets by default. The filter is locked. Exact `aem.asset.dm.approvedonly = off` opts out and leaves Content Advisor unfiltered.
 - When `aem.asset.smartcrop.select = on`, a Smart Crop selection dialog is shown for images.
 
 ### 3. Delivery (DM Open API)
@@ -48,6 +48,8 @@ The behaviour of the asset selector is determined entirely by the `aem.repositor
 - Asset browser shows a **flat listing** (no folder structure) of all approved assets.
 - Inserted URLs follow the [AEM Delivery API spec](https://experienceleague.adobe.com/en/docs/experience-manager-cloud-service/content/assets/manage/asset-selector/asset-selector-integration/integrate-asset-selector-dynamic-media-open-api): `https://<host>/<basePath>/<asset-id>/as/<seo-name>.avif`
 - No approval check is needed — the delivery tier only exposes approved assets.
+
+The approved-only picker behavior is shared by the document editor and Canvas/Experience Workspace.
 
 ---
 
@@ -62,6 +64,7 @@ All keys are set in the DA site config at `https://da.live/config#/<org>/` or `h
 | `aem.assets.prod.basepath` | No | e.g. `/adobe/assets` | Overrides the default base path (`/adobe/assets`) used in DM and delivery URLs. |
 | `aem.assets.image.type` | No | `link` | Insert images as `<a>` links instead of `<img>` tags. Useful for Dynamic Media URLs that need to bypass Media Bus. |
 | `aem.asset.dm.delivery` | No | `on` | Use author for browsing but construct DM delivery URLs when inserting. Activates Author+DM mode. |
+| `aem.asset.dm.approvedonly` | No | absent, `on`, or `off` | For author-backed Dynamic Media modes, the default is to show only Approved assets through a locked Content Advisor filter. Absent or `on` enables it; exact `off` opts out and leaves Content Advisor unfiltered. Has no effect for Author + Publish or delivery-tier browsing. |
 | `aem.asset.smartcrop.select` | No | `on` | Show the Smart Crop selection dialog when an image is selected. Implies DM delivery. |
 | `aem.asset.mime.renditions` | No | e.g. `image/vnd.adobe.photoshop:avif, image/*:original, video/*:original` | Comma-separated `mimetype:renditiontype` pairs that override the default rendition type for specific mime types. Supports exact types and prefix wildcards (`image/*`, `video/*`). See [Rendition resolution](#rendition-resolution). |
 
@@ -131,56 +134,30 @@ When `aem.asset.smartcrop.select = on`, the Smart Crop dialog can optionally sho
 
 ## Module responsibilities
 
-### `helpers/constants.js`
+### Nexter `nx2/utils/aem-assets/`
 
-Exports `DEFAULT_ASSET_BASE_PATH` (`/adobe/assets`), the default base path segment used in DM and delivery URLs.
+| Module | Provides |
+|---|---|
+| `repository-config.js` | `getRepositoryConfig`, `getResponsiveImageConfig`, `parseMimeRenditions` |
+| `selection.js` | `resolveAssetSelection`, `resolveAssetUrl`, error messages |
+| `selector-props.js` | `buildAssetSelectorProps`, `buildFeatureSet`, `rememberAssetFolder` |
+| `selector.js` | `ASSET_SELECTOR_URL`, `loadAssetSelector` |
+| `urls.js` | URL builders, `resolveRenditionType`, `getAssetAlt`, approval and publish status |
+| `image-modifiers.js` | `applySiteImageModifiers`, `parseSiteImageModifiers` |
+| `config.js` | Dynamic Media and approved-only rules |
+| `filter-schema.js` | Approved-only filter props |
+| `constants.js` | Default asset base path |
 
-### `helpers/config.js`
-
-- `parseMimeRenditions(configValue, defaults)` — parses the `aem.asset.mime.renditions` config string into a `Record<string, string>` map of mime-type to rendition-type. Supports exact types and prefix wildcards.
-- `getConfKey(owner, repo, key)` — fetches a single key from the cascading DA site config (repo-level first, then org-level). Results are cached for the page session.
-- `getRepositoryConfig(owner, repo)` — resolves all config keys into a single `repoConfig` object used throughout the selector.
-- `getResponsiveImageConfig(owner, repo)` — returns the parsed `responsive-images` sheet for Smart Crop structure selection.
-
-`repoConfig` shape:
-
-```js
-{
-  repositoryId,           // e.g. 'author-p1-e1.adobeaemcloud.com'
-  tierType,               // 'author' | 'delivery'
-  assetOrigin,            // final URL host for inserted assets
-  assetBasePath,          // base path segment (default '/adobe/assets')
-  isDmEnabled,            // true when DM delivery URLs should be used
-  isSmartCrop,            // true when Smart Crop selection is active
-  insertAsLink,           // true when images should be inserted as <a> links
-  mimeRenditionOverrides, // Record<string, string> from aem.asset.mime.renditions
-}
-```
-
-### `helpers/urls.js`
-
-URL builder functions keyed to the mode:
-
-- `buildAuthorUrl(asset, publishOrigin)` — author+publish mode.
-- `buildDmUrl(asset, host, basePath, renditionOptions)` — author+DM mode. Uses `repo:id` from the asset.
-- `buildDeliveryUrl(asset, overrideHost, basePath, renditionOptions)` — delivery tier. Uses `repo:assetId` and `repo:repositoryId` from the asset; `overrideHost` takes precedence over `repo:repositoryId`.
-- `buildSmartCropUrl(asset, dmOrigin, cropName, basePath)` — builds a smart crop URL with `?smartcrop=<cropName>`.
-- `buildSmartCropsListUrl(asset, dmOrigin, basePath)` — builds the URL to fetch available smart crops for an asset.
-
-Plus:
-
-- `resolveRenditionType(mimetype, { mimeRenditionOverrides })` — determines the rendition type (`avif` / `play` / `original`) using override map and built-in defaults.
-- `getAssetAlt(asset)` — reads alt text from `_embedded` metadata (`dc:description` or `dc:title`).
-- `getDmApprovalStatus(asset)` — reads `dam:assetStatus` and `dam:activationTarget` from `_embedded` metadata.
+`resolveAssetSelection({ asset, repoConfig })` returns `{ href, isImage, alt }` or `{ error }`. The error is `MISSING_FORMAT_ERROR_MSG`, `DM_ERROR_MSG` (not approved for delivery), or `PUBLISH_ERROR_MSG` (not published).
 
 ### `helpers/insert.js`
 
 ProseMirror helpers that operate on `window.view`:
 
-- `insertImage(view, src, alt)` — inserts an image node at the current selection.
+- `insertImage(view, attrs)` — inserts an image node (`attrs` from `assetNodeSpec`, e.g. `{ src, alt?, editAs? }`) at the current selection.
 - `insertLink(view, src)` — inserts the URL as a plain `<a>` link wrapped in a paragraph.
 - `insertFragment(view, nodes)` — inserts multiple nodes (used for multi-crop insertion).
-- `createImageNode(view, src, alt)` — creates an image node without dispatching.
+- `createImageNode(view, attrs)` — creates an image node without dispatching.
 - `findBlockContext(view)` — walks up the ProseMirror node tree to find the nearest enclosing table.
 - `getBlockName(view)` — resolves the enclosing table block name for responsive image config matching.
 
@@ -200,9 +177,7 @@ Entry point. Key exports:
   1. Checks IMS authentication.
   2. Calls `getRepositoryConfig` to resolve the active mode.
   3. Creates the `<dialog>` with two panels (asset selector and secondary for crops/errors) and mounts the AEM Asset Selector via `window.PureJSSelectors.renderAssetSelector`.
-  4. Handles selection by routing to the correct URL builder, approval check, or Smart Crop dialog based on the mode.
-- `formatExternalBrief(doc)` — extracts the document title and plain-text content from the ProseMirror doc to build an AI advisor brief for the asset selector.
-- `buildFeatureSet(isDmEnabled)` — returns the feature set array for the selector. Base features: `upload`, `collections`, `detail-panel`, `advisor`. Adds `dynamic-media` when DM is enabled.
-- `resolveAssetUrl(asset, repoConfig)` — routes to the correct URL builder based on mode and config.
+  4. Handles selection with `buildHandleSelection`.
+- The Content Advisor brief (`externalBrief`) is built with `formatExternalBrief` from Nexter's `nx2/utils/aem-assets/external-brief.js`. Canvas (`ew-panel-extensions/aem-assets.js`, `ew-canvas-assets`) uses the same helper.
 - `createDialogPanels()` — creates the two dialog inner panels (asset panel and secondary panel).
-- `buildHandleSelection(dialog, assetPanel, secondaryPanel, repoConfig, responsiveImageConfigPromise)` — returns the selection handler callback wired to the dialog lifecycle.
+- `buildHandleSelection({ assetPanel, secondaryPanel, repoConfig, responsiveImageConfigPromise, getView, close })` returns the selection handler. It resolves the asset with `resolveAssetSelection`. A missing format is ignored. Other errors show the error panel. With Smart Crop enabled, images open the crop step. Otherwise the asset is inserted as an image or link.

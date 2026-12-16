@@ -1,4 +1,10 @@
+import { getSiteOrigin } from './site-origin.js';
+
 export const AEM_ORIGIN = 'https://admin.hlx.page';
+
+export const SUPPORTED_IMAGE_TYPES = [
+  'image/svg+xml', 'image/png', 'image/jpeg', 'image/gif', 'image/avif', 'image/webp',
+];
 
 export const SUPPORTED_FILES = {
   html: 'text/html',
@@ -75,7 +81,6 @@ export const CON_ORIGIN = (() => getDaEnv(window.location, 'da-content', DA_CONT
 export const LIVE_PREVIEW_DOMAIN = (() => getDaEnv(window.location, 'da-live-preview', DA_LIVE_PREVIEW_ENVS))();
 export const DA_ETC_ORIGIN = (() => getDaEnv(window.location, 'da-etc', DA_ETC_ENVS))();
 
-export function getLivePreviewUrl(owner, repo) {
-  const protocol = LIVE_PREVIEW_DOMAIN.startsWith('localhost') ? 'http' : 'https';
-  return `${protocol}://main--${repo}--${owner}.${LIVE_PREVIEW_DOMAIN}`;
+export function getLivePreviewUrl(owner, repo, branch = 'main') {
+  return getSiteOrigin({ org: owner, site: repo, ref: branch, domain: LIVE_PREVIEW_DOMAIN });
 }

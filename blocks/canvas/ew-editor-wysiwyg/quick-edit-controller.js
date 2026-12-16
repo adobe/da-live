@@ -1,4 +1,5 @@
 import { updateDocument, updateState, getEditor } from '../editor-utils/editor-utils.js';
+import { getCommentsBridge, openCommentsPanel, composeComment } from '../editor-utils/comments-bridge.js';
 import { handleImageReplace } from './utils/image.js';
 import {
   handleCursorMove,
@@ -7,10 +8,39 @@ import {
   handleIframeSelectionChange,
   handleNodeSelect,
   handleStoredMarks,
+  handleFocusToolbar,
 } from './utils/handlers.js';
 import { MESSAGE_TYPES } from '../utils/quick-edit-messages.js';
 
 const MUTATING_MESSAGES = new Set(['node-update', 'image-replace', 'history']);
+
+// Coalesce RELOAD bursts (each rebuilds the full body) into one refresh per window;
+// a concurrent remote edit can otherwise fire many in a row and peg the main thread.
+const RELOAD_DEBOUNCE_MS = 150;
+
+function scheduleReload(ctx) {
+  if (ctx.reloadTimer) return;
+  ctx.reloadTimer = setTimeout(() => {
+    ctx.reloadTimer = null;
+    updateDocument(ctx, { useConfirmedBaseline: true });
+  }, RELOAD_DEBOUNCE_MS);
+}
+
+export function handleCommentShortcut() {
+  return composeComment();
+}
+
+export function handleCommentMarkerClick({ threadId }) {
+  if (!threadId) return;
+  const { controller } = getCommentsBridge();
+  controller?.setSelectedThread(threadId);
+  controller?.scrollToThread(threadId);
+  openCommentsPanel();
+}
+
+export function handleCommentMarkerClear() {
+  getCommentsBridge().controller?.setSelectedThread(null);
+}
 
 export function createControllerOnMessage(ctx) {
   return function onMessage(e) {
@@ -21,7 +51,7 @@ export function createControllerOnMessage(ctx) {
     if (type === MESSAGE_TYPES.CURSOR_MOVE) {
       handleCursorMove(payload, ctx);
     } else if (type === MESSAGE_TYPES.RELOAD) {
-      updateDocument(ctx);
+      scheduleReload(ctx);
     } else if (type === MESSAGE_TYPES.IMAGE_REPLACE) {
       handleImageReplace(payload, ctx);
     } else if (type === MESSAGE_TYPES.GET_EDITOR) {
@@ -38,6 +68,18 @@ export function createControllerOnMessage(ctx) {
       handleNodeSelect(payload, ctx);
     } else if (type === MESSAGE_TYPES.STORED_MARKS) {
       handleStoredMarks(payload, ctx);
+    } else if (type === MESSAGE_TYPES.COMMENT_MARKER_CLICK) {
+      handleCommentMarkerClick(payload);
+    } else if (type === MESSAGE_TYPES.COMMENT_MARKER_CLEAR) {
+      handleCommentMarkerClear();
+    } else if (type === MESSAGE_TYPES.COMMENT_SHORTCUT) {
+      handleCommentShortcut();
+    } else if (MESSAGE_TYPES.FOCUS_TOOLBAR && type === MESSAGE_TYPES.FOCUS_TOOLBAR) {
+      // Guarded: against an older da-nx the key is undefined and would match untyped messages.
+      handleFocusToolbar();
+    } else if (type === MESSAGE_TYPES.QUICK_EDIT_IFRAME_CLICK) {
+      // The iframe boundary identifies layout clicks, even with an older sender's doc source.
+      window.hlx?.rum?.sampleRUM?.('click', { source: 'ew-wysiwyg-layout', target: payload?.target });
     }
   };
 }

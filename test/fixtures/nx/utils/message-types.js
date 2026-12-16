@@ -2,6 +2,7 @@
 export const MESSAGE_TYPES = Object.freeze({
   INIT: 'init',
   READY: 'ready',
+  DROP_TARGET: 'drop-target',
 
   SET_BODY: 'set-body',
   SET_EDITOR_STATE: 'set-editor-state',
@@ -18,6 +19,16 @@ export const MESSAGE_TYPES = Object.freeze({
   SELECTION_CHANGE: 'selection-change',
   STORED_MARKS: 'stored-marks',
   PREVIEW: 'preview',
+
+  SET_COMMENT_MARKERS: 'set-comment-markers',
+  SCROLL_TO_POS: 'scroll-to-pos',
+  COMMENT_MARKER_CLICK: 'comment-marker-click',
+  COMMENT_MARKER_CLEAR: 'comment-marker-clear',
+  COMMENT_SHORTCUT: 'comment-shortcut',
+  QUICK_EDIT_IFRAME_CLICK: 'quick-edit-iframe-click',
+
+  FOCUS_TOOLBAR: 'focus-toolbar',
+  FOCUS_EDITOR: 'focus-editor',
 
   IMAGE_REPLACE: 'image-replace',
 });

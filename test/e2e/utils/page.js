@@ -10,9 +10,10 @@
  * governing permissions and limitations under the License.
  */
 import { expect } from '@playwright/test';
-import ENV, { TEST_ORG, TEST_SITE } from './env.js';
+import ENV, { TEST_ORG, TEST_SITE, RUN_FOLDER } from './env.js';
 
 export { TEST_ORG, TEST_SITE };
+export { RUN_FOLDER } from './env.js';
 
 export function getQuery() {
   const { GITHUB_HEAD_REF: branch } = process.env;
@@ -24,9 +25,21 @@ export function getQuery() {
 
 const QUERY = getQuery();
 
-function getTestURL(type, testIdentifier, workerInfo, dir = `/${TEST_ORG}/${TEST_SITE}/tests`) {
+/**
+ * Returns a unique name for a single-use test resource. getTestResourceAge()
+ * parses the timestamp back out, so testIdentifier must not contain dashes.
+ *
+ * @param {string} testIdentifier - A identifier for the test
+ * @param {object} workerInfo - workerInfo as passed in by Playwright
+ * @returns {string} The resource name.
+ */
+export function getTestResourceName(testIdentifier, workerInfo) {
   const dateStamp = Date.now().toString(36);
-  const pageName = `pw-${testIdentifier}-${dateStamp}-${workerInfo.project.name}`;
+  return `pw-${testIdentifier}-${dateStamp}-${workerInfo.project.name}`;
+}
+
+function getTestURL(type, testIdentifier, workerInfo, dir = `/${TEST_ORG}/${TEST_SITE}/tests/${RUN_FOLDER}`) {
+  const pageName = getTestResourceName(testIdentifier, workerInfo);
   return `${ENV}/${type}${QUERY}#${dir}/${pageName}`;
 }
 

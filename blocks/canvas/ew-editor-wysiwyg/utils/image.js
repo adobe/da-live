@@ -1,123 +1,41 @@
-import { getNx } from '../../../../scripts/utils.js';
 import { MESSAGE_TYPES } from '../../utils/quick-edit-messages.js';
+import { fromImageData } from '../../drop/payload.js';
+import { uploadContext } from '../../drop/content.js';
+import { performDrop } from '../../drop/pipeline.js';
+import { isLocalUploadDisabled, LOCAL_UPLOAD_DISABLED_MESSAGE } from '../../utils/local-upload.js';
 
-const { DA_ADMIN, DA_CONTENT } = await import(`${getNx()}/utils/utils.js`);
-
-function updateImageInDocument(view, originalSrc, newSrc) {
-  if (!view) return false;
-
-  const { state } = view;
-  const { tr } = state;
-  let updated = false;
-
-  state.doc.descendants((node, pos) => {
-    if (node.type.name === 'image') {
-      const currentSrc = node.attrs.src;
-      let isMatch = currentSrc === originalSrc;
-
-      if (!isMatch) {
-        try {
-          const currentUrl = new URL(currentSrc, window.location.href);
-          const originalUrl = new URL(originalSrc, window.location.href);
-          isMatch = currentUrl.pathname === originalUrl.pathname;
-        } catch {
-          isMatch = currentSrc.includes(originalSrc) || originalSrc.includes(currentSrc);
-        }
-      }
-
-      if (isMatch) {
-        const newAttrs = { ...node.attrs, src: newSrc };
-        tr.setNodeMarkup(pos, null, newAttrs);
-        updated = true;
-      }
-    }
+/**
+ * quick-edit IMAGE_REPLACE request: a native file dropped on an existing preview image
+ * (an OS drop) or picked from its replace action. Adapts it into the shared drop pipeline.
+ */
+export async function handleImageReplace(payload, ctx) {
+  const {
+    imageData, fileName, mimeType, proseIndex, originalSrc, requestId, imageVersion,
+  } = payload;
+  const reply = (result) => ctx.port.postMessage({
+    type: MESSAGE_TYPES.IMAGE_REPLACE,
+    payload: { ...result, proseIndex, originalSrc, requestId },
   });
-
-  if (updated) {
-    view.dispatch(tr);
+  const { view } = ctx;
+  const files = fromImageData({ imageData, fileName, mimeType });
+  if (!files) {
+    reply({ error: 'The dropped file is not a supported image.' });
+    return;
   }
-
-  return updated;
-}
-
-function dataUrlToBlob(dataUrl) {
-  const [header, base64Data] = dataUrl.split(',');
-  const mimeMatch = header.match(/:(.*?);/);
-  const mimeType = mimeMatch ? mimeMatch[1] : 'application/octet-stream';
-  const byteString = atob(base64Data);
-  const arrayBuffer = new ArrayBuffer(byteString.length);
-  const uint8Array = new Uint8Array(arrayBuffer);
-  for (let i = 0; i < byteString.length; i += 1) {
-    uint8Array[i] = byteString.charCodeAt(i);
+  // The iframe refuses these drops already when told at INIT; this covers an older iframe.
+  if (await isLocalUploadDisabled({ org: ctx.owner, site: ctx.repo })) {
+    reply({ error: LOCAL_UPLOAD_DISABLED_MESSAGE });
+    return;
   }
-  return new Blob([uint8Array], { type: mimeType });
-}
-
-function getPageName(currentPath) {
-  if (currentPath.endsWith('/')) return `${currentPath.replace(/^\//, '')}index`;
-  return currentPath.replace(/^\//, '');
-}
-
-export async function handleImageReplace({ imageData, fileName, originalSrc }, ctx) {
-  ctx.suppressRerender = true;
-
-  try {
-    // eslint-disable-next-line no-console
-    console.log('handleImageReplace', fileName, originalSrc);
-
-    const blob = dataUrlToBlob(imageData);
-
-    const pageName = getPageName(ctx.path);
-    const parentPath = ctx.path === '/' ? '' : ctx.path.replace(/\/[^/]+$/, '');
-
-    // Same upload path and URL as da-nx quick-edit-portal/src/images.js
-    const uploadPath = `${parentPath}/.${pageName}/${fileName}`;
-    const uploadUrl = `${DA_ADMIN}/source/${ctx.owner}/${ctx.repo}${uploadPath}`;
-
-    const tokenPromise = typeof ctx.getToken === 'function' ? ctx.getToken() : null;
-    const token = tokenPromise != null && typeof tokenPromise?.then === 'function'
-      ? await tokenPromise
-      : tokenPromise;
-    const headers = {};
-    if (token) headers.Authorization = `Bearer ${token}`;
-
-    const formData = new FormData();
-    formData.append('data', blob, fileName);
-
-    const resp = await fetch(uploadUrl, {
-      method: 'PUT',
-      body: formData,
-      headers,
-    });
-
-    if (!resp.ok) {
-      const error = `Upload failed with status ${resp.status}`;
-      ctx.port.postMessage({
-        type: MESSAGE_TYPES.IMAGE_REPLACE,
-        payload: { error, originalSrc },
-      });
-      return;
-    }
-
-    // Same as da-nx: AEM delivery URL for the uploaded image
-    const newSrc = `${DA_CONTENT}/${ctx.owner}/${ctx.repo}${uploadPath}`;
-
-    updateImageInDocument(ctx.view, originalSrc, newSrc);
-
-    ctx.port.postMessage({
-      type: MESSAGE_TYPES.IMAGE_REPLACE,
-      payload: { newSrc, originalSrc },
-    });
-  } catch (error) {
-    // eslint-disable-next-line no-console
-    console.error('Error replacing image:', error);
-    ctx.port.postMessage({
-      type: MESSAGE_TYPES.IMAGE_REPLACE,
-      payload: { error: error.message, originalSrc },
-    });
-  } finally {
-    setTimeout(() => {
-      ctx.suppressRerender = false;
-    }, 500);
-  }
+  const result = await performDrop({
+    payload: files,
+    target: {
+      editor: 'wysiwyg', type: 'image', proseIndex, imageVersion, originalSrc, requestId,
+    },
+    view,
+    context: uploadContext({ org: ctx.owner, site: ctx.repo, path: ctx.path }),
+    isLive: () => ctx.view === view && ctx.canWrite !== false,
+  });
+  if (result.ok) reply({ newSrc: result.src });
+  else reply({ error: result.message || result.error });
 }

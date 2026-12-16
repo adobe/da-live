@@ -8,10 +8,54 @@ import { expect } from '@esm-bundle/chai';
 const { setNx } = await import('../../../../../scripts/utils.js');
 setNx('/test/fixtures/nx', { hostname: 'example.com' });
 
-const { default: DaBrowse } = await import('../../../../../blocks/browse/da-list/da-list.js');
+const { default: DaBrowse } = await import('../../../../../blocks/browse/da-browse/da-list/da-list.js');
 const { default: DaBrowseComponent } = await import('../../../../../blocks/browse/da-browse/da-browse.js');
+const { default: DaActionBar } = await import('../../../../../blocks/browse/da-browse/da-actionbar/da-actionbar.js');
 
 describe('Browse', () => {
+  it('does not group by type by default and preserves saved preferences', () => {
+    const previous = localStorage.getItem('da-browse-settings');
+    try {
+      localStorage.removeItem('da-browse-settings');
+      expect(new DaBrowseComponent()._groupByType).to.be.false;
+      localStorage.setItem('da-browse-settings', JSON.stringify({ view: 'card' }));
+      expect(new DaBrowseComponent()._groupByType).to.be.false;
+      localStorage.setItem('da-browse-settings', JSON.stringify({ groupByType: false }));
+      expect(new DaBrowseComponent()._groupByType).to.be.false;
+      localStorage.setItem('da-browse-settings', JSON.stringify({ groupByType: true }));
+      expect(new DaBrowseComponent()._groupByType).to.be.true;
+    } finally {
+      if (previous === null) localStorage.removeItem('da-browse-settings');
+      else localStorage.setItem('da-browse-settings', previous);
+    }
+  });
+
+  it('persists independent row and card sizes and restores valid preferences', () => {
+    const previous = localStorage.getItem('da-browse-settings');
+    try {
+      localStorage.removeItem('da-browse-settings');
+      const browse = new DaBrowseComponent();
+      expect(browse._rowSize).to.equal('m');
+      expect(browse._cardSize).to.equal('m');
+      browse.setAppearanceSize('list', 's');
+      browse.setAppearanceSize('card', 'l');
+      const restored = new DaBrowseComponent();
+      expect(restored._rowSize).to.equal('s');
+      expect(restored._cardSize).to.equal('l');
+      browse.setAppearanceSize('list', 'invalid');
+      browse.setAppearanceSize('invalid', 's');
+      expect(JSON.parse(localStorage.getItem('da-browse-settings')))
+        .to.deep.equal({ rowSize: 's', cardSize: 'l' });
+      localStorage.setItem('da-browse-settings', JSON.stringify({ rowSize: 'invalid', cardSize: 'invalid' }));
+      const fallback = new DaBrowseComponent();
+      expect(fallback._rowSize).to.equal('m');
+      expect(fallback._cardSize).to.equal('m');
+    } finally {
+      if (previous === null) localStorage.removeItem('da-browse-settings');
+      else localStorage.setItem('da-browse-settings', previous);
+    }
+  });
+
   it('Pasted item uses the target URL', async () => {
     const daBrowse = new DaBrowse();
 
@@ -199,7 +243,7 @@ describe('Browse', () => {
   it('hasPaginationStateChanges ignores unrelated property changes', () => {
     const daBrowse = new DaBrowse();
     daBrowse._listItems = [{ path: '/a', name: 'a' }];
-    const changedProps = new Map([['_showFilter', false]]);
+    const changedProps = new Map([['_unrelated', false]]);
 
     expect(daBrowse.hasPaginationStateChanges(changedProps)).to.be.false;
   });
@@ -345,12 +389,101 @@ describe('DaBrowse Component', () => {
     daBrowseComp.details = { fullpath: '/myorg/mysite/folder', org: 'myorg', site: 'mysite', owner: 'myorg', depth: 3 };
   });
 
+  describe('copy, cut and paste shortcuts', () => {
+    let browse;
+    let button;
+    let calls;
+
+    beforeEach(() => {
+      browse = new DaBrowseComponent();
+      const bar = new DaActionBar();
+      bar.items = [{ path: '/org/site/file.html' }];
+      bar.attachShadow({ mode: 'open' });
+      button = document.createElement('button');
+      button.dataset.shortcut = 'c';
+      bar.shadowRoot.append(button);
+      calls = 0;
+      button.addEventListener('click', () => { calls += 1; });
+      Object.defineProperty(browse, 'activeListCmp', { get: () => ({ actionBar: bar }) });
+    });
+
+    function shortcut(options = {}, path = [browse]) {
+      const event = new KeyboardEvent('keydown', {
+        key: 'c',
+        ctrlKey: true,
+        cancelable: true,
+        ...options,
+      });
+      Object.defineProperty(event, 'composedPath', { value: () => path || [browse] });
+      browse.handleShortcuts(event);
+      return event;
+    }
+
+    it('uses the action-bar buttons for Ctrl+C and Cmd+X', () => {
+      expect(shortcut().defaultPrevented).to.equal(true);
+      button.dataset.shortcut = 'x';
+      expect(shortcut({ key: 'x', ctrlKey: false, metaKey: true }).defaultPrevented).to.equal(true);
+      expect(calls).to.equal(2);
+    });
+
+    it('handles selection checkbox focus and unfocused page shortcuts', () => {
+      const checkbox = document.createElement('input');
+      checkbox.type = 'checkbox';
+      expect(shortcut({}, [checkbox, browse]).defaultPrevented).to.equal(true);
+      expect(shortcut({}, [document.body]).defaultPrevented).to.equal(true);
+      expect(calls).to.equal(2);
+    });
+
+    it('only pastes when the action-bar paste button is available', () => {
+      button.dataset.shortcut = 'v';
+      button.disabled = true;
+      expect(shortcut({ key: 'v' }).defaultPrevented).to.equal(false);
+      button.disabled = false;
+      expect(shortcut({ key: 'v' }).defaultPrevented).to.equal(true);
+      expect(shortcut({ key: 'v', ctrlKey: false, metaKey: true }).defaultPrevented)
+        .to.equal(true);
+      expect(calls).to.equal(2);
+    });
+
+    it('leaves unavailable actions and empty selections alone', () => {
+      button.disabled = true;
+      expect(shortcut().defaultPrevented).to.equal(false);
+      button.disabled = false;
+      browse.activeListCmp.actionBar.items = [];
+      expect(shortcut().defaultPrevented).to.equal(false);
+      expect(calls).to.equal(0);
+    });
+
+    it('ignores editing, dialogs, other panels and extra modifiers', () => {
+      ['input', 'textarea', 'select', 'dialog'].forEach((tag) => {
+        const event = shortcut({}, [document.createElement(tag), browse]);
+        expect(event.defaultPrevented).to.equal(false);
+      });
+      const editable = document.createElement('div');
+      editable.contentEditable = 'true';
+      expect(shortcut({}, [editable, browse]).defaultPrevented).to.equal(false);
+      expect(shortcut({}, [document.createElement('aside')]).defaultPrevented).to.equal(false);
+      expect(shortcut({ shiftKey: true }).defaultPrevented).to.equal(false);
+      expect(shortcut({ altKey: true }).defaultPrevented).to.equal(false);
+      expect(calls).to.equal(0);
+    });
+
+    it('preserves native shortcuts when text is selected', () => {
+      const text = document.createElement('span');
+      Object.defineProperty(text, 'getRootNode', { value: () => ({ getSelection: () => ({ toString: () => 'selected text' }) }) });
+      expect(shortcut({}, [text, browse]).defaultPrevented).to.equal(false);
+      expect(calls).to.equal(0);
+    });
+  });
+
   describe('getEditor', () => {
     function mockConfig(rows) {
-      window.fetch = async () => ({
-        ok: true,
-        json: async () => ({ data: rows }),
-      });
+      // getNx2Api's config.get pings isHlx6 first (HLX_ADMIN/ping/{org}/{site}); answer that
+      // with a real Response (so its headers.get() call is safe) and defer everything else.
+      window.fetch = async (url) => {
+        if (String(url).includes('/ping/')) return new Response('', { status: 200 });
+        return { ok: true, json: async () => ({ data: rows }) };
+      };
     }
 
     let origFetch;
@@ -398,88 +531,63 @@ describe('DaBrowse Component', () => {
       const url = await daBrowseComp.getEditor(true);
       expect(url).to.equal('/edit#');
     });
-  });
 
-  describe('isRootFolder', () => {
-    it('returns true for root path (org only)', () => {
-      expect(daBrowseComp.isRootFolder('/myorg')).to.be.true;
+    // Scope mocks to the site-level config URL only (org-level gets an empty
+    // config) since fetchDaConfigs fetches org + site in parallel, and a
+    // catch-all mock would return the same rows for both, doubling entries.
+    function mockSiteConfig(fullpath, json) {
+      window.fetch = async (url) => {
+        // getNx2Api's config.get pings isHlx6 first (HLX_ADMIN/ping/{org}/{site}); answer that
+        // with a real Response (so its headers.get() call is safe) and defer everything else.
+        if (String(url).includes('/ping/')) return new Response('', { status: 200 });
+        if (url.includes(`/config${fullpath}/`)) return { ok: true, json: async () => json };
+        return { ok: true, json: async () => ({ data: [] }) };
+      };
+    }
+
+    it('collects editor.hidePublish rows into hidePublishConfs', async () => {
+      daBrowseComp.details = { fullpath: '/myorg-d/mysite/folder', org: 'myorg-d', site: 'mysite', owner: 'myorg-d', depth: 3 };
+      mockSiteConfig('/myorg-d/mysite', {
+        data: [
+          { key: 'editor.path', value: '/myorg-d/mysite=https://da.live/form#' },
+          { key: 'editor.hidePublish', value: '/myorg-d/mysite/blog' },
+        ],
+      });
+      await daBrowseComp.getEditor(true);
+      expect(daBrowseComp.hidePublishConfs).to.deep.equal(['/myorg-d/mysite/blog']);
     });
 
-    it('returns false for org/site path (length = 3)', () => {
-      // '/myorg/mysite' splits into ['', 'myorg', 'mysite'] which has length 3
-      expect(daBrowseComp.isRootFolder('/myorg/mysite')).to.be.false;
-    });
-
-    it('returns false for paths deeper than org/site', () => {
-      expect(daBrowseComp.isRootFolder('/myorg/mysite/folder')).to.be.false;
-      expect(daBrowseComp.isRootFolder('/myorg/mysite/folder/subfolder')).to.be.false;
-    });
-
-    it('returns true for empty path', () => {
-      expect(daBrowseComp.isRootFolder('')).to.be.true;
-    });
-
-    it('returns true for single slash', () => {
-      expect(daBrowseComp.isRootFolder('/')).to.be.true;
-    });
-  });
-
-  describe('browseListItems getter', () => {
-    let origFetch;
-
-    beforeEach(async () => {
-      // Stub fetch so the update() lifecycle's getEditor() call doesn't fire
-      // an external request and trip the "fetch external resource" warning.
-      origFetch = window.fetch;
-      window.fetch = async () => ({ ok: true, json: async () => ({ data: [] }) });
-
-      // Properly initialize the component by adding to DOM
-      document.body.innerHTML = '<div id="container"></div>';
-      const container = document.getElementById('container');
-      container.appendChild(daBrowseComp);
-      await daBrowseComp.updateComplete;
-    });
-
-    afterEach(() => {
-      window.fetch = origFetch;
-      document.body.innerHTML = '';
-    });
-
-    it('returns empty array when browse list is not present', () => {
-      expect(daBrowseComp.browseListItems).to.deep.equal([]);
-    });
-
-    it('returns empty array when browse list has no _listItems', () => {
-      expect(daBrowseComp.browseListItems).to.deep.equal([]);
+    it('returns an empty hidePublishConfs when no editor.hidePublish rows exist', async () => {
+      daBrowseComp.details = { fullpath: '/myorg-f/mysite/folder', org: 'myorg-f', site: 'mysite', owner: 'myorg-f', depth: 3 };
+      mockSiteConfig('/myorg-f/mysite', { data: [{ key: 'editor.path', value: '/myorg-f/mysite=https://da.live/form#' }] });
+      await daBrowseComp.getEditor(true);
+      expect(daBrowseComp.hidePublishConfs).to.deep.equal([]);
     });
   });
 
-  describe('handleTabClick', () => {
-    it('Marks the clicked tab as selected and others as not', () => {
-      daBrowseComp.handleTabClick(1);
-      expect(daBrowseComp._tabItems[0].selected).to.be.false;
-      expect(daBrowseComp._tabItems[1].selected).to.be.true;
-    });
-  });
-
-  describe('context getter', () => {
-    it('Reads the id of the selected tab', () => {
-      daBrowseComp.handleTabClick(1);
-      expect(daBrowseComp.context).to.equal('search');
+  describe('update', () => {
+    it('Re-fetches editor configs when the site changes within the same org', async () => {
+      const reFetches = [];
+      daBrowseComp.getEditor = async (reFetch) => {
+        reFetches.push(reFetch);
+        return '/edit#';
+      };
+      daBrowseComp.render = () => '';
+      daBrowseComp.renderRoot = document.createElement('div');
+      const prev = daBrowseComp.details;
+      daBrowseComp.details = { ...prev, fullpath: '/myorg/othersite/folder', site: 'othersite' };
+      await daBrowseComp.update(new Map([['details', prev]]));
+      const sameSite = daBrowseComp.details;
+      daBrowseComp.details = { ...sameSite, fullpath: '/myorg/othersite/other' };
+      await daBrowseComp.update(new Map([['details', sameSite]]));
+      expect(reFetches).to.deep.equal([true, false]);
     });
   });
 
   describe('handlePermissions', () => {
-    it('Forwards permissions to the new component if present', () => {
-      const newCmp = { permissions: undefined };
-      Object.defineProperty(daBrowseComp, 'newCmp', { configurable: true, get: () => newCmp });
+    it('Stores permissions for the header binding', () => {
       daBrowseComp.handlePermissions({ detail: ['read', 'write'] });
-      expect(newCmp.permissions).to.deep.equal(['read', 'write']);
-    });
-
-    it('Is a no-op when no new component is rendered', () => {
-      Object.defineProperty(daBrowseComp, 'newCmp', { configurable: true, get: () => null });
-      expect(() => daBrowseComp.handlePermissions({ detail: ['read'] })).not.to.throw();
+      expect(daBrowseComp._permissions).to.deep.equal(['read', 'write']);
     });
   });
 

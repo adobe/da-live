@@ -29,6 +29,7 @@ import { getNx2Api } from '../../../scripts/utils.js';
 import { getDiffClass, checkForLocNodes, addActiveView } from './diff/diff-utils.js';
 import { debounce, initDaMetadata } from '../utils/helpers.js';
 import { forceSave } from '../../shared/forcesave.js';
+import { bindFirstSectionName } from '../../shared/section-name.js';
 
 // Rapid-reconnect guard (COR-44): y-websocket resets its backoff counter on
 // every successful onopen, so a close that follows a brief successful
@@ -86,7 +87,13 @@ export async function createConnection(path) {
   });
 
   provider.on('connection-close', async (event) => {
-    if (event?.code === 4401 || event?.code === 4403) {
+    // 4403 = authenticated but forbidden: a refreshed token is still forbidden,
+    // and IMS hands out a new token on every refresh, so retrying would loop.
+    if (event?.code === 4403) {
+      provider.shouldConnect = false;
+      return;
+    }
+    if (event?.code === 4401) {
       provider.shouldConnect = false;
       // Force imslib to attempt a refresh before deciding to give up.
       try { await window.adobeIMS?.refreshToken?.(); } catch { /* ignore */ }
@@ -195,6 +202,8 @@ async function loadCustomPlugins() {
 
 let lastCursorPosition = null;
 
+let diffHostEl = null;
+
 function dispatchTransaction(transaction) {
   if (!window.view) return;
 
@@ -202,7 +211,7 @@ function dispatchTransaction(transaction) {
   window.view.updateState(newState);
 
   if (transaction.docChanged) {
-    debounce(checkForLocNodes, 500)(window.view);
+    debounce(checkForLocNodes, 500)(window.view, diffHostEl);
   }
 }
 
@@ -509,6 +518,9 @@ function applyDelayedPlugins(pluginsPromise, schema, canWrite, basePlugins) {
     // Reconfigure the view with the full plugin list
     const newState = window.view.state.reconfigure({ plugins: pluginList });
     window.view.updateState(newState);
+    // reconfigure() destroys/recreates all plugin views, incl. the cursor plugin, which
+    // nulls collab cursor awareness on destroy. Force an update pass to re-broadcast it.
+    window.view.dispatch(window.view.state.tr);
   });
 }
 
@@ -519,6 +531,8 @@ export default async function initProse({ path, permissions, doc, daContent, wsP
     window.view.destroy();
     delete window.view;
   }
+
+  diffHostEl = daContent?.shadowRoot?.querySelector('da-editor') ?? null;
 
   const connectionPromise = wsPromise || createConnection(path);
 
@@ -565,11 +579,11 @@ export default async function initProse({ path, permissions, doc, daContent, wsP
     dispatchTransaction,
     nodeViews: {
       diff_added(node, view, getPos) {
-        const LocAddedView = getDiffClass('da-diff-added', getSchema, dispatchTransaction, { isUpstream: false });
+        const LocAddedView = getDiffClass('da-diff-added', getSchema, dispatchTransaction, { isUpstream: false, hostEl: diffHostEl });
         return new LocAddedView(node, view, getPos);
       },
       diff_deleted(node, view, getPos) {
-        const LocDeletedView = getDiffClass('da-diff-deleted', getSchema, dispatchTransaction, { isUpstream: true });
+        const LocDeletedView = getDiffClass('da-diff-deleted', getSchema, dispatchTransaction, { isUpstream: true, hostEl: diffHostEl });
         return new LocDeletedView(node, view, getPos);
       },
     },
@@ -590,6 +604,7 @@ export default async function initProse({ path, permissions, doc, daContent, wsP
 
   // yMap for storing document metadata (not synced to ProseMirror doc.attrs)
   initDaMetadata(ydoc.getMap('daMetadata'));
+  bindFirstSectionName(ydoc, window.view);
 
   const pluginsPromise = loadCustomPlugins();
   applyDelayedPlugins(pluginsPromise, schema, canWrite, {

@@ -1,21 +1,73 @@
 import { getNx } from '../../scripts/utils.js';
+import initGreeting from '../greeting/greeting.js';
+import initTiles from './tiles/tile-group.js';
+import { getBrowseComponent } from './utils.js';
 
 const { hashChange, loadStyle } = await import(`${getNx()}/utils/utils.js`);
 
-const styles = await loadStyle(import.meta.url);
-document.adoptedStyleSheets.push(styles);
+function takeGreeting(el) {
+  const section = el.closest('.section')?.nextElementSibling;
+  const greeting = section?.querySelector('div.greeting');
+  if (!greeting) return undefined;
+  section.remove();
+  return initGreeting(greeting);
+}
 
-async function loadComponent(el, cmpName, pathDetails) {
+function takeBrowseBlocks(el) {
+  const content = document.createElement('div');
+  content.append(...el.querySelectorAll(':scope > div'));
+  let tiles = initTiles(content);
+  const landing = el.closest('.section')?.nextElementSibling?.querySelector('div.landing');
+  if (landing) {
+    landing.remove();
+    if (!tiles.entries.length) tiles = initTiles(landing);
+  }
+  return { greeting: takeGreeting(el), tiles: tiles.entries.length ? tiles : undefined };
+}
+
+async function loadLandingStyles() {
+  const background = await loadStyle(new URL('../landing/landing.css', import.meta.url).href);
+  if (!document.adoptedStyleSheets.includes(background)) {
+    document.adoptedStyleSheets.push(background);
+  }
+}
+
+async function loadLandingSurface(el) {
+  await loadLandingStyles();
+  const surface = document.createElement('div');
+  surface.className = 'landing';
+  el.replaceChildren(surface);
+}
+
+async function loadBrowseStyles(cmpName) {
+  const styles = await loadStyle(import.meta.url);
+  if (!document.adoptedStyleSheets.includes(styles)) document.adoptedStyleSheets.push(styles);
+  if (cmpName === 'da-sites') await loadLandingStyles();
+}
+
+async function loadComponent(el, cmpName, pathDetails, surface, { greeting, tiles } = {}) {
+  await surface;
+  if (cmpName === 'da-landing') {
+    const { default: loadLanding } = await import('../landing/landing.js');
+    loadLanding(el);
+    return;
+  }
+
   const existing = el.querySelector(cmpName);
   if (existing && pathDetails) {
     existing.details = pathDetails;
     return;
   }
   // Swapping views — remove whichever component is currently mounted.
-  el.querySelector('da-sites, da-browse')?.remove();
-  await import(`./${cmpName}/${cmpName}.js`);
+  el.querySelector('da-sites, da-browse, .landing')?.remove();
+  if (cmpName === 'da-sites') await import('./da-sites/da-sites.js');
+  else await import('./da-browse/da-browse.js');
   const cmp = document.createElement(cmpName);
   cmp.details = pathDetails;
+  if (cmpName === 'da-sites') {
+    cmp.greeting = greeting;
+    cmp.tiles = tiles;
+  }
   el.append(cmp);
 }
 
@@ -32,9 +84,13 @@ function setRecentSite(details) {
 }
 
 export default function init(el) {
+  el.querySelectorAll('picture').forEach((picture) => picture.remove());
+  const blocks = getBrowseComponent({ search: window.location.search }) === 'da-sites'
+    ? takeBrowseBlocks(el) : undefined;
   hashChange.subscribe((pathDetails) => {
-    const cmpName = pathDetails ? 'da-browse' : 'da-sites';
-    loadComponent(el, cmpName, pathDetails);
+    const cmpName = getBrowseComponent({ search: window.location.search, pathDetails });
+    const surface = cmpName === 'da-landing' ? loadLandingSurface(el) : loadBrowseStyles(cmpName);
+    loadComponent(el, cmpName, pathDetails, surface, blocks);
     if (pathDetails) setRecentSite(pathDetails);
   });
 

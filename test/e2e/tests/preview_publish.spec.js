@@ -1,22 +1,21 @@
 import { test, expect } from '../utils/fixtures.js';
 import ENV from '../utils/env.js';
 import {
-  getQuery, getTestPageURL, getTestFolderURL, createDocument, fill, TEST_ORG, TEST_SITE,
+  getQuery, getTestPageURL, getTestFolderURL, createDocument, fill, TEST_ORG, TEST_SITE, RUN_FOLDER,
 } from '../utils/page.js';
 import { dismissAlertBanner } from '../utils/utils.js';
-import { parseTestUrl, deleteResource } from '../utils/cleanup.js';
 
-// Requires write access to TEST_SITE. pingtest must exist in the /tests directory.
+// Requires write access to TEST_SITE. pingtest is a fixed fixture in the flat /tests directory.
 const TESTS_DIR = `${ENV}/${getQuery()}#/${TEST_ORG}/${TEST_SITE}/tests`;
+const RUN_TESTS_DIR = `${ENV}/${getQuery()}#/${TEST_ORG}/${TEST_SITE}/tests/${RUN_FOLDER}`;
 
 const BULK_PAGE_COUNT = 12;
 
 async function selectItem(page, name) {
-  const checkbox = page
-    .locator('div.da-item-list-item-inner').filter({ hasText: name, exact: true })
-    .locator('input[type="checkbox"][name="item-selected"]').first();
-  await checkbox.focus();
-  await page.keyboard.press(' ');
+  const item = page.locator('da-file-item', {
+    has: page.getByRole('link', { name, exact: true }),
+  });
+  await item.getByRole('checkbox', { name: 'Select item', exact: true }).check();
 }
 
 // Creates a folder under the tests directory and returns both its URL and the
@@ -26,10 +25,10 @@ async function createFolder(page, workerInfo, testIdentifier) {
   const folderURL = getTestFolderURL(testIdentifier, workerInfo);
   const folderName = folderURL.split('/').pop();
 
-  await page.goto(TESTS_DIR);
+  await page.goto(RUN_TESTS_DIR);
   await dismissAlertBanner(page);
-  await expect(page.getByRole('button', { name: 'New' })).toBeEnabled();
-  await page.getByRole('button', { name: 'New' }).click({ force: true });
+  await expect(page.getByRole('button', { name: 'New', exact: true })).toBeEnabled();
+  await page.getByRole('button', { name: 'New', exact: true }).click({ force: true });
   await page.getByRole('menuitem', { name: 'Folder' }).click();
   await page.getByPlaceholder('folder name').fill(folderName);
   await page.getByRole('button', { name: 'Create' }).click();
@@ -50,17 +49,31 @@ async function createPagesInFolder(page, workerInfo, folderPath, prefix, count) 
     // eslint-disable-next-line no-await-in-loop
     await createDocument(page, url);
 
-    // Allow Y.js WebSocket to stabilize before typing
+    // Allow Y.js WebSocket to stabilize before typing (createDocument already
+    // waited once, so this is a short top-up).
     // eslint-disable-next-line no-await-in-loop
-    await page.waitForTimeout(2000);
+    await page.waitForTimeout(1000);
 
     // eslint-disable-next-line no-await-in-loop
     await fill(page, `${prefix} test ${i}`);
 
+    // Give da-collab a moment to persist this prose page before we navigate on.
+    // expectFolderHasPages() below is the real gate - it re-fetches until all
+    // pages appear - so this only needs to be long enough to avoid hammering.
     // eslint-disable-next-line no-await-in-loop
-    await page.waitForTimeout(3000);
+    await page.waitForTimeout(1500);
   }
   return pageNames;
+}
+
+// da-collab persists prose pages to da-admin asynchronously, and the browse
+// list is fetched once per navigation - so re-navigate until every page shows
+// up instead of asserting once against a possibly-incomplete listing.
+async function expectFolderHasPages(page, folderURL, count) {
+  await expect(async () => {
+    await page.goto(folderURL);
+    await expect(page.locator('da-list.da-list-type-browse da-file-item')).toHaveCount(count, { timeout: 3000 });
+  }).toPass({ timeout: 90000 });
 }
 
 test('Preview and Publish buttons appear when a file is selected', async ({ page }) => {
@@ -82,15 +95,14 @@ test('Clicking Preview opens a confirmation dialog', async ({ page }) => {
   await selectItem(page, 'pingtest');
   await page.locator('button.preview-button').filter({ visible: true }).click();
 
-  await expect(page.locator('sl-button.accent').filter({ visible: true })).toBeVisible();
-  await expect(page.locator('da-dialog')).toContainText('Preview the');
+  await expect(page.locator('da-confirm-dialog').getByRole('button', { name: 'Preview', exact: true })).toBeEnabled();
+  await expect(page.locator('da-confirm-dialog')).toContainText('Preview the');
 });
 
-test('Preview the selected page', async ({ page, context, trackCleanup }, workerInfo) => {
+test('Preview the selected page', async ({ page, context }, workerInfo) => {
   test.setTimeout(60000);
 
   const url = getTestPageURL('preview', workerInfo);
-  trackCleanup(url);
   const pageName = url.split('/').pop();
   await createDocument(page, url);
 
@@ -101,23 +113,23 @@ test('Preview the selected page', async ({ page, context, trackCleanup }, worker
   // Wait to ensure its saved in da-admin
   await page.waitForTimeout(3000);
 
-  await page.goto(TESTS_DIR);
+  await page.goto(RUN_TESTS_DIR);
   await expect(page.getByText(pageName), 'Precondition: new page must exist').toBeVisible();
 
   await dismissAlertBanner(page);
   await selectItem(page, pageName);
   await page.locator('button.preview-button').filter({ visible: true }).click();
 
-  await expect(page.locator('da-dialog')).toContainText('Preview the');
-  await page.locator('sl-button.accent').filter({ visible: true }).click();
+  await expect(page.locator('da-confirm-dialog')).toContainText('Preview the');
+  await page.locator('da-confirm-dialog').getByRole('button', { name: 'Preview', exact: true }).click();
 
   await expect(page.locator('button.da-aem-results-btn')).toBeVisible({ timeout: 30000 });
   await expect(page.locator('button.da-aem-results-btn')).toContainText('Previewed 1 item');
-  await expect(page.locator('da-dialog').filter({ hasText: 'Errors' })).toHaveCount(0);
+  await expect(page.locator('da-confirm-dialog').filter({ hasText: 'Errors' })).toHaveCount(0);
 
   // Open the previewed page in its own browser tab and confirm it actually rendered
   await page.locator('button.da-aem-results-btn').click();
-  const previewLink = page.locator('da-dialog a').first();
+  const previewLink = page.locator('da-confirm-dialog a').first();
   await expect(previewLink).toBeVisible();
   const previewUrl = await previewLink.getAttribute('href');
 
@@ -127,11 +139,10 @@ test('Preview the selected page', async ({ page, context, trackCleanup }, worker
   await previewTab.close();
 });
 
-test('Publish the selected page', async ({ page, context, trackCleanup }, workerInfo) => {
+test('Publish the selected page', async ({ page, context }, workerInfo) => {
   test.setTimeout(60000);
 
   const url = getTestPageURL('publish', workerInfo);
-  trackCleanup(url);
   const pageName = url.split('/').pop();
   await createDocument(page, url);
 
@@ -142,23 +153,23 @@ test('Publish the selected page', async ({ page, context, trackCleanup }, worker
   // Wait to ensure its saved in da-admin
   await page.waitForTimeout(3000);
 
-  await page.goto(TESTS_DIR);
+  await page.goto(RUN_TESTS_DIR);
   await expect(page.getByText(pageName), 'Precondition: new page must exist').toBeVisible();
   await dismissAlertBanner(page);
 
   await selectItem(page, pageName);
   await page.locator('button.publish-button').filter({ visible: true }).click();
 
-  await expect(page.locator('da-dialog')).toContainText('Publish the');
-  await page.locator('sl-button.accent').filter({ visible: true }).click();
+  await expect(page.locator('da-confirm-dialog')).toContainText('Publish the');
+  await page.locator('da-confirm-dialog').getByRole('button', { name: 'Publish', exact: true }).click();
 
   await expect(page.locator('button.da-aem-results-btn')).toBeVisible({ timeout: 30000 });
   await expect(page.locator('button.da-aem-results-btn')).toContainText('Published 1 item');
-  await expect(page.locator('da-dialog').filter({ hasText: 'Errors' })).toHaveCount(0);
+  await expect(page.locator('da-confirm-dialog').filter({ hasText: 'Errors' })).toHaveCount(0);
 
   // Open the published page in its own browser tab and confirm it actually rendered
   await page.locator('button.da-aem-results-btn').click();
-  const publishLink = page.locator('da-dialog a').first();
+  const publishLink = page.locator('da-confirm-dialog a').first();
   await expect(publishLink).toBeVisible();
   const publishUrl = await publishLink.getAttribute('href');
 
@@ -182,62 +193,47 @@ test.describe.serial('Bulk preview/publish 12 pages in a folder', () => {
     const page = await browser.newPage();
     ({ folderURL, folderPath } = await createFolder(page, workerInfo, 'bulk'));
     await createPagesInFolder(page, workerInfo, folderPath, 'bulk', BULK_PAGE_COUNT);
+    // Confirm every page persisted before handing the folder to the tests.
+    await expectFolderHasPages(page, folderURL, BULK_PAGE_COUNT);
     await page.close();
   });
 
-  test.afterAll(async ({ browser }) => {
-    const page = await browser.newPage();
-    let authHeader;
-    page.on('request', (request) => {
-      const auth = request.headers().authorization;
-      if (auth?.startsWith('Bearer ') && !authHeader) authHeader = auth;
-    });
-    await page.goto(folderURL);
-
-    const { org, site, path } = parseTestUrl(folderURL);
-    if (authHeader) {
-      const resp = await deleteResource(page, authHeader, org, site, path, { isFolder: true });
-      console.log(`[cleanup] Bulk preview/publish folder -> ${org}/${site}${path}: ${resp.ok() ? 'deleted' : `failed (${resp.status()})`}`);
-    } else {
-      console.warn(`[cleanup] Bulk preview/publish folder -> ${org}/${site}${path}: skipped (no auth header captured)`);
-    }
-    await page.close();
-  });
+  // No per-folder cleanup here: the run-folder teardown (test:teardown) wipes
+  // /tests/pw-{branch} wholesale after the suite, and clean-at-start wipes it
+  // before the next run.
 
   test('Preview 12 pages in a folder', async ({ page }) => {
     test.setTimeout(120000);
 
-    await page.goto(folderURL);
-    await expect(page.locator('div.da-item-list-item-inner')).toHaveCount(BULK_PAGE_COUNT);
+    await expectFolderHasPages(page, folderURL, BULK_PAGE_COUNT);
     await dismissAlertBanner(page);
 
     await page.locator('da-list.da-list-type-browse input#select-all').click();
     await page.locator('button.preview-button').filter({ visible: true }).click();
 
-    await expect(page.locator('da-dialog')).toContainText('Preview the');
-    await page.locator('sl-button.accent').filter({ visible: true }).click();
+    await expect(page.locator('da-confirm-dialog')).toContainText('Preview the');
+    await page.locator('da-confirm-dialog').getByRole('button', { name: 'Preview', exact: true }).click();
 
     await expect(page.locator('button.da-aem-results-btn')).toBeVisible({ timeout: 60000 });
     await expect(page.locator('button.da-aem-results-btn')).toContainText(`Previewed ${BULK_PAGE_COUNT} items`);
-    await expect(page.locator('da-dialog').filter({ hasText: 'Errors' })).toHaveCount(0);
+    await expect(page.locator('da-confirm-dialog').filter({ hasText: 'Errors' })).toHaveCount(0);
   });
 
   test('Publish 12 pages in a folder', async ({ page }) => {
     test.setTimeout(120000);
 
-    await page.goto(folderURL);
-    await expect(page.locator('div.da-item-list-item-inner')).toHaveCount(BULK_PAGE_COUNT);
+    await expectFolderHasPages(page, folderURL, BULK_PAGE_COUNT);
     await dismissAlertBanner(page);
 
     await page.locator('da-list.da-list-type-browse input#select-all').click();
     await page.locator('button.publish-button').filter({ visible: true }).click();
 
-    await expect(page.locator('da-dialog')).toContainText('Publish the');
-    await page.locator('sl-button.accent').filter({ visible: true }).click();
+    await expect(page.locator('da-confirm-dialog')).toContainText('Publish the');
+    await page.locator('da-confirm-dialog').getByRole('button', { name: 'Publish', exact: true }).click();
 
     await expect(page.locator('button.da-aem-results-btn')).toBeVisible({ timeout: 60000 });
     await expect(page.locator('button.da-aem-results-btn')).toContainText(`Published ${BULK_PAGE_COUNT} items`);
-    await expect(page.locator('da-dialog').filter({ hasText: 'Errors' })).toHaveCount(0);
+    await expect(page.locator('da-confirm-dialog').filter({ hasText: 'Errors' })).toHaveCount(0);
   });
 });
 

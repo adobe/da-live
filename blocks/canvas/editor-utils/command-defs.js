@@ -27,10 +27,18 @@ import {
   canSplitCell,
   isImageNodeSelected,
   selectionHasLink,
+  selectionHasLinkImage,
   removeLink,
+  requestComment,
+  canComment,
 } from './command-helpers.js';
 import { openLinkDialog, openAltDialog, triggerAddImage } from './selection-toolbar.js';
 import { blockItemsForQuery, hasLibrary, insertBlockItem, getState } from './block-slash.js';
+import {
+  canSetFocalPoint,
+  hasFocalPointData,
+  openSelectedFocalPoint,
+} from '../../edit/prose/plugins/imageFocalPoint.js';
 
 const notImageSelected = (state) => !isImageNodeSelected(state);
 
@@ -284,7 +292,7 @@ export const COMMANDS = [
     id: 'table-merge-cells',
     label: 'Merge cells',
     icon: iconName('tablemergecells'),
-    showIn: ['toolbar-table'],
+    showIn: ['toolbar-table', 'slash-cell'],
     visible: canMergeCells,
     apply: mergeTableCells,
   },
@@ -292,7 +300,7 @@ export const COMMANDS = [
     id: 'table-split-cell',
     label: 'Split cell',
     icon: iconName('tablesplitcell'),
-    showIn: ['toolbar-table'],
+    showIn: ['toolbar-table', 'slash-cell'],
     visible: canSplitCell,
     apply: splitTableCell,
   },
@@ -303,7 +311,7 @@ export const COMMANDS = [
     label: 'Create link',
     icon: 'link',
     showIn: ['toolbar-link'],
-    visible: (state) => !selectionHasLink(state),
+    visible: (state) => !selectionHasLink(state) && !selectionHasLinkImage(state),
     apply: openLinkDialog,
   },
   {
@@ -311,7 +319,7 @@ export const COMMANDS = [
     label: 'Edit link',
     icon: 'link',
     showIn: ['toolbar-link'],
-    visible: selectionHasLink,
+    visible: (state) => selectionHasLink(state) && !selectionHasLinkImage(state),
     apply: openLinkDialog,
   },
   {
@@ -319,7 +327,7 @@ export const COMMANDS = [
     label: 'Remove link',
     icon: 'unlink',
     showIn: ['toolbar-link'],
-    visible: selectionHasLink,
+    visible: (state) => selectionHasLink(state) && !selectionHasLinkImage(state),
     apply: removeLink,
   },
 
@@ -333,11 +341,30 @@ export const COMMANDS = [
     apply: openAltDialog,
   },
   {
+    id: 'image-focal-point',
+    label: 'Set focal point',
+    icon: 'target',
+    showIn: ['toolbar-image'],
+    visible: canSetFocalPoint,
+    active: (state) => hasFocalPointData(state.selection.node?.attrs ?? {}),
+    apply: openSelectedFocalPoint,
+  },
+  {
     id: 'image-add',
     label: 'Add image',
     icon: iconName('imageadd'),
     showIn: ['toolbar-image'],
     apply: triggerAddImage,
+  },
+
+  // Toolbar: comment (end of the toolbar, after image)
+  {
+    id: 'add-comment',
+    label: 'Comment',
+    icon: iconName('comment'),
+    showIn: ['toolbar-comment'],
+    visible: canComment,
+    apply: requestComment,
   },
 
   // Slash menu: text section only
@@ -378,9 +405,9 @@ export const COMMANDS = [
     icon: iconName('CCLibrary'),
     showIn: ['slash-blocks'],
     apply: async (view) => {
-      const { insertBlock } = await import('../ew-panel-extensions/helpers.js');
+      const { insertLibraryBlock } = await import('../ew-panel-extensions/helpers.js');
       const { openBlockLibraryModal } = await import('../ew-block-library-modal/ew-block-library-modal.js');
-      openBlockLibraryModal({ onInsert: (dom) => insertBlock(view, dom) });
+      openBlockLibraryModal({ onInsert: (dom) => insertLibraryBlock(view, dom) });
     },
   },
   {
@@ -454,4 +481,12 @@ export function applySlashSelection(view, id) {
   if (command) return command.apply(view);
   if (id?.startsWith('block:')) return insertBlockItem(view, id);
   return undefined;
+}
+
+// Cell commands offered when "/" is pressed on a multi-cell selection, filtered
+// to those currently available (mirrors the classic editor's cell slash menu).
+export function cellSelectionSlashItems(state) {
+  return commandsFor('slash-cell')
+    .filter((cmd) => cmd.visible?.(state))
+    .map((cmd) => toSlashItem(cmd));
 }

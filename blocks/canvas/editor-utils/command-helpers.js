@@ -18,6 +18,8 @@ import {
   splitCell,
   isInTable,
 } from 'da-y-wrapper';
+import { commentsDisabled, composeComment } from './comments-bridge.js';
+import { getSelectionData } from '../comments/helpers/anchor.js';
 
 /* ---- Apply factories ---- */
 
@@ -192,6 +194,10 @@ export function selectionHasLink(state) {
   return findLinkInRange(state) !== null;
 }
 
+export function selectionHasLinkImage(state) {
+  return isImageNodeSelected(state) && Boolean(state.selection.node.attrs.editAs);
+}
+
 export function getLinkInfoInSelection(state) {
   if (isImageNodeSelected(state)) {
     const { node, from, to } = state.selection;
@@ -217,13 +223,16 @@ export function getLinkInfoInSelection(state) {
 
 /* ---- Link commands ---- */
 
-export function applyLink(view, { href, text }) {
+export function applyLink(view, { href, text, title }) {
   const { state } = view;
   const trimmedHref = href.trim();
+  const trimmedTitle = title?.trim() || null;
 
   if (isImageNodeSelected(state)) {
     const { from } = state.selection;
-    view.dispatch(state.tr.setNodeAttribute(from, 'href', trimmedHref || null));
+    view.dispatch(state.tr
+      .setNodeAttribute(from, 'href', trimmedHref || null)
+      .setNodeAttribute(from, 'title', trimmedTitle));
     return;
   }
 
@@ -250,7 +259,11 @@ export function applyLink(view, { href, text }) {
     to = from + displayText.length;
   }
 
-  tr = tr.addMark(from, to, linkType.create({ href: trimmedHref }));
+  tr = tr.addMark(
+    from,
+    to,
+    linkType.create({ href: trimmedHref, title: trimmedTitle }),
+  );
   tr = tr.setSelection(TextSelection.create(tr.doc, to));
   view.dispatch(tr);
 }
@@ -272,6 +285,16 @@ export function removeLink(view) {
   const { tr } = state;
   tr.removeMark(found.from, found.to, linkType);
   view.dispatch(tr);
+}
+
+/* ---- Comments ---- */
+
+export function requestComment(_) {
+  return composeComment();
+}
+
+export function canComment(state) {
+  return !commentsDisabled() && getSelectionData(state) != null;
 }
 
 /* ---- Block-type picker value ---- */

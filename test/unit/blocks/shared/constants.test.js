@@ -99,4 +99,16 @@ describe('getLivePreviewUrl', () => {
       'https://main--da-bacom--adobecom.preview.da.live',
     );
   });
+
+  it('Builds a URL using the given branch instead of main', () => {
+    expect(getLivePreviewUrl('adobecom', 'da-bacom', 'feature-branch')).to.equal(
+      'https://feature-branch--da-bacom--adobecom.preview.da.live',
+    );
+  });
+
+  it('Rejects a branch, site, or org that could change the host', () => {
+    expect(() => getLivePreviewUrl('adobe', 'example', 'attacker.example/')).to.throw('Invalid site context');
+    expect(() => getLivePreviewUrl('adobe', 'ex.ample')).to.throw('Invalid site context');
+    expect(() => getLivePreviewUrl('a/b', 'example')).to.throw('Invalid site context');
+  });
 });

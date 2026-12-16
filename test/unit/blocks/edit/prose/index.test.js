@@ -32,6 +32,21 @@ const stubHlx6Ping = () => {
   return () => { window.fetch = saved; };
 };
 
+// createConnection opens a real y-websocket connection to admin.da.live. Left
+// unstubbed, the real socket's own close (e.g. a genuine 401 from the actual
+// server) can race the test's synthetic 'connection-close' emit and double-count
+// handler side effects (e.g. refreshToken calls). Stub WebSocket so no real
+// socket is ever opened. Returns a restore fn.
+const stubWebSocket = () => {
+  const saved = window.WebSocket;
+  window.WebSocket = function FakeWebSocket() {
+    this.readyState = 0;
+    this.close = () => {};
+    this.send = () => {};
+  };
+  return () => { window.WebSocket = saved; };
+};
+
 function buildFakeWsProvider({ withSynced = false } = {}) {
   const listeners = new Map();
   const winListeners = [];
@@ -82,12 +97,15 @@ function buildFakeWsProvider({ withSynced = false } = {}) {
 
 describe('prose/index createConnection', () => {
   let restoreFetch;
+  let restoreWebSocket;
   beforeEach(() => {
     restoreFetch = stubHlx6Ping();
+    restoreWebSocket = stubWebSocket();
     window.localStorage.removeItem('nx-ims');
   });
   afterEach(() => {
     restoreFetch();
+    restoreWebSocket();
     // Always remove rather than restoring a prior value — if a leak entered
     // this block, restoring it would propagate the leak to later test files.
     window.localStorage.removeItem('nx-ims');
@@ -178,6 +196,37 @@ describe('prose/index createConnection', () => {
       expect(wsProvider.shouldConnect).to.equal(false);
 
       wsProvider.disconnect({ data: 'Client navigation' });
+      wsProvider.destroy?.();
+      ydoc.destroy();
+    } finally {
+      if (savedIMS === undefined) delete window.adobeIMS; else window.adobeIMS = savedIMS;
+    }
+  });
+
+  it('Does not refresh or reconnect on 4403 even when IMS would rotate the token', async () => {
+    window.localStorage.setItem('nx-ims', 'true');
+    const savedIMS = window.adobeIMS;
+    let tokenIndex = 0;
+    let refreshCalls = 0;
+    window.adobeIMS = {
+      getAccessToken: () => {
+        tokenIndex += 1;
+        return { token: `T-${tokenIndex}` };
+      },
+      refreshToken: async () => { refreshCalls += 1; },
+    };
+
+    try {
+      const { wsProvider, ydoc } = await createConnection('https://admin.da.live/source/org/repo/page.html');
+      const initialProtocols = [...wsProvider.protocols];
+
+      wsProvider.emit('connection-close', [{ code: 4403, reason: 'forbidden' }, wsProvider]);
+      await new Promise((r) => { setTimeout(r, 0); });
+
+      expect(wsProvider.shouldConnect).to.equal(false);
+      expect(refreshCalls).to.equal(0);
+      expect(wsProvider.protocols).to.deep.equal(initialProtocols);
+
       wsProvider.destroy?.();
       ydoc.destroy();
     } finally {

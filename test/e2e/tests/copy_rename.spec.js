@@ -12,11 +12,12 @@
 import { test, expect } from '../utils/fixtures.js';
 import ENV from '../utils/env.js';
 import {
-  getQuery, getTestFolderURL, getTestPageURL, fill, TEST_ORG, TEST_SITE,
+  getQuery, getTestFolderURL, getTestPageURL, fill, TEST_ORG, TEST_SITE, RUN_FOLDER,
 } from '../utils/page.js';
 import { dismissAlertBanner } from '../utils/utils.js';
+import { selectRow } from '../utils/browse.js';
 
-test('Copy and Rename with Versioned document', async ({ page, trackCleanup }, workerInfo) => {
+test('Copy and Rename with Versioned document', async ({ page }, workerInfo) => {
   test.skip(
     TEST_SITE !== 'da-status',
     `
@@ -31,8 +32,6 @@ const link = await page.getByRole('link', { name: orgPageName });
 
   const pageURL = getTestPageURL('copyrename', workerInfo);
   const orgPageName = pageURL.split('/').pop();
-  // Safety net for a failure before the rename below actually happens.
-  trackCleanup(pageURL);
   await page.goto(pageURL);
   await page.getByText('Create document', { exact: true }).click();
   await expect(page.locator('div.ProseMirror')).toBeVisible();
@@ -63,53 +62,46 @@ const link = await page.getByRole('link', { name: orgPageName });
   await page.waitForTimeout(5000);
 
   // Go back to the directory view
-  await page.goto(`${ENV}/${getQuery()}#/${TEST_ORG}/${TEST_SITE}/tests`);
+  await page.goto(`${ENV}/${getQuery()}#/${TEST_ORG}/${TEST_SITE}/tests/${RUN_FOLDER}`);
   await dismissAlertBanner(page);
 
   const copyFolderURL = getTestFolderURL('copy', workerInfo);
   const copyFolderName = copyFolderURL.split('/').pop();
-  trackCleanup(copyFolderURL, { isFolder: true });
-  await expect(page.getByRole('button', { name: 'New' })).toBeEnabled();
-  await page.getByRole('button', { name: 'New' }).click({ force: true });
+  await expect(page.getByRole('button', { name: 'New', exact: true })).toBeEnabled();
+  await page.getByRole('button', { name: 'New', exact: true }).click({ force: true });
   await page.getByRole('menuitem', { name: 'Folder' }).click();
   await page.getByPlaceholder('folder name').fill(copyFolderName);
   await page.getByRole('button', { name: 'Create' }).click();
 
-  const cpCheckbox = page.locator('div.da-item-list-item-inner').filter({ hasText: orgPageName })
-    .locator('input[type="checkbox"][name="item-selected"]');
-  await cpCheckbox.focus();
-  await page.keyboard.press(' ');
+  const originalHref = `/edit#/${TEST_ORG}/${TEST_SITE}/tests/${RUN_FOLDER}/${orgPageName}`;
+  await selectRow(page, originalHref);
   await page.getByRole('button', { name: 'Copy' }).click();
 
   await page.getByRole('link', { name: copyFolderName }).click();
-  await page.waitForURL(`**/${TEST_ORG}/${TEST_SITE}/tests/${copyFolderName}`);
+  await page.waitForURL(`**/${TEST_ORG}/${TEST_SITE}/tests/${RUN_FOLDER}/${copyFolderName}`);
 
   await page.getByRole('button', { name: 'Paste' }).click();
   await page.waitForTimeout(3000);
   /* TODO REMOVE once #233 is fixed */ await page.reload();
   const link = await page.getByRole('link', { name: orgPageName });
   const href = await link.getAttribute('href');
-  await expect(href).toEqual(`/edit#/${TEST_ORG}/${TEST_SITE}/tests/${copyFolderName}/${orgPageName}`);
+  await expect(href).toEqual(`/edit#/${TEST_ORG}/${TEST_SITE}/tests/${RUN_FOLDER}/${copyFolderName}/${orgPageName}`);
 
   // go back to the original to rename it
   // Go to the directory view
-  await page.goto(`${ENV}/${getQuery()}#/${TEST_ORG}/${TEST_SITE}/tests`);
+  await page.goto(`${ENV}/${getQuery()}#/${TEST_ORG}/${TEST_SITE}/tests/${RUN_FOLDER}`);
   await page.reload(); // Clears any leftover selection, if any
 
   await dismissAlertBanner(page);
 
-  const checkbox = page.locator('div.da-item-list-item-inner').filter({ hasText: orgPageName })
-    .locator('input[type="checkbox"][name="item-selected"]');
-  await checkbox.focus();
-  await page.keyboard.press(' ');
+  await selectRow(page, originalHref);
 
   // Hit the rename button
   const renPageName = `${orgPageName}ren`;
   await page.getByRole('button', { name: 'Rename' }).click();
-  await page.locator(`input[value=${orgPageName}]`).fill(renPageName);
-  await page.keyboard.press('Enter');
-  // The document now lives under its renamed path instead of pageURL.
-  trackCleanup(`${pageURL}ren`);
+  const renameInput = page.getByRole('textbox', { name: 'Rename item' });
+  await renameInput.fill(renPageName);
+  await renameInput.press('Enter');
 
   // Open the renamed page
   await page.waitForTimeout(3000);
@@ -131,7 +123,7 @@ const link = await page.getByRole('link', { name: orgPageName });
   await expect(page.locator('div.ProseMirror')).toContainText('Versioned text');
 
   // now go to the copy
-  await page.goto(`${ENV}/edit${getQuery()}#/${TEST_ORG}/${TEST_SITE}/tests/${copyFolderName}/${orgPageName}`);
+  await page.goto(`${ENV}/edit${getQuery()}#/${TEST_ORG}/${TEST_SITE}/tests/${RUN_FOLDER}/${copyFolderName}/${orgPageName}`);
   await page.reload(); // Resets the versions view, shouldn't be needed TODO
   await expect(page.locator('div.ProseMirror')).toContainText('After versioned');
   await page.getByRole('button', { name: 'Versions' }).click();

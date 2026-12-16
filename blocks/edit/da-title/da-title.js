@@ -5,14 +5,22 @@ import {
   saveDaConfig,
   getAemHrefs,
 } from '../utils/helpers.js';
-import { delay, fetchDaConfigs, getFirstSheet, aemAction, saveDaVersion } from '../../shared/utils.js';
+import { delay, fetchDaConfigs, getFirstSheet, aemAction } from '../../shared/utils.js';
+import { getNx2 } from '../../../scripts/utils.js';
+import { createVersion } from '../../shared/version/version-actions.js';
 import inlinesvg from '../../shared/inlinesvg.js';
 import getSheet from '../../shared/sheet.js';
 
 const sheet = await getSheet('/blocks/edit/da-title/da-title.css');
+const { PREFLIGHT_EVENT, newPreflightRequestId } = await import(`${getNx2()}/utils/preflight-events.js`);
 
-const SK_EXT_ID = 'igkmdomcgoebiipaifhmpfjhbjccggml';
 const LAZY_DELAY = 1500;
+
+/*
+ preflight timeout in for classic DA editor
+ the timeout for canvas preflight is managed separately in NX
+*/
+const PREFLIGHT_TIMEOUT = 300000;
 const ICONS = [
   '/blocks/edit/img/Smock_Cloud_18_N.svg',
   '/blocks/edit/img/Smock_CloudDisconnected_18_N.svg',
@@ -39,12 +47,15 @@ export default class DaTitle extends LitElement {
     previewPrefix: { attribute: false },
     livePrefix: { attribute: false },
     disabledText: { attribute: false },
+    hideActions: { type: Boolean },
     _lazyMods: { state: true },
     _configs: { state: true },
     _actions: { state: true },
     _status: { state: true },
     _isSending: { state: true },
     _dialog: { state: true },
+    _enforcePreflight: { state: true },
+    _preflightPassed: { state: true },
   };
 
   constructor() {
@@ -57,13 +68,28 @@ export default class DaTitle extends LitElement {
     this.shadowRoot.adoptedStyleSheets = [sheet];
     inlinesvg({ parent: this.shadowRoot, paths: ICONS });
     this._actionsVis = [];
+    document.addEventListener(PREFLIGHT_EVENT.STATUS, this.handlePreflightStatus);
   }
+
+  disconnectedCallback() {
+    super.disconnectedCallback();
+    document.removeEventListener(PREFLIGHT_EVENT.STATUS, this.handlePreflightStatus);
+  }
+
+  handlePreflightStatus = (e) => {
+    const { path, status } = e.detail || {};
+    if (path !== this.details?.fullpath) return;
+    this._preflightPassed = status === 'success';
+  };
 
   update(changed) {
     super.update(changed);
     if (changed.has('details') && this.details) {
       this.setup();
       this.delayedSetup();
+    }
+    if (changed.has('collabStatus') && this.collabStatus === 'unsaved') {
+      this._preflightPassed = false;
     }
   }
 
@@ -83,6 +109,7 @@ export default class DaTitle extends LitElement {
 
   setup() {
     this.reset();
+    this._preflightPassed = false;
     this._actions = { available: this.getAvailableActions() };
     // Lazily filter the actions down
     this.filterActions();
@@ -114,6 +141,10 @@ export default class DaTitle extends LitElement {
     const { org, site, fullpath } = this.details;
     const configs = await Promise.all(fetchDaConfigs({ org, site }));
     const configTab = configs.flatMap((config) => getFirstSheet(config) || []);
+
+    this._enforcePreflight = configTab.some(
+      (c) => c.key === 'editor.enforcePreflight' && `${c.value}`.toLowerCase() === 'true',
+    );
 
     // Check which actions should be allowed for the document based on config
     const publishConfigs = configTab.filter((c) => c.key === 'editor.hidePublish');
@@ -191,22 +222,26 @@ export default class DaTitle extends LitElement {
     });
   }
 
-  /**
-   * Attempt to have Sidekick bust the author's cache
-   * @param {String} toOpen the href to open
-   * @returns {Promise<void>}
-   */
-  async sidekickCacheBust(toOpen) {
-    if (!window.chrome) return;
-    try {
-      const opts = { action: 'bustCache', host: new URL(toOpen).hostname };
-      const extId = window.localStorage.getItem('aem-sidekick-id') || SK_EXT_ID;
-
-      // Tell AEM Sidekick to bust cache
-      await window.chrome.runtime.sendMessage(extId, opts);
-    } catch {
-      // Gracefully die
-    }
+  requestPreflight() {
+    const requestId = newPreflightRequestId();
+    const { fullpath } = this.details;
+    return new Promise((resolve) => {
+      let timer;
+      let onStatus;
+      const finish = (status) => {
+        document.removeEventListener(PREFLIGHT_EVENT.STATUS, onStatus);
+        clearTimeout(timer);
+        resolve(status);
+      };
+      onStatus = (e) => {
+        const { path, status, requestId: rid } = e.detail || {};
+        if (rid === requestId && path === fullpath) finish(status);
+      };
+      timer = setTimeout(() => finish(undefined), PREFLIGHT_TIMEOUT);
+      document.addEventListener(PREFLIGHT_EVENT.STATUS, onStatus);
+      const detail = { paths: [fullpath], requestId };
+      document.dispatchEvent(new CustomEvent(PREFLIGHT_EVENT.RUN, { detail }));
+    });
   }
 
   async handleAction(action) {
@@ -291,6 +326,14 @@ export default class DaTitle extends LitElement {
         }
       }
 
+      if (action === 'publish' && this._requirePreflight && !this._preflightPassed) {
+        const status = await this.requestPreflight();
+        if (status !== 'success') {
+          this._isSending = false;
+          return;
+        }
+      }
+
       const onScheduled = (schedule) => this.setScheduledDialog(schedule);
       const json = await aemAction(aemPath, action, { onScheduled });
       if (json.cancelled) {
@@ -316,15 +359,18 @@ export default class DaTitle extends LitElement {
         const origin = action === 'publish' ? this.livePrefix : this.previewPrefix;
         toOpen = `${origin}${byoPath}`;
       }
-      // Attempt a Sidekick cache bust
-      await this.sidekickCacheBust(toOpen);
+      // Attempt a Sidekick cache bust — never blocking the prev/publish
+      try {
+        const { sidekickCacheBust } = await import(`${getNx2()}/utils/sidekick.js`);
+        await sidekickCacheBust(toOpen);
+      } catch { /* cache bust unavailable */ }
 
       window.open(toOpen, toOpen);
     }
 
     if (view === 'edit' || view === 'sheet' || view === 'form') {
-      if (action === 'publish') saveDaVersion(fullpath, 'Published');
-      else if (action === 'preview') saveDaVersion(fullpath, 'Previewed');
+      if (action === 'publish') createVersion(fullpath, 'Published');
+      else if (action === 'preview') createVersion(fullpath, 'Previewed');
     }
     this._isSending = false;
   }
@@ -361,6 +407,10 @@ export default class DaTitle extends LitElement {
     return !!this.details.path;
   }
 
+  get _requirePreflight() {
+    return this._enforcePreflight && this.details?.view === 'edit';
+  }
+
   get _readOnly() {
     if (!this.permissions) return false;
     return !this.permissions.some((permission) => permission === 'write');
@@ -372,14 +422,19 @@ export default class DaTitle extends LitElement {
     return html`${this._actions.available?.map((action) => {
       const readOnlyBlock = action === 'save' && this._readOnly;
       const disabledText = this.disabledText ?? (readOnlyBlock ? 'You do not have permission to save.' : undefined);
+      const showPreflightDot = action === 'publish' && this._requirePreflight;
+      const preflightTip = this._preflightPassed ? 'Preflight passed' : 'Preflight required before publish';
+      const popup = disabledText ?? (showPreflightDot ? preflightTip : undefined);
       return html`
       <button
         @click=${() => this.handleAction(action)}
         class="con-button blue da-title-action"
         aria-label="Send"
-        data-popup-content=${disabledText ?? nothing}
+        data-popup-content=${popup ?? nothing}
         ?disabled=${this.disabledText || readOnlyBlock}>
         ${action.charAt(0).toUpperCase() + action.slice(1)}
+        ${showPreflightDot ? html`<span
+          class="da-title-preflight-dot ${this._preflightPassed ? 'is-passed' : 'is-required'}"></span>` : nothing}
       </button>
     `;
     })}`;
@@ -442,6 +497,23 @@ export default class DaTitle extends LitElement {
       </div>`;
   }
 
+  renderCollabActions() {
+    return html`
+      <div class="da-title-collab-actions-wrapper">
+        ${this.collabStatus ? this.renderCollab() : nothing}
+        ${this._canPrepare ? html`<da-prepare .details=${this.details}></da-prepare>` : nothing}
+        ${this._status ? this.renderError() : nothing}
+        <div class="da-title-actions ${this._actions.available?.length === 1 && !this._isSending ? 'has-one-action' : ''} ${this._actions.open ? 'is-open' : ''} ${this._actions.fixed ? 'is-fixed' : ''}">
+          ${this.renderActions()}
+          <button @click=${this.toggleActions} class="con-button blue da-title-action-send ${this._status ? 'is-error' : ''}" aria-label="Send">
+            <svg class="da-title-action-send-icon ${this._isSending ? 'is-sending' : ''}" viewBox="0 0 20 20">
+              <use href="/blocks/edit/img/S2_Icon_Publish_20_N.svg#S2_Icon_Publish"/>
+            </svg>
+          </button>
+        </div>
+      </div>`;
+  }
+
   render() {
     return html`
       <div class="da-title-inner ${this._readOnly ? 'is-read-only' : ''}">
@@ -451,19 +523,7 @@ export default class DaTitle extends LitElement {
             class="da-title-name-label">${this.details.parentName}</a>
           <h1>${this.details.name}</h1>
         </div>
-        <div class="da-title-collab-actions-wrapper">
-          ${this.collabStatus ? this.renderCollab() : nothing}
-          ${this._canPrepare ? html`<da-prepare .details=${this.details}></da-prepare>` : nothing}
-          ${this._status ? this.renderError() : nothing}
-          <div class="da-title-actions ${this._actions.available?.length === 1 && !this._isSending ? 'has-one-action' : ''} ${this._actions.open ? 'is-open' : ''} ${this._actions.fixed ? 'is-fixed' : ''}">
-            ${this.renderActions()}
-            <button @click=${this.toggleActions} class="con-button blue da-title-action-send ${this._status ? 'is-error' : ''}" aria-label="Send">
-              <svg class="da-title-action-send-icon ${this._isSending ? 'is-sending' : ''}" viewBox="0 0 20 20">
-                <use href="/blocks/edit/img/S2_Icon_Publish_20_N.svg#S2_Icon_Publish"/>
-              </svg>
-            </button>
-          </div>
-        </div>
+        ${this.hideActions ? nothing : this.renderCollabActions()}
       </div>
       ${this._dialog ? this.renderDialog() : nothing}
     `;
