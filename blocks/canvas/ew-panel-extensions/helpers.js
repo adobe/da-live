@@ -11,6 +11,7 @@ import { getCanvasBranch } from '../utils/branch.js';
 import { htmlToProse } from '../../edit/utils/helpers.js';
 import { getExtensionsBridge } from '../editor-utils/extensions-bridge.js';
 import { getBlockPositions } from '../editor-utils/blocks.js';
+import createFileExplorerView from '../../shared/file-explorer/file-explorer-view.js';
 import {
   getCommentsBridge,
   formatCommentsViewLabel,
@@ -872,19 +873,6 @@ function createOutlineView() {
     load: async () => {
       await import('../ew-page-outline/ew-page-outline.js');
       return document.createElement('ew-page-outline');
-    },
-  };
-}
-
-function createFileExplorerView() {
-  return {
-    id: 'files',
-    label: 'Browse',
-    section: 'Editor',
-    firstParty: true,
-    load: async () => {
-      await import('../ew-file-explorer/ew-file-explorer.js');
-      return document.createElement('ew-file-explorer');
     },
   };
 }
