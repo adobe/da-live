@@ -750,6 +750,19 @@ describe('comparison content normalization', () => {
     expect(renamed.dom.querySelector('ins')?.textContent).to.include('columns');
   });
 
+  it('reads an editor block name the way saving does', async () => {
+    const { buildCompareDom } = await import('../../../../blocks/shared/version/compare.js');
+    // Saving keeps only the first text of the name row as the block's class
+    const live = '<table><tbody><tr><td>Cards</td></tr><tr><td>Card one</td></tr></tbody></table>';
+    const editor = '<div class="tableWrapper"><table><tbody><tr><td><p><strong>Cards</strong></p><p>tiles</p></td></tr><tr><td><p>Card one</p></td></tr></tbody></table></div>';
+    const { dom } = await buildCompareDom({
+      htmlA: comparison.normalizeComparisonHtml(live, page),
+      htmlB: comparison.normalizeComparisonHtml(editor, page),
+      closeOnOutsideClick: false,
+    });
+    expect(dom.querySelectorAll('ins, del').length).to.equal(0);
+  });
+
   it('loads delivered markdown using the shared API and treats only live 404 as an empty baseline', async () => {
     expect(comparison.readDeliveredContent).to.be.a('function');
     const calls = [];
