@@ -883,9 +883,10 @@ describe('DaList helpers', () => {
       await el.handleDelete();
       expect(el._deleteCount).to.equal(1);
       expect(el._deleteCountIncomplete).to.equal(false);
+      expect(el._deleteCountUnlisted).to.equal(false);
     });
 
-    it('Keeps the count of a folder whose list throws', async () => {
+    it('Keeps the count of a folder whose list throws and notes it', async () => {
       globalThis.__crawlMock = () => ({
         results: Promise.resolve([{ path: '/busyorg/busydel/folder/a.html' }]),
         getListErrors: () => [{ path: '/busyorg/busydel/folder/sub', status: 0 }],
@@ -897,6 +898,7 @@ describe('DaList helpers', () => {
       await el.handleDelete();
       expect(el._deleteCount).to.equal(1);
       expect(el._deleteCountIncomplete).to.equal(false);
+      expect(el._deleteCountUnlisted).to.equal(true);
     });
 
     it('Notes an incomplete count when folders could not be listed', async () => {
@@ -2025,6 +2027,22 @@ describe('DaList delete confirmation', () => {
     expect(getDisabled(el)).to.equal(true);
     expect(getYesInput(el)).to.equal(null);
     expect(dialog.textContent).to.include("Site busy, so some folders couldn't be listed.");
+  });
+
+  it('unlisted folders: keeps the delete enabled and says the count may be incomplete', async () => {
+    const el = await mountWithSelection([folderItem('flaky')], { deleteCount: 2 });
+    el._deleteCountUnlisted = true;
+    el.requestUpdate();
+    await el.updateComplete;
+    const dialog = getDialog(el);
+    expect(dialog.title).to.equal('Deleting 2 items');
+    expect(getDisabled(el)).to.equal(false);
+    expect(dialog.message).to.equal("Some folders couldn't be listed, so the count may be incomplete.");
+  });
+
+  it('listed folders: no note about the count', async () => {
+    const el = await mountWithSelection([folderItem('fine')], { deleteCount: 2 });
+    expect(typeof getDialog(el).message).to.not.equal('string');
   });
 
   it('below threshold, no unpublish: no YES input, button enabled, lead question shown alongside the checkbox', async () => {
