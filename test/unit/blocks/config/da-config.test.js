@@ -520,6 +520,80 @@ describe('da-config', () => {
     expect(el._siteNames).to.deep.equal(['newsite']);
   });
 
+  ['read-only', 200, 403].forEach((outcome) => {
+    it(`loads Helix editor config and handles ${outcome} save access`, async () => {
+      const org = `helixeditor${outcome}`;
+      const writable = outcome !== 'read-only';
+      const writes = [];
+      const initial = {
+        data: [
+          { key: 'aem.repositoryId', value: 'author-p1-e2.adobeaemcloud.com' },
+          { key: 'unrelated', value: 'keep' },
+        ],
+      };
+      if (outcome === 200) initial.custom = [{ key: 'retained', value: 'sheet' }];
+      let workspace = initial;
+      window.fetch = async (url, opts = {}) => {
+        const href = String(url);
+        if (href.includes('/ping/')) {
+          return new Response('', { headers: { 'x-api-upgrade-available': 'true' } });
+        }
+        if (href.includes('/list/')) return toResponse([]);
+        if (href.includes('/profile?')) {
+          return toResponse({ profile: { email: 'user@example.com', roles: [writable ? 'config_admin' : 'config'] } });
+        }
+        if (href.includes('/config/editor/da.json')) {
+          if (opts.method === 'POST') {
+            writes.push({ body: JSON.parse(opts.body), contentType: opts.headers['content-type'] });
+            if (outcome === 200) workspace = writes.at(-1).body;
+            return status(outcome === 200 ? 200 : 403)();
+          }
+          return toResponse(workspace);
+        }
+        if (href.includes('/sites/site/config.json')) return toResponse({});
+        if (new URL(href).pathname === `/config/${org}/`) return status(403)();
+        throw new Error(`Unexpected request: ${opts.method ?? 'GET'} ${href}`);
+      };
+      el.org = org;
+      el.site = 'site';
+      el._sectionId = 'aem-assets';
+      await el.updateComplete;
+      await waitUntil(() => el._status === 'ok', el);
+      expect(el._scopes.org).to.equal('no-access');
+      expect(el._readOnly).to.equal(!writable);
+      const field = q('[id="config-aem.repositoryId"]');
+      expect(field.value).to.equal('author-p1-e2.adobeaemcloud.com');
+      expect(field.disabled).to.equal(!writable);
+      el._onEdit('aem.repositoryId', 'author-p3-e4.adobeaemcloud.com');
+      await el.updateComplete;
+      await el._save();
+      await el.updateComplete;
+      if (!writable) {
+        expect(writes).to.have.lengthOf(0);
+        expect(el._edit.dirty).to.equal(false);
+        return;
+      }
+      expect(writes).to.deep.equal([{
+        contentType: 'application/json',
+        body: {
+          ...initial,
+          data: [
+            { key: 'aem.repositoryId', value: 'author-p3-e4.adobeaemcloud.com' },
+            { key: 'unrelated', value: 'keep' },
+          ],
+        },
+      }]);
+      expect(el._edit.dirty).to.equal(outcome !== 200);
+      expect(el._readOnly).to.equal(outcome === 403);
+      expect(field.value).to.equal('author-p3-e4.adobeaemcloud.com');
+      if (outcome === 403) {
+        expect(field.disabled).to.equal(true);
+        await el._save();
+        expect(writes).to.have.lengthOf(1);
+      }
+    });
+  });
+
   it('changes scope through the picker, after confirming unsaved changes', async () => {
     el.org = 'nav1';
     el._sectionId = 'aem-assets';
