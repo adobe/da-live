@@ -724,6 +724,32 @@ describe('comparison content normalization', () => {
     expect(multi).to.include('<li><p>C</p><ul><li>D</li></ul></li>');
   });
 
+  it('matches editor block names and site URLs in text with live', async () => {
+    const { buildCompareDom } = await import('../../../../blocks/shared/version/compare.js');
+    // Live markdown title-cases block names and the markdown converter turns .aem.page into
+    // .aem.live everywhere; the editor keeps the class names and the text as authored
+    const live = '<p><a href="https://main--site--example.aem.page/other">https://main--site--example.aem.live/other</a></p><table><tbody><tr><td>Cards (tiles large)</td></tr><tr><td>Card one</td></tr></tbody></table><table><tbody><tr><td colspan="2">Section Metadata</td></tr><tr><td>Style</td><td>See https://main--site--example.aem.live/style</td></tr></tbody></table>';
+    const editor = '<p><a href="https://main--site--example.aem.page/other">https://main--site--example.aem.page/other</a></p><div class="tableWrapper"><table><tbody><tr><td><p>cards (tiles-large)</p></td></tr><tr><td><p>Card one</p></td></tr></tbody></table></div><div class="tableWrapper"><table><tbody><tr><td colspan="2"><p>section-metadata</p></td></tr><tr><td><p>Style</p></td><td><p>See https://main--site--example.hlx.page/style</p></td></tr></tbody></table></div>';
+    const normalized = comparison.normalizeComparisonHtml(editor, page);
+    expect(normalized).to.include('<td>cards (tiles-large)</td>');
+    expect(normalized).to.include('<td>Card one</td>');
+    expect(normalized).to.include('<td colspan="2">section-metadata</td>');
+    const { dom } = await buildCompareDom({
+      htmlA: comparison.normalizeComparisonHtml(live, page),
+      htmlB: normalized,
+      closeOnOutsideClick: false,
+    });
+    expect(dom.querySelectorAll('ins, del').length).to.equal(0);
+    // A renamed block still shows as changed
+    const renamed = await buildCompareDom({
+      htmlA: comparison.normalizeComparisonHtml('<table><tbody><tr><td>Cards</td></tr></tbody></table>', page),
+      htmlB: comparison.normalizeComparisonHtml('<table><tbody><tr><td><p>columns</p></td></tr></tbody></table>', page),
+      closeOnOutsideClick: false,
+    });
+    expect(renamed.dom.querySelector('del')?.textContent).to.include('cards');
+    expect(renamed.dom.querySelector('ins')?.textContent).to.include('columns');
+  });
+
   it('loads delivered markdown using the shared API and treats only live 404 as an empty baseline', async () => {
     expect(comparison.readDeliveredContent).to.be.a('function');
     const calls = [];
