@@ -31,6 +31,7 @@ export const SHELL = {
   noAccess: 'You don\'t have access to this configuration.',
   loadFailed: 'Could not load configuration',
   readOnly: 'You have read-only access to this configuration.',
+  orgUnavailable: 'Org defaults are unavailable. Only site values are shown; inherited values cannot be determined.',
   docs: 'Docs',
   openSheet: 'Open sheet',
   saved: 'Changes saved.',
@@ -55,6 +56,7 @@ export const INHERITANCE = {
   rowsAtSite: 'Org items are inherited; a site item with the same title replaces it.',
   rowsAtOrg: 'Sites inherit these items.',
   inheritFromOrg: 'Inherit from org',
+  unknownOrgDefault: 'Inherit from org (value unavailable)',
   notSet: 'Not set',
   inheritedPill: INHERITED,
   overridesPill: 'Overrides org',
@@ -150,6 +152,7 @@ export const VALIDATION = {
 };
 
 export const IMPORT = {
+  noWriteAccess: 'Write access is required for the blocks list and every destination document.',
   failed: 'Could not find blocks',
   importFailed: 'Could not import blocks',
   repo: 'Enter a GitHub repository, e.g. https://github.com/org/repo.',

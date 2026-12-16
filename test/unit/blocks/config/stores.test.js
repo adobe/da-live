@@ -11,6 +11,48 @@ const multi = (name, rows) => ({ [name]: { data: rows }, ':names': [name], ':typ
 const registered = (title, path) => multi('library', [{ title, path }]);
 const { sectionById } = await import('../../../../blocks/config/sections.js');
 const placeholders = sectionById('placeholders').store;
+const { canEditSource } = await import('../../../../blocks/shared/source-access.js');
+
+describe('source edit access', () => {
+  let savedFetch;
+  beforeEach(() => { savedFetch = window.fetch; });
+  afterEach(() => { window.fetch = savedFetch; });
+
+  it('requires explicit DA write hints, including for missing files', async () => {
+    let actions = 'read,write';
+    window.fetch = async (url) => new Response('', {
+      status: String(url).includes('/ping/') ? 200 : 404,
+      headers: String(url).includes('/ping/') ? {} : { 'x-da-actions': actions },
+    });
+    expect(await canEditSource('sourceaccess', 'da', '/new.json')).to.equal(true);
+    actions = 'read';
+    expect(await canEditSource('sourceaccess', 'da', '/new.json')).to.equal(false);
+    actions = '';
+    expect(await canEditSource('sourceaccess', 'da', '/new.json')).to.equal(false);
+  });
+
+  it('uses effective Helix 6 path status permissions, not config roles or HTTP success', async () => {
+    const urls = [];
+    window.fetch = async (url) => {
+      urls.push(String(url));
+      if (String(url).includes('/ping/')) {
+        return new Response('', { headers: { 'x-api-upgrade-available': 'true' } });
+      }
+      return new Response(JSON.stringify({ preview: { permissions: String(url).endsWith('/writable.json') ? ['read', 'write'] : ['read'] } }));
+    };
+    expect(await canEditSource('sourceaccess', 'helix', '/writable.json')).to.equal(true);
+    expect(await canEditSource('sourceaccess', 'helix', '/readonly.json')).to.equal(false);
+    expect(urls.some((url) => url.endsWith('/status/writable.json'))).to.equal(true);
+  });
+
+  it('fails closed on denied and failed source checks', async () => {
+    for (const status of [403, 500]) {
+      window.fetch = async () => new Response('', { status });
+      // eslint-disable-next-line no-await-in-loop
+      expect(await canEditSource('sourceaccess', 'denied', '/file.json')).to.equal(false);
+    }
+  });
+});
 
 // Answers source reads with `sources[path]` (404 when absent) and records every request.
 function mockFetch(sources = {}) {

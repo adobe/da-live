@@ -35,6 +35,8 @@ function mockFetch({
   sitesFor = () => [],
   putFor = () => new Response('', { status: 200 }),
   sourceFor = () => status(404)(),
+  actions = () => 'read,write',
+  sourceActions = () => 'read,write',
 } = {}) {
   const puts = [];
   window.fetch = async (url, opts = {}) => {
@@ -51,7 +53,9 @@ function mockFetch({
         puts.push({ org, site, path, body });
         return putFor();
       }
-      return toResponse(await sourceFor(org, site, path));
+      const response = toResponse(await sourceFor(org, site, path));
+      response.headers.set('x-da-actions', sourceActions(org, site, path));
+      return response;
     }
     const match = href.match(/\/config\/([^/]+)\/(?:([^/?]+)\/)?/);
     const [org, site] = [match?.[1] ?? null, match?.[2] ?? null];
@@ -59,7 +63,9 @@ function mockFetch({
       puts.push({ org, site, body: JSON.parse(opts.body.get('config')) });
       return putFor();
     }
-    return toResponse(await configFor(org, site));
+    const response = toResponse(await configFor(org, site));
+    response.headers.set('x-da-actions', actions(org, site));
+    return response;
   };
   return puts;
 }
@@ -117,6 +123,16 @@ describe('config api', () => {
       mockFetch({ configFor: status(500) });
       const { status: s, httpStatus } = await loadConfigs('lc6');
       expect([s, httpStatus]).to.deep.equal(['error', 500]);
+    });
+
+    it('keeps readable site data when org defaults are denied or fail', async () => {
+      for (const code of [403, 500]) {
+        mockFetch({ configFor: (org, site) => (site ? ORG_CONFIG : status(code)()) });
+        // eslint-disable-next-line no-await-in-loop
+        const result = await loadConfigs('partial', 'alpha');
+        expect([result.status, result.org, result.site]).to.deep.equal(['ok', null, ORG_CONFIG]);
+        expect(result.scopes.org).to.equal(code === 403 ? 'no-access' : 'error');
+      }
     });
   });
 
@@ -294,6 +310,129 @@ describe('da-config', () => {
     await el.updateComplete;
     await waitUntil(() => el._status === 'ok' && el._sites.length > 0, el);
   };
+
+  it('opens site-only config read-only and blocks all mutation entry points', async () => {
+    const puts = mockFetch({
+      configFor: (org, site) => (site ? kv([{ key: 'aem.repositoryId', value: 'author-p1-e2.adobeaemcloud.com' }]) : status(403)()),
+      sitesFor: () => [{ name: 'alpha' }],
+      actions: () => 'read',
+    });
+    el.org = 'reader';
+    el.site = 'alpha';
+    el._sectionId = 'aem-assets';
+    await ready();
+    expect(el._status).to.equal('ok');
+    expect(q('[id="config-aem.repositoryId"]').value).to.equal('author-p1-e2.adobeaemcloud.com');
+    expect(q('[id="config-aem.repositoryId"]').disabled).to.equal(true);
+    expect(el.shadowRoot.textContent).to.include(SHELL.orgUnavailable);
+    el._onEdit('aem.repositoryId', 'changed');
+    el._onRowAdd();
+    await el._onRowRemove(0, 'test');
+    await el._onImportOpen();
+    await el._save();
+    await el._onSetupLibrary();
+    await el._write(() => { throw new Error('must not run'); }, SHELL.saveFailed);
+    expect([el._edits, el._draft, el._deleting, el._importing, puts.length])
+      .to.deep.equal([{}, null, null, false, 0]);
+  });
+
+  it('allows site config writes without org reads and resets access on scope changes', async () => {
+    mockFetch({
+      configFor: (org, site) => (site ? ORG_CONFIG : status(403)()),
+      sitesFor: () => [{ name: 'alpha' }, { name: 'beta' }],
+      actions: (org, site) => (site === 'alpha' ? 'read,write' : 'read'),
+    });
+    el.org = 'sitewriter';
+    el.site = 'alpha';
+    el._sectionId = 'aem-assets';
+    await ready();
+    expect(el._locked).to.equal(false);
+    el.site = 'beta';
+    expect(el._locked).to.equal(true);
+    await ready();
+    expect(el._locked).to.equal(true);
+    el._onEdit('aem.repositoryId', 'changed');
+    expect(el._edits).to.deep.equal({});
+  });
+
+  it('uses file access rather than config write access for a discovered library list', async () => {
+    const puts = mockFetch({
+      configFor: (org, site) => (site ? ORG_CONFIG : status(403)()),
+      sitesFor: () => [{ name: 'alpha' }],
+      actions: () => 'read',
+      sourceFor: () => kv([{ Key: 'hello', Text: 'Hello' }]),
+    });
+    el.org = 'filewriter';
+    el.site = 'alpha';
+    el._sectionId = 'placeholders';
+    await ready();
+    await waitUntil(() => el._file?.status === 'ok', el);
+    expect(el._locked).to.equal(false);
+    expect(q('.config-library-notice button').disabled).to.equal(true);
+    el._onRowEdit(0);
+    el._onDraftChange('Text', 'Hi');
+    el._onDraftApply();
+    await el._save();
+    expect(puts.map((p) => p.path)).to.deep.equal(['/placeholders.json']);
+    expect(puts[0].body.data[0].Text).to.equal('Hi');
+  });
+
+  it('does not grant file writes to a config writer without source write access', async () => {
+    const puts = mockFetch({
+      sitesFor: () => [{ name: 'alpha' }],
+      sourceFor: () => kv([{ Key: 'hello', Text: 'Hello' }]),
+      sourceActions: () => 'read',
+    });
+    el.org = 'filereader';
+    el.site = 'alpha';
+    el._sectionId = 'placeholders';
+    await ready();
+    await waitUntil(() => el._file?.status === 'ok', el);
+    expect(el._locked).to.equal(true);
+    // Registering an existing list only changes site config, not the file.
+    expect(q('.config-library-notice button').disabled).to.equal(false);
+    el._onRowEdit(0);
+    await el._save();
+    expect([el._draft, puts.length]).to.deep.equal([null, 0]);
+  });
+
+  it('waits for capability checks and ignores an earlier scope becoming writable', async () => {
+    const pending = [];
+    mockFetch({
+      sitesFor: () => [{ name: 'alpha' }],
+      configFor: (org) => {
+        if (org !== 'slowwriter') return ORG_CONFIG;
+        return new Promise((resolve) => { pending.push(() => resolve(ORG_CONFIG)); });
+      },
+      actions: (org) => (org === 'slowwriter' ? 'read,write' : 'read'),
+    });
+    el.org = 'slowwriter';
+    el._sectionId = 'aem-assets';
+    await waitUntil(() => pending.length >= 2, el);
+    expect(el._locked).to.equal(true);
+    expect(has('.config-settings')).to.equal(false);
+    el.org = 'fastreader';
+    await ready();
+    pending.forEach((finish) => finish());
+    await new Promise((resolve) => { setTimeout(resolve, 0); });
+    await el.updateComplete;
+    expect([el.org, el._readOnly, el._locked]).to.deep.equal(['fastreader', true, true]);
+  });
+
+  it('keeps new library setup disabled when only config write is granted', async () => {
+    const puts = mockFetch({
+      sitesFor: () => [{ name: 'alpha' }],
+      sourceActions: () => 'read',
+    });
+    el.org = 'setupreader';
+    el.site = 'alpha';
+    el._sectionId = 'templates';
+    await ready();
+    await waitUntil(() => el._file?.status === 'unregistered', el);
+    expect(q('.config-setup button').disabled).to.equal(true);
+    await el._onSetupLibrary();
+    expect(puts).to.have.length(0);
+  });
 
   it('asks for an org when there is none', async () => {
     await el.updateComplete;
