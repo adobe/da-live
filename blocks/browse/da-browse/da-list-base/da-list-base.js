@@ -65,6 +65,7 @@ export default class DaListBase extends LitElement {
     _deleteCount: { state: true },
     _deleteCountLoading: { state: true },
     _deleteCountIncomplete: { state: true },
+    _deleteCountUnlisted: { state: true },
     _deleteCountBusy: { state: true },
     _continuationToken: { state: true },
     _isLoadingMore: { state: true },
@@ -452,6 +453,7 @@ export default class DaListBase extends LitElement {
     this._deleteCount = null;
     this._deleteCountLoading = false;
     this._deleteCountIncomplete = false;
+    this._deleteCountUnlisted = false;
     this._deleteCountBusy = false;
   }
 
@@ -644,6 +646,7 @@ export default class DaListBase extends LitElement {
     this._deleteCount = null;
     this._deleteCountLoading = false;
     this._deleteCountIncomplete = false;
+    this._deleteCountUnlisted = false;
     this._deleteCountBusy = false;
     this._canUnpublish = true;
 
@@ -674,6 +677,8 @@ export default class DaListBase extends LitElement {
         const listErrors = crawlInstance.getListErrors?.() ?? [];
         this._deleteCountIncomplete = Boolean(limit
           && listErrors.some(({ status }) => status === 429));
+        this._deleteCountUnlisted = Boolean(limit
+          && listErrors.some(({ status }) => status === 0));
       } finally {
         if (this._confirm?.type === 'delete') {
           this._deleteCountLoading = false;
@@ -1181,6 +1186,8 @@ export default class DaListBase extends LitElement {
         : 'Crawling selected folders…';
     } else if (checkingUnpublish) {
       message = 'Checking publish status…';
+    } else if (this._deleteCountUnlisted && !incomplete) {
+      message = "Some folders couldn't be listed, so the count may be incomplete.";
     }
 
     const action = {
