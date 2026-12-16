@@ -106,6 +106,9 @@ describe('da-browse-header', () => {
       if (String(url).includes('/ping/')) {
         return new Response('', { headers: { 'x-api-upgrade-available': 'true' } });
       }
+      if (String(url).includes('/profile?')) {
+        return new Response(JSON.stringify({ profile: { email: 'user@example.com' } }));
+      }
       const config = String(url).includes('/sites/writable/')
         ? { access: { admin: { role: { config_admin: ['user@example.com'] } } } }
         : { code: {}, content: {}, version: 1 };
@@ -128,6 +131,23 @@ describe('da-browse-header', () => {
     expect(calls.filter((url) => url.endsWith('/config.json?aggregated=true'))).to.have.lengthOf(2);
   });
 
+  it('offers both apps to an authenticated API operator without a visible site policy', async () => {
+    window.fetch = async (url) => {
+      if (String(url).includes('/ping/')) {
+        return new Response('', { headers: { 'x-api-upgrade-available': 'true' } });
+      }
+      if (String(url).includes('/profile?')) {
+        return new Response(JSON.stringify({ profile: { email: 'operator@example.com', roles: ['ops'] } }));
+      }
+      return new Response('{}');
+    };
+    header.details = { org: 'hdr-hlx6-operator', site: 'site', path: '' };
+    await header.updateComplete;
+    await header._settingsCheck;
+    await header.updateComplete;
+    expect(settingsLabels()).to.deep.equal(['Configuration', 'Permissions', undefined, 'Config Sheet']);
+  });
+
   it('ignores a previous site permission check that finishes after navigation', async () => {
     let resolveWrite;
     let notifyRequested;
@@ -135,6 +155,9 @@ describe('da-browse-header', () => {
     window.fetch = async (url) => {
       if (String(url).includes('/ping/')) {
         return new Response('', { headers: { 'x-api-upgrade-available': 'true' } });
+      }
+      if (String(url).includes('/profile?')) {
+        return new Response(JSON.stringify({ profile: { email: 'user@example.com' } }));
       }
       if (String(url).includes('/sites/writable/')) {
         return new Promise((resolve) => {

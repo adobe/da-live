@@ -15,6 +15,9 @@ describe('fetchDaConfigs with an nx2 that has no getConfigPermissions', () => {
       if (String(url).includes('/ping/')) {
         return new Response('', { headers: { 'x-api-upgrade-available': 'true' } });
       }
+      if (String(url).includes('/profile?')) {
+        return new Response(JSON.stringify({ profile: { email: 'user@example.com' } }));
+      }
       return new Response(JSON.stringify({ config: [] }), { headers: { 'x-da-actions': '/x=read,write' } });
     };
     expect(await canReadSiteConfig('stale-hlx6', 'site')).to.be.true;

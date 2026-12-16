@@ -64,12 +64,18 @@ async function loadProfile(org, site) {
     if (profile.imsGroups !== undefined && !Array.isArray(profile.imsGroups)) {
       throw new TypeError('Invalid API user groups');
     }
+    if (profile.roles !== undefined && (!Array.isArray(profile.roles)
+      || profile.roles.some((role) => typeof role !== 'string'))) {
+      throw new TypeError('Invalid API profile roles');
+    }
     return profile;
   });
 }
 
 function hasRole(policy, profile, allowedRoles) {
   if (!profile) return false;
+  if (profile.roles?.some((role) => allowedRoles.includes(role))) return true;
+  if (!policy) return false;
   const identities = [
     profile.email, profile.user_id, profile.preferred_username, ...profile.imsGroups || [],
   ].filter((value) => typeof value === 'string' && value).map((value) => value.toLowerCase());
@@ -105,12 +111,11 @@ async function checkAccess(org, site, resource, action) {
     }
     const access = await loadScope(org, scopeSite);
     if (!access.read) return false;
-    if (resource === 'policy' && access.hlx6 && !access.policy) return false;
-    if (action === 'read') return true;
+    if (action === 'read' && (resource !== 'policy' || !access.hlx6 || access.policy)) return true;
     if (!access.hlx6) return access.write;
-    if (!access.policy) return false;
     const profile = await loadProfile(org, site);
-    return hasRole(access.policy, profile, action === 'administer' ? ['admin'] : ['admin', 'config_admin']);
+    return hasRole(access.policy, profile, action === 'administer'
+      ? ['admin', 'ops'] : ['admin', 'config_admin', 'ops']);
   } catch (error) {
     // eslint-disable-next-line no-console
     console.warn(`Could not check ${resource} configuration ${action} access`, error);
@@ -121,8 +126,8 @@ async function checkAccess(org, site, resource, action) {
 /**
  * Positive access checks, not server-side authorization. Unconfirmed edit access is false.
  * Org config always means DA org CONFIG; site checks select DA or Helix 6 automatically.
- * Helix 6 reads may be redacted. Edits require a matching role in the aggregated policy
- * and the API's authenticated profile; reading config or an empty policy grants no write access.
+ * Helix 6 reads may be redacted. Edits require an administrative role in the policy
+ * or authenticated API profile; reading config or an empty policy grants no write access.
  */
 export const canReadOrgConfig = (org) => checkAccess(org, undefined, 'org', 'read');
 export const canEditOrgConfig = (org) => checkAccess(org, undefined, 'org', 'write');

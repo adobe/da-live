@@ -1341,6 +1341,7 @@ describe('configuration access checks', () => {
     expect(calls).to.deep.equal([
       'https://admin.hlx.page/ping/cap-hlx6-reader/site',
       'https://api.aem.live/cap-hlx6-reader/sites/site/config.json?aggregated=true',
+      'https://api.aem.live/profile?org=cap-hlx6-reader&site=site',
     ]);
   });
 
@@ -1350,6 +1351,26 @@ describe('configuration access checks', () => {
     expect(calls.filter((url) => url.includes('/profile?'))).to.have.lengthOf(1);
     mockHlx6(policy({ role: { admin: ['user@example.com'] } }));
     expect(await siteChecks('cap-hlx6-admin')).to.deep.equal([true, true, true, true, true]);
+  });
+
+  it('recognizes matching policy ops as configuration and protected-policy administrators', async () => {
+    mockHlx6(policy({ role: { ops: ['user@example.com'] } }));
+    expect(await siteChecks('cap-hlx6-policy-ops')).to.deep.equal([true, true, true, true, true]);
+    mockHlx6(policy({ role: { ops: ['other@example.com'] } }));
+    expect(await siteChecks('cap-hlx6-other-ops')).to.deep.equal([true, false, true, false, false]);
+  });
+
+  ['ops', 'admin', 'config_admin'].forEach((role) => {
+    it(`honors the authenticated API profile ${role} role without a site policy`, async () => {
+      mockHlx6({}, { email: 'user@example.com', roles: [role] });
+      expect(await siteChecks(`cap-hlx6-profile-${role}`))
+        .to.deep.equal([true, true, true, true, role !== 'config_admin']);
+    });
+  });
+
+  it('does not turn a content-only API profile role into configuration write access', async () => {
+    mockHlx6(policy({ role: { config: ['user@example.com'] } }), { email: 'user@example.com', roles: ['author'] });
+    expect(await siteChecks('cap-hlx6-profile-author')).to.deep.equal([true, false, true, false, false]);
   });
 
   it('requires the current user to match, not just a readable policy or another admin', async () => {
@@ -1382,6 +1403,8 @@ describe('configuration access checks', () => {
     expect(await canEditSiteConfig('cap-hlx6-default', 'site')).to.be.true;
     mockHlx6(policy({}), { email: 'user@example.com', defaultRole: 'config_admin' });
     expect(await canEditSiteConfig('cap-hlx6-profile-default', 'site')).to.be.true;
+    mockHlx6({}, { email: 'user@example.com', defaultRole: 'config_admin' });
+    expect(await siteChecks('cap-hlx6-redacted-default')).to.deep.equal([true, false, false, false, false]);
     mockHlx6(policy({ defaultRole: 'config_admin', role: { author: ['user@example.com'] } }));
     expect(await canEditSiteConfig('cap-hlx6-mapped-author', 'site')).to.be.false;
     mockHlx6(policy({
@@ -1414,6 +1437,11 @@ describe('configuration access checks', () => {
       expect(await canEditSiteConfig('cap-hlx6-invalid-groups', 'site')).to.be.false;
       mockHlx6(policy({ role: ['config_admin'] }));
       expect(await canEditSiteConfig('cap-hlx6-invalid-roles', 'site')).to.be.false;
+      for (const roles of ['ops', ['config_admin', {}]]) {
+        mockHlx6(policy({ role: { config_admin: ['user@example.com'] } }), { email: 'user@example.com', roles });
+        // eslint-disable-next-line no-await-in-loop
+        expect(await canEditSiteConfig('cap-hlx6-invalid-profile-roles', 'site')).to.be.false;
+      }
       expect(warn.called).to.be.true;
     } finally {
       warn.restore();
