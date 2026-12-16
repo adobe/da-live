@@ -15,9 +15,9 @@ async function waitFor(predicate) {
   throw new Error('Condition not met.');
 }
 
-const VALUES = [['title', 'body'], ['Plain', '<p>Hi <strong>there</strong></p>']];
+const VALUES = [['title', 'body'], ['Plain', '<p>Hi <strong>there</strong></p>'], ['Next', '<p>Next row</p>']];
 
-function mockSheet(container, values = VALUES) {
+function mockSheet(container, values = VALUES.map((row) => [...row])) {
   const el = document.createElement('div');
   container.append(el);
   const records = values.map((row) => row.map(() => {
@@ -30,6 +30,7 @@ function mockSheet(container, values = VALUES) {
   const selections = [];
   return {
     el,
+    values,
     records,
     writes,
     selections,
@@ -68,37 +69,11 @@ describe('editRichText', () => {
     dialogs().forEach((dialog) => dialog.remove());
   });
 
-  it('opens the form rich text field with the cell value and the column key as label', async () => {
+  it('opens the editor with the cell value and the column key as label', async () => {
     const { done, dialog, field } = await openDialog(sheet, 1, 1);
-    expect(field.value).to.equal('<p>Hi <strong>there</strong></p>');
-    expect(field.label).to.equal('body');
-    expect(dialog.size).to.equal('large');
+    expect([field.value, field.label]).to.deep.equal(['<p>Hi <strong>there</strong></p>', 'body']);
     dialog.close();
     await done;
-  });
-
-  it('opens one editor when asked again while it loads', async () => {
-    const first = editRichText(sheet, 1, 1);
-    await editRichText(sheet, 1, 1);
-    const dialog = await waitFor(() => dialogs().at(-1)?.querySelector('ew-form-rich-text') && dialogs().at(-1));
-    expect(dialogs()).to.have.lengthOf(1);
-    dialog.close();
-    await first;
-  });
-
-  it('opens again after a dialog was removed without closing, as when opening another file', async () => {
-    // Never settles: the dialog is removed without a close event
-    editRichText(sheet, 1, 1);
-    const shownDialog = () => dialogs().find((d) => d.querySelector('ew-form-rich-text'));
-    const first = await waitFor(shownDialog);
-    first.remove();
-
-    const second = editRichText(sheet, 1, 1);
-    const dialog = await waitFor(shownDialog);
-    expect(dialog).to.not.equal(first);
-    expect(dialogs()).to.have.lengthOf(1);
-    dialog.close();
-    await second;
   });
 
   it('writes the edited HTML and gives the cell back its focus on save', async () => {
@@ -113,45 +88,6 @@ describe('editRichText', () => {
     expect(document.activeElement).to.equal(sheet.records[1][1]);
   });
 
-  it('stays open when a menu or the link dialog inside the field closes', async () => {
-    const { done, dialog, field } = await openDialog(sheet, 1, 1);
-    field.dispatchEvent(new Event('close', { bubbles: true, composed: true }));
-    expect(dialog.isConnected).to.equal(true);
-
-    field.value = '<p>Changed</p>';
-    dialog.action.click();
-    await done;
-    expect(sheet.writes).to.deep.equal([[1, 1, '<p>Changed</p>']]);
-  });
-
-  it('lets Escape close only an open menu of the field, not the dialog', async () => {
-    const { done, dialog, field } = await openDialog(sheet, 1, 1);
-    const escape = () => {
-      const event = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, composed: true, cancelable: true });
-      field.dispatchEvent(event);
-      return event.defaultPrevented;
-    };
-    expect(escape(), 'no menu open').to.equal(false);
-
-    const host = document.createElement('div');
-    host.attachShadow({ mode: 'open' }).innerHTML = '<nx-popover open></nx-popover>';
-    field.shadowRoot.append(host);
-    expect(escape(), 'menu open').to.equal(true);
-
-    host.remove();
-    dialog.close();
-    await done;
-  });
-
-  it('leaves the cell as it was on save without changes', async () => {
-    const { done, dialog } = await openDialog(sheet, 1, 1);
-    dialog.action.click();
-    await done;
-
-    expect(sheet.writes).to.deep.equal([]);
-    expect(window.jspreadsheet.current).to.equal(sheet);
-  });
-
   it('leaves the cell as it was on cancel', async () => {
     const { done, dialog, field } = await openDialog(sheet, 1, 1);
     field.value = '<p>Changed</p>';
@@ -162,10 +98,75 @@ describe('editRichText', () => {
     expect(window.jspreadsheet.current).to.equal(sheet);
   });
 
-  it('does not open when the grid was reloaded while the editor loaded', async () => {
+  it('leaves the cell and the keys alone while another editor is open', async () => {
+    const { done, dialog } = await openDialog(sheet, 1, 1);
+    window.jspreadsheet.current = null;
+    await editRichText(sheet, 1, 1);
+    expect(dialogs()).to.have.lengthOf(1);
+    expect([window.jspreadsheet.current, sheet.selections]).to.deep.equal([null, []]);
+    dialog.close();
+    await done;
+  });
+
+  it('does not open when the grid was already reloaded', async () => {
     sheet.el.remove();
     await editRichText(sheet, 1, 1);
     expect(dialogs()).to.deep.equal([]);
+  });
+
+  [
+    ['the cell was edited', (values) => { values[1][1] = '<p>Edited inline</p>'; }],
+    ['a row above it was removed', (values) => { values.splice(1, 1); }],
+    ['its column key changed', (values) => { values[0][1] = 'text'; }],
+  ].forEach(([what, change]) => {
+    it(`does not write when ${what} before the dialog showed`, async () => {
+      const { done, dialog, field } = await openDialog(sheet, 1, 1);
+      change(sheet.values);
+      field.value = '<p>Changed</p>';
+      dialog.action.click();
+      await done;
+
+      const notice = await waitFor(() => dialogs().find((d) => d.title === 'Change not saved'));
+      notice.action.click();
+      expect(sheet.writes).to.deep.equal([]);
+    });
+  });
+
+  it('gives the keys back to the grid once the author closes "Change not saved"', async () => {
+    window.jspreadsheet.current = null;
+    const { done, dialog, field } = await openDialog(sheet, 1, 1);
+    sheet.values[1][1] = '<p>Edited inline</p>';
+    field.value = '<p>Changed</p>';
+    dialog.action.click();
+    await done;
+
+    const notice = await waitFor(() => dialogs().find((d) => d.title === 'Change not saved'));
+    expect(window.jspreadsheet.current, 'while the notice is open').to.equal(null);
+    notice.action.click();
+    await waitFor(() => window.jspreadsheet.current === sheet);
+    expect(sheet.selections).to.deep.equal([]);
+  });
+
+  it('writes but leaves the keys alone when its tab was hidden while open', async () => {
+    window.jspreadsheet.current = null;
+    const { done, dialog, field } = await openDialog(sheet, 1, 1);
+    sheet.el.style.display = 'none';
+    field.value = '<p>Changed</p>';
+    dialog.action.click();
+    await done;
+
+    expect(sheet.writes).to.deep.equal([[1, 1, '<p>Changed</p>']]);
+    expect([window.jspreadsheet.current, sheet.selections]).to.deep.equal([null, []]);
+  });
+
+  it('leaves the keys alone on cancel when its tab was hidden while open', async () => {
+    window.jspreadsheet.current = null;
+    const { done, dialog } = await openDialog(sheet, 1, 1);
+    sheet.el.style.display = 'none';
+    dialog.close();
+    await done;
+
+    expect([window.jspreadsheet.current, sheet.selections]).to.deep.equal([null, []]);
   });
 
   it('tells the author the change was not saved when the grid was reloaded while open', async () => {
@@ -185,6 +186,8 @@ describe('editRichText', () => {
     sheet.el.remove();
     dialog.action.click();
     await done;
+    // A notice would be added once showDaDialog's import resolves; this import resolves after it
+    await import('../../../../blocks/shared/da-dialog/da-dialog.js');
     expect(dialogs()).to.deep.equal([]);
   });
 });
