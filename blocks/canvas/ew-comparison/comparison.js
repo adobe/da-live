@@ -65,12 +65,20 @@ export function normalizeComparisonHtml(html, context) {
   [...dom.body.querySelectorAll('*')].reverse().forEach((el) => {
     if (!CONTENT_TAGS.has(el.localName)) el.replaceWith(...el.childNodes);
   });
-  // Collapse table cells whose only content is a single paragraph. Live markdown renders
-  // cell text directly (<td>Omnichannel</td>) while the editor wraps it in a block node
-  // (<td><p>Omnichannel</p></td>); without this the unmatched <p> tags make htmldiff mark
-  // every row as removed and re-added instead of matched.
-  dom.querySelectorAll('td > p:only-child, th > p:only-child').forEach((p) => {
+  // Collapse table cells and list items whose only content is a single paragraph. Live
+  // markdown renders their text directly (<td>Omnichannel</td>, <li>Omnichannel</li>) while
+  // the editor wraps it in a block node (<td><p>Omnichannel</p></td>); without this the
+  // unmatched <p> tags make htmldiff mark every row or item as removed and re-added instead
+  // of matched.
+  dom.querySelectorAll('td > p:only-child, th > p:only-child, li > p:only-child').forEach((p) => {
     p.replaceWith(...p.childNodes);
+  });
+  // Live markdown also puts line breaks between list items, which the editor doesn't; drop
+  // whitespace-only text directly inside lists so htmldiff doesn't mark it as removed.
+  dom.querySelectorAll('ul, ol').forEach((list) => {
+    [...list.childNodes].forEach((node) => {
+      if (node.nodeType === Node.TEXT_NODE && !node.textContent.trim()) node.remove();
+    });
   });
   const base = `https://main--${context.site}--${context.org}.aem.live/${context.path.replace(/^\//, '').replace(/\.html$/, '')}`;
   dom.body.querySelectorAll('*').forEach((el) => {
