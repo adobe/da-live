@@ -18,13 +18,15 @@ const PING_URL = 'https://admin.hlx.page/ping/testorg/testsite';
 const LIST_URL = 'https://admin.da.live/versionlist/testorg/testsite/doc.html';
 const CREATE_URL = 'https://admin.da.live/versionsource/testorg/testsite/doc.html';
 const GET_URL = 'https://admin.da.live/versionsource/testorg/testsite/v1';
+const LOG_URL = 'https://admin.hlx.page/log/testorg/testsite/main?since=7d';
 
 // Routes the fixture nx2 api.js's real fetch calls: the hlx6 upgrade-probe
 // ping (always answered as "not upgraded", routing to the legacy endpoints
 // below) plus whichever of list/create/get the test under-test needs.
-function mockFetch({ list, create, get } = {}) {
+function mockFetch({ list, create, get, log } = {}) {
   window.fetch = (url, opts) => {
     if (url === PING_URL) return Promise.resolve(new Response('', { status: 200 }));
+    if (url.startsWith(LOG_URL) && log) return log(url);
     if (url === LIST_URL && list) return list(opts);
     if (url === CREATE_URL && opts?.method === 'POST' && create) return create(opts);
     if (url === GET_URL && get) return get(opts);
@@ -70,6 +72,47 @@ describe('fetchVersions', () => {
     const result = await fetchVersions(PATH);
     expect(result).to.have.lengthOf(1);
     expect(result[0].isVersion).to.be.true;
+  });
+
+  it('merges unpublish events for the doc from the admin log, following nextToken', async () => {
+    const raw = [{ url: '/versionsource/testorg/testsite/v1.html', users: [], timestamp: 1000 }];
+    const logUrls = [];
+    mockFetch({
+      list: () => Promise.resolve(new Response(JSON.stringify(raw), { status: 200 })),
+      log: (url) => {
+        logUrls.push(url);
+        const body = logUrls.length === 1
+          ? { entries: [{ route: 'live', method: 'DELETE', path: '/doc', user: 'u@x.com', timestamp: 2000 }], nextToken: 't1' }
+          : { entries: [{ route: 'live', method: 'DELETE', path: '/other', user: 'u@x.com', timestamp: 3000 }] };
+        return Promise.resolve(new Response(JSON.stringify(body), { status: 200 }));
+      },
+    });
+    const result = await fetchVersions(PATH);
+    expect(logUrls).to.deep.equal([LOG_URL, `${LOG_URL}&nextToken=t1`]);
+    expect(result).to.have.lengthOf(2);
+    expect(result[0].audits[0]).to.include({ action: 'Unpublished', timestamp: 2000 });
+    expect(result[0].audits[0].users).to.deep.equal([{ email: 'u@x.com' }]);
+  });
+
+  it('does not hold the version list past the log time budget', async function budget() {
+    this.timeout(5000);
+    const raw = [{ url: '/versionsource/testorg/testsite/v1.html', users: [], timestamp: 1000 }];
+    mockFetch({
+      list: () => Promise.resolve(new Response(JSON.stringify(raw), { status: 200 })),
+      log: () => new Promise(() => {}),
+    });
+    const start = Date.now();
+    expect(await fetchVersions(PATH)).to.have.lengthOf(1);
+    expect(Date.now() - start).to.be.below(3000);
+  });
+
+  it('still returns versions when the admin log is not accessible', async () => {
+    const raw = [{ url: '/versionsource/testorg/testsite/v1.html', users: [], timestamp: 1000 }];
+    mockFetch({
+      list: () => Promise.resolve(new Response(JSON.stringify(raw), { status: 200 })),
+      log: () => Promise.resolve(new Response('', { status: 403 })),
+    });
+    expect(await fetchVersions(PATH)).to.have.lengthOf(1);
   });
 });
 
