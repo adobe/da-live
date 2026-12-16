@@ -537,6 +537,162 @@ describe('da-config', () => {
     expect(picker.value).to.equal('');
   });
 
+  it('bounds cold site checks across a large mixed DA and Helix organization', async () => {
+    const sites = Array.from({ length: 48 }, (_, index) => `${index % 2 ? 'helix' : 'da'}${index}`);
+    const releases = [];
+    let active = 0;
+    let peak = 0;
+    let hold = true;
+    const check = () => {
+      active += 1;
+      peak = Math.max(peak, active);
+      return new Promise((resolve) => {
+        const finish = () => {
+          active -= 1;
+          resolve(ORG_CONFIG);
+        };
+        if (hold) releases.push(finish);
+        else finish();
+      });
+    };
+    mockFetch({
+      sitesFor: () => sites.map((name) => ({ name })),
+      configFor: (org, site) => (site ? check() : ORG_CONFIG),
+    });
+    const { fetch } = window;
+    window.fetch = async (url, opts) => {
+      const href = String(url);
+      if (/\/ping\/pickermixed\/helix/.test(href)) {
+        return new Response('', { headers: { 'x-api-upgrade-available': 'true' } });
+      }
+      if (/\/pickermixed\/sites\/helix\d+\/config\.json/.test(href)) {
+        return toResponse(await check());
+      }
+      return fetch(url, opts);
+    };
+    el.org = 'pickermixed';
+    await ready();
+    await waitUntil(() => releases.length >= 4, el);
+    const initial = releases.length;
+    hold = false;
+    releases.forEach((finish) => finish());
+    await waitUntil(() => el._siteNames.length === sites.length, el);
+    expect(initial).to.be.at.most(4);
+    expect(peak).to.be.at.most(4);
+    expect(el._siteNames).to.deep.equal(sites.sort());
+  });
+
+  it('stops obsolete queued checks and shares their concurrency slots with the replacement org', async () => {
+    const releases = [];
+    let started = 0;
+    let replacementStarted = 0;
+    let active = 0;
+    let peak = 0;
+    mockFetch({
+      sitesFor: (org) => (org === 'pickerqueue'
+        ? Array.from({ length: 24 }, (_, i) => ({ name: `old${i}` })) : [{ name: 'newsite' }]),
+      configFor: (org, site) => {
+        if (!site) return ORG_CONFIG;
+        if (org !== 'pickerqueue') {
+          replacementStarted += 1;
+          peak = Math.max(peak, active + 1);
+          return ORG_CONFIG;
+        }
+        started += 1;
+        active += 1;
+        peak = Math.max(peak, active);
+        return new Promise((resolve) => {
+          releases.push(() => {
+            active -= 1;
+            resolve(ORG_CONFIG);
+          });
+        });
+      },
+    });
+    el.org = 'pickerqueue';
+    await ready();
+    await waitUntil(() => releases.length >= 4, el);
+    el.org = 'pickerreplacement';
+    await el.updateComplete;
+    await waitUntil(() => el._accessScope === 'pickerreplacement/' && el._sites.length > 0, el);
+    const beforeRelease = replacementStarted;
+    releases.forEach((finish) => finish());
+    await waitUntil(() => el._siteNames.includes('newsite'), el);
+    expect(started).to.equal(4);
+    expect(beforeRelease).to.equal(0);
+    expect(peak).to.be.at.most(4);
+    expect(el._siteNames).to.deep.equal(['newsite']);
+  });
+
+  it('stops queued site checks when disconnected', async () => {
+    const releases = [];
+    mockFetch({
+      sitesFor: () => Array.from({ length: 12 }, (_, i) => ({ name: `site${i}` })),
+      configFor: (org, site) => (site
+        ? new Promise((resolve) => { releases.push(() => resolve(ORG_CONFIG)); }) : ORG_CONFIG),
+    });
+    el.org = 'pickerdisconnect';
+    await ready();
+    await waitUntil(() => releases.length >= 4, el);
+    el.remove();
+    releases.forEach((finish) => finish());
+    await new Promise((resolve) => { setTimeout(resolve, 0); });
+    expect(releases).to.have.lengthOf(4);
+  });
+
+  it('does not start picker checks after a disconnected scope load finishes', async () => {
+    let finish;
+    let checks = 0;
+    const config = new Promise((resolve) => { finish = () => resolve(ORG_CONFIG); });
+    mockFetch({
+      sitesFor: () => [{ name: 'site' }],
+      configFor: (org, site) => {
+        if (site) {
+          checks += 1;
+          return ORG_CONFIG;
+        }
+        return config;
+      },
+    });
+    el.org = 'pickerlateload';
+    await el.updateComplete;
+    await waitUntil(() => el._sites.length > 0, el);
+    el.remove();
+    finish();
+    await new Promise((resolve) => { setTimeout(resolve, 0); });
+    expect(checks).to.equal(0);
+  });
+
+  it('distinguishes retryable site failures from denial and does not add unconfirmed sites', async () => {
+    let alpha = 200;
+    let beta = 403;
+    mockFetch({
+      sitesFor: () => [{ name: 'alpha' }, { name: 'beta' }],
+      configFor: (org, site) => (site ? status(site === 'alpha' ? alpha : beta)() : ORG_CONFIG),
+    });
+    el.org = 'pickerretry';
+    await ready();
+    await waitUntil(() => el._siteNames.includes('alpha'), el);
+    alpha = 503;
+    beta = 503;
+    await el._loadSiteOptions();
+    await el.updateComplete;
+    expect(has('.config-site-access-error')).to.equal(true);
+    expect(el._siteNames).to.deep.equal(['alpha']);
+    expect(q('.config-scope-picker nx-picker').items.find((item) => item.value === 'alpha').description)
+      .to.equal('Access check failed. Use Retry to recheck.');
+    alpha = 403;
+    beta = 200;
+    q('.config-site-access-error button').click();
+    await waitUntil(() => el._siteErrors.length === 0, el);
+    expect(el._siteNames).to.deep.equal(['beta']);
+    expect(has('.config-site-access-error')).to.equal(false);
+    alpha = 200;
+    await el._loadSiteOptions();
+    await el.updateComplete;
+    expect(el._siteNames).to.deep.equal(['alpha', 'beta']);
+  });
+
   it('warns before leaving the page with unsaved changes', async () => {
     el.org = 'nav2';
     el._sectionId = 'aem-assets';

@@ -23,11 +23,15 @@ export function renderOrgForm(onSubmit) {
     </div>`;
 }
 
-export function renderHeader({ siteNames, site, onScopeChange }) {
+export function renderHeader({ siteNames, siteErrors = [], site, onScopeChange, onRetrySites }) {
   const items = [
     { value: '', label: 'Org Configs' },
     { divider: true },
-    ...siteNames.map((name) => ({ value: name, label: name })),
+    ...siteNames.map((name) => {
+      const item = { value: name, label: name };
+      if (siteErrors.includes(name)) item.description = SHELL.siteAccessRetry;
+      return item;
+    }),
   ];
   return html`
     <div class="config-header">
@@ -36,7 +40,12 @@ export function renderHeader({ siteNames, site, onScopeChange }) {
         <nx-picker variant="field" size="m" .items=${items} .value=${site ?? ''}
           @change=${onScopeChange}></nx-picker>
       </div>
-    </div>`;
+    </div>
+    ${siteErrors.length ? html`
+      <div class="config-site-access-error config-note" role="status">
+        <p>${SHELL.siteAccessFailed}</p>
+        <button type="button" class="nx-form-btn-secondary" @click=${onRetrySites}>Retry</button>
+      </div>` : nothing}`;
 }
 
 export function renderLoadStatus({ status, httpStatus, scope }) {

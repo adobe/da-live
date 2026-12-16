@@ -32,6 +32,8 @@ export const SHELL = {
   loadFailed: 'Could not load configuration',
   readOnly: 'You have read-only access to this configuration.',
   orgUnavailable: 'Org defaults are unavailable. Only site values are shown; inherited values cannot be determined.',
+  siteAccessFailed: 'Some site access checks failed. The site list may be incomplete; previously shown sites with failed checks are marked. Retry to check access again.',
+  siteAccessRetry: 'Access check failed. Use Retry to recheck.',
   docs: 'Docs',
   openSheet: 'Open sheet',
   saved: 'Changes saved.',

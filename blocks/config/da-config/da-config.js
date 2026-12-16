@@ -4,7 +4,7 @@
 
 import { LitElement, html, nothing } from 'da-lit';
 import { getNx, getNx2 } from '../../../scripts/utils.js';
-import { canEditOrgConfig, canEditSiteConfig, canReadSiteConfig } from '../../shared/config-access.js';
+import { canEditOrgConfig, canEditSiteConfig, getSiteConfigReadState } from '../../shared/config-access.js';
 import { canEditSource } from '../../shared/source-access.js';
 import getSheet from '../../shared/sheet.js';
 import {
@@ -58,6 +58,7 @@ class DaConfig extends LitElement {
     _scopes: { state: true },
     _sites: { state: true },
     _siteNames: { state: true },
+    _siteErrors: { state: true },
     _sectionId: { state: true },
     _partId: { state: true },
     _file: { state: true },
@@ -84,6 +85,9 @@ class DaConfig extends LitElement {
     this._scopes = {};
     this._sites = [];
     this._siteNames = [];
+    this._siteErrors = [];
+    this._siteCheckQueue = [];
+    this._activeSiteChecks = 0;
     this._sectionId = tabFromUrl(window.location.href);
     this._partId = null;
     this._file = null;
@@ -110,6 +114,7 @@ class DaConfig extends LitElement {
   }
 
   disconnectedCallback() {
+    this._cancelSiteChecks();
     super.disconnectedCallback();
     window.removeEventListener('beforeunload', this._onBeforeUnload);
     window.removeEventListener('popstate', this._onPopState);
@@ -178,6 +183,7 @@ class DaConfig extends LitElement {
 
   async _load() {
     const { org, site } = this;
+    this._cancelSiteChecks();
     if (!org) {
       this._status = null;
       this._configs = { org: null, site: null };
@@ -186,7 +192,6 @@ class DaConfig extends LitElement {
     this._status = 'loading';
     this._readOnly = true;
     this._accessScope = null;
-    this._loadingSiteOptions = null;
     const load = {};
     this._loadingScope = load;
     const [result, writable] = await Promise.all([
@@ -208,9 +213,10 @@ class DaConfig extends LitElement {
     const { org } = this;
     const load = {};
     this._listingSites = load;
-    this._loadingSiteOptions = null;
+    this._cancelSiteChecks();
     this._sites = [];
     this._siteNames = [];
+    this._siteErrors = [];
     if (!org) return;
     const sites = await listSites(org);
     if (this.org !== org || this._listingSites !== load) return;
@@ -220,7 +226,8 @@ class DaConfig extends LitElement {
 
   async _loadSiteOptions() {
     const { org, site } = this;
-    if (!org || this._accessScope !== `${org}/${site ?? ''}`) return;
+    if (!this.isConnected || !org || this._accessScope !== `${org}/${site ?? ''}`) return;
+    this._cancelSiteChecks();
     const load = {};
     this._loadingSiteOptions = load;
     // Listing omits some Helix 6 sites. Retain readable sites opened in this org.
@@ -228,9 +235,31 @@ class DaConfig extends LitElement {
       [...this._sites, ...this._siteNames, ...(site ? [site] : [])],
       this._configs.org?.permissions?.data ?? [],
     );
-    const readable = await Promise.all(candidates.map((name) => canReadSiteConfig(org, name)));
+    const checks = candidates.map((name) => new Promise((resolve) => {
+      this._siteCheckQueue.push({ org, name, resolve });
+    }));
+    this._drainSiteChecks();
+    const states = await Promise.all(checks);
     if (this.org !== org || this.site !== site || this._loadingSiteOptions !== load) return;
-    this._siteNames = candidates.filter((name, index) => readable[index]);
+    this._siteErrors = candidates.filter((name, index) => states[index] === 'error');
+    this._siteNames = candidates.filter((name, index) => states[index] === 'allowed'
+      || (states[index] === 'error' && this._siteNames.includes(name)));
+  }
+
+  _cancelSiteChecks() {
+    this._loadingSiteOptions = null;
+    this._siteCheckQueue.splice(0).forEach(({ resolve }) => resolve(null));
+  }
+
+  _drainSiteChecks() {
+    while (this._activeSiteChecks < 4 && this._siteCheckQueue.length) {
+      const { org, name, resolve } = this._siteCheckQueue.shift();
+      this._activeSiteChecks += 1;
+      getSiteConfigReadState(org, name).then(resolve).finally(() => {
+        this._activeSiteChecks -= 1;
+        this._drainSiteChecks();
+      });
+    }
   }
 
   get _fileKey() {
@@ -664,8 +693,10 @@ class DaConfig extends LitElement {
     }
     const header = {
       siteNames: this._siteNames,
+      siteErrors: this._siteErrors,
       site: this.site,
       onScopeChange: (e) => this._onScopeChange(e),
+      onRetrySites: () => this._loadSiteOptions(),
     };
     return html`
       <div class="config-shell">

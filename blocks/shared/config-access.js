@@ -131,7 +131,22 @@ async function checkAccess(org, site, resource, action) {
  */
 export const canReadOrgConfig = (org) => checkAccess(org, undefined, 'org', 'read');
 export const canEditOrgConfig = (org) => checkAccess(org, undefined, 'org', 'write');
-export const canReadSiteConfig = (org, site) => checkAccess(org, site, 'site', 'read');
+
+// Keep transient failures distinct from denied access for callers rendering a site list.
+export async function getSiteConfigReadState(org, site) {
+  try {
+    if (!org || !site) throw new TypeError('Org and site are required for a site configuration check');
+    return (await loadScope(org, site)).read ? 'allowed' : 'denied';
+  } catch (error) {
+    // eslint-disable-next-line no-console
+    console.warn('Could not check site configuration read access', error);
+    return 'error';
+  }
+}
+
+export const canReadSiteConfig = async (org, site) => (
+  await getSiteConfigReadState(org, site) === 'allowed'
+);
 export const canEditSiteConfig = (org, site) => checkAccess(org, site, 'site', 'write');
 
 /** DA policies are org-owned, even from a site; Helix 6 policies belong to the selected site. */
