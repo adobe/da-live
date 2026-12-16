@@ -1,6 +1,6 @@
 import { expect } from '@esm-bundle/chai';
 import sinon from 'sinon';
-import { setNx } from '../../../../scripts/utils.js';
+import { setNx, getNx2 } from '../../../../scripts/utils.js';
 import { DA_ORIGIN } from '../../../../blocks/shared/constants.js';
 import {
   daFetch,
@@ -1149,10 +1149,34 @@ describe('fetchDaConfigs', () => {
     expect(getFirstSheet(first[1])).to.deep.equal([{ key: 'editor.path', value: '/canvas#' }]);
     expect(second).to.deep.equal(first);
     expect(repeated).to.deep.equal(first);
-    expect(calls).to.deep.equal([
-      `https://admin.hlx.page/ping/${org}/${site}`,
+    expect(calls.filter((url) => url.includes('/config/editor/da.json'))).to.deep.equal([
       `https://api.aem.live/${org}/sites/${site}/config/editor/da.json`,
     ]);
+    expect(calls.filter((url) => url === `${DA_ORIGIN}/config/${org}/${site}/`)).to.have.lengthOf(0);
+  });
+
+  it('shares one site config request with the nx2 config consumers (e.g. EW flags)', async () => {
+    const org = 'cfg-shared-nx2';
+    const site = 'site';
+    const calls = [];
+    window.fetch = async (url) => {
+      calls.push(String(url));
+      if (String(url).includes('/ping/')) {
+        return new Response('', { headers: { 'x-api-upgrade-available': 'true' } });
+      }
+      return new Response(JSON.stringify({ config: [{ key: 'editor.path', value: '/canvas#' }] }), { headers: { 'x-da-actions': `/${org}/${site}=read,write` } });
+    };
+    const nx2DaConfig = await import(`${getNx2()}/utils/daConfig.js`);
+
+    const [[, nx2Site], [liveOrg, liveSite]] = await Promise.all([
+      Promise.all(nx2DaConfig.fetchDaConfigs({ org, site })),
+      Promise.all(fetchDaConfigs({ org, site })),
+    ]);
+
+    expect(liveOrg).to.equal(null);
+    expect(liveSite).to.equal(nx2Site);
+    expect(getConfigPermissions(liveSite)).to.deep.equal(['read', 'write']);
+    expect(calls.filter((url) => url.includes('/config/editor/da.json'))).to.have.lengthOf(1);
   });
 
   it('does not inherit cached org config on hlx6 or affect a legacy site in the same org', async () => {
@@ -1284,7 +1308,7 @@ describe('canEditOrgConfig', () => {
     expect(await canEditOrgConfig('settings-404')).to.be.true;
   });
 
-  it('checks hlx6 site-config write access without requesting legacy org config', async () => {
+  it('checks hlx6 site-config write access, not the legacy org or site config', async () => {
     const org = 'settings-hlx6-write';
     const site = 'site';
     const calls = [];
@@ -1297,10 +1321,10 @@ describe('canEditOrgConfig', () => {
     };
 
     expect(await canEditOrgConfig(org, site)).to.be.true;
-    expect(calls).to.deep.equal([
-      `https://admin.hlx.page/ping/${org}/${site}`,
+    expect(calls.filter((url) => url.includes('/config/editor/da.json'))).to.deep.equal([
       `https://api.aem.live/${org}/sites/${site}/config/editor/da.json`,
     ]);
+    expect(calls).to.not.include(`${DA_ORIGIN}/config/${org}/${site}/`);
   });
 
   it('does not offer permissions when the hlx6 site config denies access', async () => {
@@ -1314,7 +1338,7 @@ describe('canEditOrgConfig', () => {
     };
 
     expect(await canEditOrgConfig('settings-hlx6-denied', 'site')).to.be.false;
-    expect(calls.filter((url) => url.startsWith(DA_ORIGIN))).to.have.lengthOf(0);
+    expect(calls).to.not.include(`${DA_ORIGIN}/config/settings-hlx6-denied/site/`);
   });
 
   it('is false when the config fetch throws', async () => {

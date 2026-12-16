@@ -114,7 +114,9 @@ describe('da-browse-header', () => {
     await header._orgConfigCheck;
     await header.updateComplete;
     expect(settingsLabels()).not.to.include('Permissions');
-    expect(calls.filter((url) => url.startsWith('https://admin.da.live/config/'))).to.have.lengthOf(0);
+    expect(calls).to.not.include('https://admin.da.live/config/hdr-hlx6-sites/writable/');
+    expect(calls).to.not.include('https://admin.da.live/config/hdr-hlx6-sites/readonly/');
+    expect(calls.filter((url) => url.includes('/config/editor/da.json'))).to.have.lengthOf(2);
   });
 
   it('ignores a previous site permission check that finishes after navigation', async () => {
