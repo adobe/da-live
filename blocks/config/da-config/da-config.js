@@ -502,6 +502,7 @@ class DaConfig extends LitElement {
       org: this.org,
       site: this.site,
       locked: this._setupLocked || !!this._edit?.dirty,
+      canConfigure: !this._readOnly,
       onSetup: () => this._onSetupLibrary(),
     };
     return store.type === 'library'
@@ -579,7 +580,7 @@ class DaConfig extends LitElement {
       inheritance: this._atSite && !['ok', 'missing'].includes(this._scopes.org)
         && ctx.store.type === 'config' && ctx.store.inherit
         ? SHELL.orgUnavailable : inheritanceText(ctx, this._atSite),
-      readOnly: this._panelReadOnly,
+      readOnly: this._panelReadOnly && (!inFile(ctx.store) || this._file?.status === 'ok'),
     });
   }
 

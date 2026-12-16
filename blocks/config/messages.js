@@ -87,6 +87,7 @@ export const FILES = {
   discoveredTitle: (title) => `${title} found, but not added to the authoring library`,
   discovered: (path) => html`Using ${code(path)}. Add it to make it available in the authoring library.`,
   register: 'Add to library',
+  setupReadOnly: 'Setting up a library requires site configuration write access.',
   unregistered: (name, setup) => html`No ${name} library is set up for this site. ${setup}`,
   external: (title, registered) => html`${title} come from ${code(registered)},
     which isn't a file of this site, so they can't be edited here.`,

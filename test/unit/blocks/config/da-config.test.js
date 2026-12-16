@@ -1221,6 +1221,43 @@ describe('da-config', () => {
       await waitUntil(() => el._file && el._file.status !== 'loading', el);
     };
 
+    it('does not announce read-only access while file permissions are loading', async () => {
+      let finish;
+      mockFetch({
+        sitesFor: () => [{ name: 'alpha' }],
+        sourceFor: () => new Promise((resolve) => {
+          finish = () => resolve(kv([]));
+        }),
+      });
+      el.org = 'pendingfile';
+      el.site = 'alpha';
+      el._sectionId = 'icons';
+      await ready();
+      await waitUntil(() => !!finish, el);
+      expect(el._file.status).to.equal('loading');
+      const notice = el.shadowRoot.textContent;
+      // Discovery and the permission check both read the file.
+      const { fetch } = window;
+      window.fetch = async (url, opts) => (String(url).includes('/source/')
+        ? new Response(JSON.stringify(kv([])), { headers: { 'x-da-actions': 'read,write' } })
+        : fetch(url, opts));
+      finish();
+      await waitUntil(() => el._file?.status === 'ok', el);
+      expect(notice).to.include('Loading icons');
+      expect(notice).not.to.include(SHELL.readOnly);
+    });
+
+    it('explains why a config reader cannot set up a missing library', async () => {
+      mockFetch({
+        sitesFor: () => [{ name: 'alpha' }],
+        actions: () => 'read',
+      });
+      await openSection('templates', 'setupexplanation');
+      expect(q('.config-setup button').disabled).to.equal(true);
+      expect(q('.config-setup').textContent).to.include('site configuration write access');
+      expect(el.shadowRoot.textContent).not.to.include(SHELL.readOnly);
+    });
+
     it('keeps the newly shown list when an earlier save finishes after navigating away', async () => {
       const BLOCKS = kv([{ name: 'Cards', path: '/library/blocks/cards' }]);
       const TEMPLATES = kv([{ key: 'Article', value: '/library/templates/article' }]);
