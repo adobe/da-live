@@ -9,6 +9,7 @@ import {
   fetchKeyAutocompleteData,
   getKeyAutocomplete,
 } from '../../../../../../../blocks/edit/prose/plugins/slashMenu/keyAutocomplete.js';
+import { DA_ORIGIN } from '../../../../../../../blocks/shared/constants.js';
 
 describe('fetchKeyAutocompleteData', () => {
   it('loads the library options sheet from DA Admin', async () => {
@@ -20,7 +21,7 @@ describe('fetchKeyAutocompleteData', () => {
     };
     try {
       await fetchKeyAutocompleteData('https://main--site--org.aem.live/library.json');
-      expect(calls).to.deep.equal(['https://admin.da.live/source/org/site/library.json']);
+      expect(calls).to.deep.equal([`${DA_ORIGIN}/source/org/site/library.json`]);
       const options = await getKeyAutocomplete();
       expect(options.get('hero').get('style')[0].value).to.equal('wide');
     } finally {

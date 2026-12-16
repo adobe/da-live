@@ -2,6 +2,7 @@ import { expect } from '@esm-bundle/chai';
 import { spy, stub } from 'sinon';
 import { NodeSelection, TextSelection } from 'da-y-wrapper';
 import { setNx, getNx } from '../../../../../scripts/utils.js';
+import { DA_ORIGIN } from '../../../../../blocks/shared/constants.js';
 import { getExtensionsBridge } from '../../../../../blocks/canvas/editor-utils/extensions-bridge.js';
 import { makeView, makeRealView } from '../test-helpers.js';
 import { canvasBus } from '../../../../../blocks/canvas/utils/canvas-bus.js';
@@ -91,7 +92,7 @@ describe('Ew panel library block insertion', () => {
       hashChange._set({ org: 'org', site: 'site' });
       setDaConfigs([{ library: { data: [{ title: 'Blocks', path: '/blocks.json' }] } }]);
       resetBlockLibraryCache();
-      const admin = 'https://admin.da.live/source/org/site';
+      const admin = `${DA_ORIGIN}/source/org/site`;
       const responses = new Map([
         [`${admin}/blocks.json`, JSON.stringify([{ name: 'New', path: 'https://main--site--org.aem.live/blocks/new' }])],
         [`${admin}/blocks/new.html`, '<body><div><div class="New"><div><div><p>Replacement</p></div></div></div></div></body>'],
@@ -244,7 +245,7 @@ describe('Ew panel library _insertTemplate', () => {
     const el = document.createElement('ew-panel-library');
     el._hashState = { org: 'org', site: 'site' };
     await el._insertTemplate({ path: 'https://main--site--org.aem.live/templates/home' });
-    expect(calls[0].url).to.equal('https://admin.da.live/source/org/site/templates/home.html');
+    expect(calls[0].url).to.equal(`${DA_ORIGIN}/source/org/site/templates/home.html`);
     expect(calls[0].opts.credentials).to.equal(undefined);
     expect(view.state.doc.textContent).to.include('Template text');
     const images = [];
@@ -267,7 +268,7 @@ describe('Ew panel library _insertTemplate', () => {
     el._hashState = { org: 'org', site: 'site' };
     await el._insertTemplate({ path: 'https://main--shared--other.aem.live/templates/home' });
     expect(calls).to.have.lengthOf(1);
-    expect(calls[0].url).to.equal('https://admin.da.live/source/other/shared/templates/home.html');
+    expect(calls[0].url).to.equal(`${DA_ORIGIN}/source/other/shared/templates/home.html`);
     expect(calls[0].opts.credentials).to.equal(undefined);
     expect(view.state.doc.textContent).to.include('Shared template');
   });
@@ -292,7 +293,7 @@ describe('Ew panel library _insertTemplate', () => {
     el._hashState = { org: 'org', site: 'site' };
     await el._insertTemplate({ path: 'https://main--site--org.aem.live/templates/home' });
     expect(el._actionError).to.equal(undefined);
-    expect(calls).to.deep.equal(['https://admin.da.live/source/org/site/templates/home.html']);
+    expect(calls).to.deep.equal([`${DA_ORIGIN}/source/org/site/templates/home.html`]);
     const tables = [];
     let sections = 0;
     view.state.doc.descendants((node) => {
@@ -311,7 +312,7 @@ describe('Ew panel library _insertTemplate', () => {
     const calls = [];
     window.fetch = async (url, opts) => {
       calls.push({ url, opts });
-      if (url.startsWith('https://admin.da.live/')) return new Response('', { status: 404 });
+      if (url.startsWith(`${DA_ORIGIN}/`)) return new Response('', { status: 404 });
       return new Response('<body><main><div><p>External template</p><p><img src="./media_hero.png"></p></div></main></body>');
     };
     const el = document.createElement('ew-panel-library');
@@ -319,7 +320,7 @@ describe('Ew panel library _insertTemplate', () => {
     await el._insertTemplate({ path: 'https://feat--site--org.aem.live/templates/home' });
     expect(el._actionError).to.equal(undefined);
     expect(calls.map(({ url }) => url)).to.deep.equal([
-      'https://admin.da.live/source/org/site/templates/home.html',
+      `${DA_ORIGIN}/source/org/site/templates/home.html`,
       'https://feat--site--org.aem.live/templates/home',
     ]);
     expect(calls.every(({ opts }) => opts.credentials === undefined)).to.be.true;
@@ -334,35 +335,35 @@ describe('Ew panel library _insertTemplate', () => {
     {
       name: 'same-org AEM templates',
       source: 'https://feat--site--org.aem.live/templates/home',
-      fetched: 'https://admin.da.live/source/org/site/templates/home.html',
+      fetched: `${DA_ORIGIN}/source/org/site/templates/home.html`,
       publicDocument: 'https://content.da.live/org/site/templates/home',
       contentRoot: 'https://content.da.live/org/site',
     },
     {
       name: 'cross-org AEM templates',
       source: 'https://feat--shared--other.aem.page/templates/home',
-      fetched: 'https://admin.da.live/source/other/shared/templates/home.html',
+      fetched: `${DA_ORIGIN}/source/other/shared/templates/home.html`,
       publicDocument: 'https://content.da.live/other/shared/templates/home',
       contentRoot: 'https://content.da.live/other/shared',
     },
     {
       name: 'proxied DA-content templates',
       source: 'https://content.da.live/org/site/templates/home',
-      fetched: 'https://admin.da.live/source/org/site/templates/home.html',
+      fetched: `${DA_ORIGIN}/source/org/site/templates/home.html`,
       publicDocument: 'https://content.da.live/org/site/templates/home',
       contentRoot: 'https://content.da.live/org/site',
     },
     {
       name: 'cross-org DA-content templates',
       source: 'https://content.da.live/other/shared/templates/home',
-      fetched: 'https://admin.da.live/source/other/shared/templates/home.html',
+      fetched: `${DA_ORIGIN}/source/other/shared/templates/home.html`,
       publicDocument: 'https://content.da.live/other/shared/templates/home',
       contentRoot: 'https://content.da.live/other/shared',
     },
     {
       name: 'DA-content templates without editor org context',
       source: 'https://content.da.live/org/site/templates/home',
-      fetched: 'https://admin.da.live/source/org/site/templates/home.html',
+      fetched: `${DA_ORIGIN}/source/org/site/templates/home.html`,
       publicDocument: 'https://content.da.live/org/site/templates/home',
       contentRoot: 'https://content.da.live/org/site',
       context: {},
@@ -370,14 +371,14 @@ describe('Ew panel library _insertTemplate', () => {
     {
       name: 'relative same-org template sources',
       source: '/templates/home',
-      fetched: 'https://admin.da.live/source/org/site/templates/home.html',
+      fetched: `${DA_ORIGIN}/source/org/site/templates/home.html`,
       publicDocument: 'https://content.da.live/org/site/templates/home',
       contentRoot: 'https://content.da.live/org/site',
     },
     {
       name: 'already-proxied templates',
       source: 'https://main--site--org.stage-preview.da.live/templates/home',
-      fetched: 'https://admin.da.live/source/org/site/templates/home.html',
+      fetched: `${DA_ORIGIN}/source/org/site/templates/home.html`,
       publicDocument: 'https://content.da.live/org/site/templates/home',
       contentRoot: 'https://content.da.live/org/site',
     },
@@ -389,14 +390,14 @@ describe('Ew panel library _insertTemplate', () => {
     {
       name: 'cross-org already-proxied templates',
       source: 'https://feat--shared--other.preview.da.live/templates/home',
-      fetched: 'https://admin.da.live/source/other/shared/templates/home.html',
+      fetched: `${DA_ORIGIN}/source/other/shared/templates/home.html`,
       publicDocument: 'https://content.da.live/other/shared/templates/home',
       contentRoot: 'https://content.da.live/other/shared',
     },
     {
       name: 'already-proxied templates without editor org context',
       source: 'https://main--site--org.stage-preview.da.live/templates/home',
-      fetched: 'https://admin.da.live/source/org/site/templates/home.html',
+      fetched: `${DA_ORIGIN}/source/org/site/templates/home.html`,
       publicDocument: 'https://content.da.live/org/site/templates/home',
       contentRoot: 'https://content.da.live/org/site',
       context: {},
@@ -404,28 +405,28 @@ describe('Ew panel library _insertTemplate', () => {
     {
       name: 'explicit AEM HTML resources',
       source: 'https://feat--site--org.aem.page/templates/home.html',
-      fetched: 'https://admin.da.live/source/org/site/templates/home.html',
+      fetched: `${DA_ORIGIN}/source/org/site/templates/home.html`,
       publicDocument: 'https://content.da.live/org/site/templates/home.html',
       contentRoot: 'https://content.da.live/org/site',
     },
     {
       name: 'stage DA-content templates',
       source: 'https://stage-content.da.live/org/site/templates/home',
-      fetched: 'https://admin.da.live/source/org/site/templates/home.html',
+      fetched: `${DA_ORIGIN}/source/org/site/templates/home.html`,
       publicDocument: 'https://stage-content.da.live/org/site/templates/home',
       contentRoot: 'https://stage-content.da.live/org/site',
     },
     ...['content.da.live', 'stage-content.da.live'].flatMap((host) => ['.html', '.plain.html'].map((suffix) => ({
       name: `${host} ${suffix} resources`,
       source: `https://${host}/org/site/templates/home${suffix}`,
-      fetched: 'https://admin.da.live/source/org/site/templates/home.html',
+      fetched: `${DA_ORIGIN}/source/org/site/templates/home.html`,
       publicDocument: `https://${host}/org/site/templates/home.html`,
       contentRoot: `https://${host}/org/site`,
     }))),
     {
       name: 'unproxied cross-org DA-content HTML',
       source: 'https://content.da.live/other/shared/templates/home.html',
-      fetched: 'https://admin.da.live/source/other/shared/templates/home.html',
+      fetched: `${DA_ORIGIN}/source/other/shared/templates/home.html`,
       publicDocument: 'https://content.da.live/other/shared/templates/home.html',
       contentRoot: 'https://content.da.live/other/shared',
     },

@@ -1,6 +1,7 @@
 import { expect } from '@esm-bundle/chai';
 import { stub } from 'sinon';
 import { fetchLibrarySource } from '../../../../blocks/shared/library-source.js';
+import { DA_ORIGIN } from '../../../../blocks/shared/constants.js';
 
 describe('library source fetching', () => {
   let savedFetch;
@@ -43,7 +44,7 @@ describe('library source fetching', () => {
     it(`loads authenticated source HTML for ${input}`, async () => {
       await fetchLibrarySource(input, { context: { org: 'org', site: 'site' } });
       expect(calls.map(({ url }) => url)).to.deep.equal([
-        'https://admin.da.live/source/org/site/library/page.html',
+        `${DA_ORIGIN}/source/org/site/library/page.html`,
       ]);
       expect(calls[0].opts.headers.Authorization).to.equal('Bearer library-token');
       expect(calls[0].opts.credentials).to.equal(undefined);
@@ -74,7 +75,7 @@ describe('library source fetching', () => {
     expect(resp.ok).to.be.true;
     expect(usedFallback).to.be.true;
     expect(calls.map(({ url }) => url)).to.deep.equal([
-      'https://admin.da.live/source/org/site/library.json?sheet=blocks', input,
+      `${DA_ORIGIN}/source/org/site/library.json?sheet=blocks`, input,
     ]);
     expect(calls[0].opts.headers.Authorization).to.equal('Bearer library-token');
     expect(calls[1].opts.headers.Authorization).to.equal(undefined);

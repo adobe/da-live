@@ -4,6 +4,7 @@ import {
   ySyncPlugin, yUndoPlugin, yUndo,
 } from 'da-y-wrapper';
 import { setNx } from '../../../../../scripts/utils.js';
+import { DA_ORIGIN } from '../../../../../blocks/shared/constants.js';
 import { setCommentsController } from '../../../../../blocks/canvas/editor-utils/comments-bridge.js';
 import { canvasBus } from '../../../../../blocks/canvas/utils/canvas-bus.js';
 import { setDaConfigs } from '../../../../fixtures/nx/utils/daConfig.js';
@@ -829,7 +830,7 @@ describe('DA Admin library sources and preview proxy routing', () => {
     };
     await getBlockVariants('https://main--proxysite--proxyorg.aem.page/blocks/hero', LIBRARY_CONTEXT);
     expect(calls).to.have.lengthOf(1);
-    expect(calls[0].url).to.equal('https://admin.da.live/source/proxyorg/proxysite/blocks/hero.html');
+    expect(calls[0].url).to.equal(`${DA_ORIGIN}/source/proxyorg/proxysite/blocks/hero.html`);
     expect(calls[0].opts.credentials).to.equal(undefined);
   });
 
@@ -843,7 +844,7 @@ describe('DA Admin library sources and preview proxy routing', () => {
     await loadBlockLibrary('proxyorg', 'proxysite');
     const source = calls.find((c) => c.url.includes('/blocks.json'));
     expect(source, 'block source was fetched').to.exist;
-    expect(source.url).to.equal('https://admin.da.live/source/proxyorg/proxysite/blocks.json');
+    expect(source.url).to.equal(`${DA_ORIGIN}/source/proxyorg/proxysite/blocks.json`);
     expect(source.opts.credentials).to.equal(undefined);
   });
 
@@ -881,7 +882,7 @@ describe('DA Admin library sources and preview proxy routing', () => {
 
     it('rewrites absolute AEM sources to Admin, keeping the query string', async () => {
       await fetchItems(['https://main--proxysite--proxyorg.aem.live/icons.json?sheet=a'], '', LIBRARY_CONTEXT);
-      expect(calls[0].url).to.equal('https://admin.da.live/source/proxyorg/proxysite/icons.json?sheet=a');
+      expect(calls[0].url).to.equal(`${DA_ORIGIN}/source/proxyorg/proxysite/icons.json?sheet=a`);
       expect(calls[0].opts.credentials).to.equal(undefined);
     });
 
@@ -898,8 +899,8 @@ describe('DA Admin library sources and preview proxy routing', () => {
         'https://main--proxysite--proxyorg.aem.page/b.json',
       ], LIBRARY_CONTEXT);
       expect(calls.map((c) => c.url)).to.deep.equal([
-        'https://admin.da.live/source/proxyorg/proxysite/a.json',
-        'https://admin.da.live/source/proxyorg/proxysite/b.json',
+        `${DA_ORIGIN}/source/proxyorg/proxysite/a.json`,
+        `${DA_ORIGIN}/source/proxyorg/proxysite/b.json`,
       ]);
       expect(calls.every((c) => c.opts.headers.Authorization === 'Bearer tok')).to.be.true;
       expect(calls.every((c) => c.opts.credentials === undefined)).to.be.true;
@@ -1103,7 +1104,7 @@ describe('DA Admin library sources and preview proxy routing', () => {
       }
       expect(error.message).to.equal('Unable to load template (404).');
       expect(calls.map((c) => c.url)).to.deep.equal([
-        'https://admin.da.live/source/proxyorg/proxysite/templates/t.html',
+        `${DA_ORIGIN}/source/proxyorg/proxysite/templates/t.html`,
         'https://main--proxysite--proxyorg.aem.page/templates/t',
       ]);
       expect(calls.every((c) => c.opts.credentials === undefined)).to.be.true;
@@ -1134,8 +1135,8 @@ describe('DA Admin library sources and preview proxy routing', () => {
       const variants = await blocks[0].loadVariants;
       expect(variants[0].name).to.equal('hero');
       expect(calls.map((c) => c.url)).to.deep.equal([
-        'https://admin.da.live/source/other/shared/blocks.json',
-        'https://admin.da.live/source/other/shared/hero.html',
+        `${DA_ORIGIN}/source/other/shared/blocks.json`,
+        `${DA_ORIGIN}/source/other/shared/hero.html`,
       ]);
       expect(calls.every((c) => c.opts.credentials === undefined)).to.be.true;
       expect(calls.every((c) => c.opts.headers.Authorization === 'Bearer tok')).to.be.true;
@@ -1150,21 +1151,21 @@ describe('DA Admin library sources and preview proxy routing', () => {
       await blocks[0].loadVariants;
       expect(calls.filter((c) => c.url.endsWith('/gimme_cookie'))).to.have.lengthOf(0);
       const variant = calls.find((c) => c.url.endsWith('/hero.html'));
-      expect(variant.url).to.equal('https://admin.da.live/source/other/shared/hero.html');
+      expect(variant.url).to.equal(`${DA_ORIGIN}/source/other/shared/hero.html`);
       expect(variant.opts.credentials).to.equal(undefined);
     });
 
     it('resolves Admin sources without current org context', async () => {
       signIn();
       await fetchBlocks(['https://main--shared--other.aem.live/blocks.json']);
-      expect(calls.map((c) => c.url)).to.deep.equal(['https://admin.da.live/source/other/shared/blocks.json']);
+      expect(calls.map((c) => c.url)).to.deep.equal([`${DA_ORIGIN}/source/other/shared/blocks.json`]);
       expect(calls[0].opts.credentials).to.equal(undefined);
     });
 
     it('loads cross-org item sheets from Admin without a preview cookie', async () => {
       signIn();
       await fetchItems(['https://main--shared--other.aem.live/icons.json'], '', LIBRARY_CONTEXT);
-      expect(calls.map((c) => c.url)).to.deep.equal(['https://admin.da.live/source/other/shared/icons.json']);
+      expect(calls.map((c) => c.url)).to.deep.equal([`${DA_ORIGIN}/source/other/shared/icons.json`]);
       expect(calls[0].opts.credentials).to.equal(undefined);
     });
 
@@ -1172,7 +1173,7 @@ describe('DA Admin library sources and preview proxy routing', () => {
       signIn();
       await fetchBlocks(['https://feat--shared--proxyorg.aem.live/blocks.json?sheet=a#blocks'], LIBRARY_CONTEXT);
       expect(calls.map((c) => c.url)).to.deep.equal([
-        'https://admin.da.live/source/proxyorg/shared/blocks.json?sheet=a',
+        `${DA_ORIGIN}/source/proxyorg/shared/blocks.json?sheet=a`,
       ]);
       expect(calls[0].opts.headers.Authorization).to.equal('Bearer tok');
     });
@@ -1180,14 +1181,14 @@ describe('DA Admin library sources and preview proxy routing', () => {
     it('normalizes plain.html to source HTML and resolves content image URLs', async () => {
       respond = () => new Response('<body><div><div class="hero"><div><div><img src="./media.png"></div></div></div></div></body>');
       const [variant] = await getBlockVariants('https://feat--shared--proxyorg.aem.page/hero?foo=bar#variants', LIBRARY_CONTEXT);
-      expect(calls[0].url).to.equal('https://admin.da.live/source/proxyorg/shared/hero.html?foo=bar');
+      expect(calls[0].url).to.equal(`${DA_ORIGIN}/source/proxyorg/shared/hero.html?foo=bar`);
       expect(variant.dom.querySelector('img').getAttribute('src')).to.equal('https://content.da.live/proxyorg/shared/media.png');
     });
 
     it('resolves same-org relative variant paths without saving proxy image URLs', async () => {
       respond = () => new Response('<body><div><h2>Hero Wide</h2><div class="hero"><div><div><img src="./media.png"></div></div></div></div></body>');
       const [variant] = await getBlockVariants('/hero', LIBRARY_CONTEXT);
-      expect(calls[0].url).to.equal('https://admin.da.live/source/proxyorg/proxysite/hero.html');
+      expect(calls[0].url).to.equal(`${DA_ORIGIN}/source/proxyorg/proxysite/hero.html`);
       expect(variant.dom.querySelector('img').getAttribute('src')).to.equal('https://content.da.live/proxyorg/proxysite/media.png');
       expect(variant.anchor).to.equal('hero-wide');
     });
@@ -1231,8 +1232,8 @@ describe('DA Admin library sources and preview proxy routing', () => {
       expect(await loadBlockEditor('proxyorg', 'proxysite')).to.deep.equal([{ key: 'hero', value: 'example' }]);
       expect(calls.filter((c) => c.url.endsWith('/gimme_cookie'))).to.have.lengthOf(0);
       expect(calls.filter((c) => c.url.endsWith('/blocks.json')).map((c) => c.url)).to.deep.equal([
-        'https://admin.da.live/source/proxyorg/proxysite/blocks.json',
-        'https://admin.da.live/source/proxyorg/proxysite/blocks.json',
+        `${DA_ORIGIN}/source/proxyorg/proxysite/blocks.json`,
+        `${DA_ORIGIN}/source/proxyorg/proxysite/blocks.json`,
       ]);
       resetBlockOptionsCache();
     });
@@ -1246,8 +1247,8 @@ describe('DA Admin library sources and preview proxy routing', () => {
       respond = () => new Response(JSON.stringify({ options: { data: [{ key: 'hero', value: 'wide' }] } }));
       expect(await loadBlockOptions('proxyorg', 'proxysite')).to.deep.equal([{ key: 'hero', value: 'wide' }]);
       expect(calls.map((c) => c.url)).to.deep.equal([
-        'https://admin.da.live/source/other/shared/blocks.json',
-        'https://admin.da.live/source/other/shared/blocks.json',
+        `${DA_ORIGIN}/source/other/shared/blocks.json`,
+        `${DA_ORIGIN}/source/other/shared/blocks.json`,
       ]);
       expect(calls.every((c) => c.opts.credentials === undefined)).to.be.true;
       resetBlockOptionsCache();
@@ -1263,7 +1264,7 @@ describe('DA Admin library sources and preview proxy routing', () => {
         error = e;
       }
       expect(error.message).to.include('Library access was denied');
-      expect(calls.map((c) => c.url)).to.deep.equal(['https://admin.da.live/source/other/shared/templates/t.html']);
+      expect(calls.map((c) => c.url)).to.deep.equal([`${DA_ORIGIN}/source/other/shared/templates/t.html`]);
       expect(calls[0].opts.credentials).to.equal(undefined);
     });
 
@@ -1298,7 +1299,7 @@ describe('DA Admin library sources and preview proxy routing', () => {
         it(`uses content image URLs for ${host} ${suffix} source variants`, async () => {
           respond = () => new Response('<body><div><div class="hero"><div><div><img src="./media_abc.png?width=400#hero"><img src="/assets/logo.png"></div></div></div></div></body>');
           const [variant] = await getBlockVariants(`https://${host}/proxyorg/proxysite/library/hero${suffix}?foo=bar`, LIBRARY_CONTEXT);
-          expect(calls[0].url).to.equal('https://admin.da.live/source/proxyorg/proxysite/library/hero.html?foo=bar');
+          expect(calls[0].url).to.equal(`${DA_ORIGIN}/source/proxyorg/proxysite/library/hero.html?foo=bar`);
           expect([...variant.dom.querySelectorAll('img')].map((img) => img.getAttribute('src'))).to.deep.equal([
             './media_abc.png?width=400#hero',
             `https://${host}/proxyorg/proxysite/assets/logo.png`,

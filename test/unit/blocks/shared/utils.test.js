@@ -2,6 +2,8 @@ import { expect } from '@esm-bundle/chai';
 import sinon from 'sinon';
 import { setNx } from '../../../../scripts/utils.js';
 import { DA_ORIGIN } from '../../../../blocks/shared/constants.js';
+// fetchDaConfigs reads config through nx2's api.js, which calls the fixture's DA_ADMIN.
+import { DA_ADMIN } from '../../../fixtures/nx2/utils/utils.js';
 import {
   daFetch,
   etcFetch,
@@ -1112,7 +1114,7 @@ describe('fetchDaConfigs', () => {
       if (String(url).includes('/ping/')) {
         return new Response('', { headers: { 'x-api-upgrade-available': 'true' } });
       }
-      if (String(url).startsWith(DA_ORIGIN)) return new Response('', { status: 404 });
+      if (String(url).startsWith(DA_ADMIN)) return new Response('', { status: 404 });
       return new Response(JSON.stringify({ config: [{ key: 'editor.path', value: '/canvas#' }] }));
     };
 
@@ -1152,7 +1154,7 @@ describe('fetchDaConfigs', () => {
     const [legacyOrg] = await Promise.all(fetchDaConfigs({ org, site: 'legacy' }));
     expect(hlx6Org).to.equal(null);
     expect(legacyOrg).to.equal(cachedOrg);
-    expect(calls.filter((url) => url === `${DA_ORIGIN}/config/${org}/`)).to.have.lengthOf(1);
+    expect(calls.filter((url) => url === `${DA_ADMIN}/config/${org}/`)).to.have.lengthOf(1);
   });
 
   it('exposes the x-da-actions permissions without changing the config', async () => {
@@ -1291,7 +1293,7 @@ describe('canEditOrgConfig', () => {
     };
 
     expect(await canEditOrgConfig('settings-hlx6-denied', 'site')).to.be.false;
-    expect(calls.filter((url) => url.startsWith(DA_ORIGIN))).to.have.lengthOf(0);
+    expect(calls.filter((url) => url.startsWith(DA_ADMIN))).to.have.lengthOf(0);
   });
 
   it('is false when the config fetch throws', async () => {
