@@ -14,7 +14,6 @@
   --da-list-min-height: 56px;
   --da-card-width: 226px;
   --da-card-height: 300px;
-
   --da-list-columns: var(--da-list-select-width) minmax(0, 5fr) minmax(var(--da-list-type-width), 2fr) minmax(var(--da-list-date-width), 3fr) var(--da-list-action-width);
 }
 
@@ -39,6 +38,15 @@
 .da-list-sentinel {
   height: 1px;
   width: 100%;
+}
+
+.da-list-loading {
+  margin: 0;
+  padding: var(--s2-spacing-100) var(--da-list-pad-inline);
+  font-family: var(--s2-font-family);
+  font-size: var(--s2-component-m-regular-font-size, 14px);
+  line-height: 20px;
+  color: var(--s2-gray-600);
 }
 
 .da-list-group-header {
@@ -228,6 +236,18 @@ da-file-item.is-expanded::after {
   padding: var(--s2-spacing-200) var(--da-list-pad-inline, 24px);
   justify-content: flex-start;
   padding-left: var(--da-list-select-width);
+}
+
+.da-virtual-list {
+  display: block;
+
+  da-file-item {
+    margin: 0;
+  }
+}
+
+.da-virtual-list.da-card-grid {
+  padding: 0;
 }
 
 .da-browse-header-cell {

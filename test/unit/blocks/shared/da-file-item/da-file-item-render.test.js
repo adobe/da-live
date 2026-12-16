@@ -1,6 +1,7 @@
 /* eslint-disable no-underscore-dangle */
 import { expect } from '@esm-bundle/chai';
 import { sendMouse } from '@web/test-runner-commands';
+import { spy } from 'sinon';
 import { setNx } from '../../../../../scripts/utils.js';
 
 setNx('/test/fixtures/nx', { hostname: 'example.com' });
@@ -47,6 +48,22 @@ describe('da-file-item render', () => {
     expect(row.querySelector('[data-column="type"]').textContent.trim()).to.equal('Page');
     expect(row.querySelector('[data-column="modified"]').textContent).to.contain('2024');
     expect(row.querySelector('[data-column="actions"]')).to.exist;
+  });
+
+  it('reuses the formatted date on selection and refreshes it when modified', async () => {
+    await fixture({ date: 1704067200000, allowselect: true });
+    const dates = spy(Date.prototype, 'toLocaleDateString');
+    try {
+      el.isChecked = true;
+      await el.updateComplete;
+      expect(dates.called).to.be.false;
+      el.date = 1735732800000;
+      await el.updateComplete;
+      expect(dates.calledOnce).to.be.true;
+      expect(el.shadowRoot.querySelector('[data-column="modified"]').textContent).to.contain('2025');
+    } finally {
+      dates.restore();
+    }
   });
 
   describe('row navigation', () => {

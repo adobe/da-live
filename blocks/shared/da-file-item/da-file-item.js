@@ -288,8 +288,11 @@ export default class DaFileItem extends LitElement {
 
   renderDate() {
     if (!this.date) return nothing;
-    const { date, time } = formatDate(this.date);
-    return `${date} ${time}`;
+    if (this._formattedDate?.timestamp !== this.date) {
+      const { date, time } = formatDate(this.date);
+      this._formattedDate = { timestamp: this.date, text: `${date} ${time}` };
+    }
+    return this._formattedDate.text;
   }
 
   renderRename(slot = nothing) {
