@@ -85,6 +85,8 @@ export function createCommentsController({ commentsStore: store, wsProvider }) {
 
     get loaded() { return store ? store.loaded : true; },
 
+    get loadError() { return Boolean(store?.loadError); },
+
     get available() { return Boolean(store); },
 
     get counts() { return counts; },
@@ -123,15 +125,22 @@ export function createCommentsController({ commentsStore: store, wsProvider }) {
     healMoved(moved) {
       if (!boundView || !store) return;
       const writes = [];
+      const healed = [];
       moved.forEach((range, id) => {
         const comment = store.get(id);
         if (!comment) return;
         const current = decodeAnchor({ anchor: comment, state: boundView.state });
         if (current?.from === range.from && current?.to === range.to) return;
         const write = reanchor(id, comment, range);
-        if (write) writes.push(write);
+        if (!write) return;
+        writes.push(write);
+        healed.push(id);
       });
-      if (writes.length) Promise.allSettled(writes).then(broadcastChange);
+      if (!writes.length) return;
+      Promise.allSettled(writes).then((results) => {
+        const changed = healed.filter((_, i) => results[i].status === 'fulfilled');
+        if (changed.length) broadcastChange({ changed });
+      });
     },
 
     async createRootComment({ user, anchor, body, now = Date.now() }) {
@@ -147,7 +156,7 @@ export function createCommentsController({ commentsStore: store, wsProvider }) {
         resolvedBy: null,
         resolvedAt: null,
       });
-      broadcastChange();
+      broadcastChange({ changed: [id] });
       return id;
     },
 
@@ -160,7 +169,7 @@ export function createCommentsController({ commentsStore: store, wsProvider }) {
         body,
         createdAt: now,
       });
-      broadcastChange();
+      broadcastChange({ changed: [id] });
       return id;
     },
 
@@ -168,7 +177,7 @@ export function createCommentsController({ commentsStore: store, wsProvider }) {
       const comment = getComment(commentId);
       if (!comment) return;
       await store.set(commentId, { ...comment, body, editedAt: now });
-      broadcastChange();
+      broadcastChange({ changed: [commentId] });
     },
 
     async resolveThread({ threadId, user, now = Date.now() }) {
@@ -182,7 +191,7 @@ export function createCommentsController({ commentsStore: store, wsProvider }) {
         reopenedBy: null,
         reopenedAt: null,
       });
-      broadcastChange();
+      broadcastChange({ changed: [threadId] });
     },
 
     async unresolveThread({ threadId, user, now = Date.now() }) {
@@ -196,7 +205,7 @@ export function createCommentsController({ commentsStore: store, wsProvider }) {
         reopenedBy: { id: user.id, name: user.name },
         reopenedAt: now,
       });
-      broadcastChange();
+      broadcastChange({ changed: [threadId] });
     },
 
     async deleteComment({ commentId }) {
@@ -207,11 +216,13 @@ export function createCommentsController({ commentsStore: store, wsProvider }) {
         store.forEach((entry, id) => {
           if (entry.threadId === commentId) replyIds.push(id);
         });
-        await store.deleteInOrder([...replyIds, commentId]);
+        const ids = [...replyIds, commentId];
+        await store.deleteInOrder(ids);
+        broadcastChange({ deleted: ids });
       } else {
         await store.delete(commentId);
+        broadcastChange({ deleted: [commentId] });
       }
-      broadcastChange();
     },
 
     scrollToThread(threadId, { behavior = 'smooth' } = {}) {
