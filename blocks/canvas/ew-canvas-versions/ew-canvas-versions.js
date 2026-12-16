@@ -426,7 +426,7 @@ class EwCanvasVersions extends LitElement {
           <ul class="auditlist">
             ${entry.audits.map((a) => html`
               <li class="audititem">
-                <span class="meta">${a.date}, ${a.time}</span>
+                <span class="meta">${a.date}, ${a.time}${a.action ? ` · ${a.action}` : ''}</span>
                 ${a.users?.length ? html`<span class="user">${a.users.map(formatUser).join(', ')}</span>` : nothing}
               </li>
             `)}
