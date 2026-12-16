@@ -17,7 +17,9 @@ import { createResource, parseTestUrl } from '../../utils/cleanup.js';
 const ASSET = 'https://delivery-p1-e1.adobeaemcloud.com/adobe/assets/urn:aaid:aem:00000000-0000-0000-0000-000000000001/as';
 const LINK_IMG = `${ASSET}/link-image.avif`;
 const CELL_LINK_IMG = `${ASSET}/cell-link-image.avif`;
-const NORMAL_IMG = `${ASSET}/normal-image.avif`;
+// On a Helix 6 site the API fetches a plain <img> on save. One it can't fetch is stored as
+// about:error, and the API rejects later saves of a page that holds it.
+const NORMAL_IMG = 'https://da.live/img/favicons/favicon-180.png';
 const NORMAL_IMG_SEL = 'div.ProseMirror img[alt="Normal image alt"]:not([data-edit-as])';
 
 const DOC = `<body><header></header><main><div>
