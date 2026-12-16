@@ -18,7 +18,8 @@ class DaLinkDialog extends LitElement {
     text: { type: String },
     title: { type: String, attribute: 'dialog-title' },
     showTitle: { type: Boolean, attribute: 'show-title' },
-    // Optional async picker; resolves to a URL for the field, or nothing if cancelled.
+    // Optional async picker, given the field's current URL; resolves to a new URL,
+    // or nothing if cancelled.
     browse: { attribute: false },
     anchorTitle: { type: String },
     saveLabel: { type: String },
@@ -57,9 +58,9 @@ class DaLinkDialog extends LitElement {
   async _onBrowse(e) {
     // The button sits inside the URL label; don't let the click activate the input.
     e.preventDefault();
-    const href = await this.browse();
     const input = this.shadowRoot.querySelector('input[name="link-href"]');
-    if (!input) return;
+    const href = await this.browse(input.value.trim());
+    if (!input.isConnected) return;
     if (href) {
       input.value = href;
       this._urlError = '';

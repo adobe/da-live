@@ -307,6 +307,14 @@ describe('ew-selection-toolbar buttons', () => {
       expect(toolbar.linkDialogOpen).to.be.true;
     });
 
+    it('closes the picker and the link dialog on navigation', async () => {
+      window.dispatchEvent(new HashChangeEvent('hashchange'));
+      expect(await browsed).to.be.undefined;
+      await toolbar.updateComplete;
+      expect(picker()).to.be.null;
+      expect(toolbar.linkDialogOpen).to.be.false;
+    });
+
     it('resolves with nothing when the picker is closed', async () => {
       picker().dispatchEvent(new CustomEvent('close'));
       expect(await browsed).to.be.undefined;

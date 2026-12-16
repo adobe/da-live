@@ -17,6 +17,13 @@ nx-segmented-btn {
   overflow-y: auto;
 }
 
+.label {
+  margin: 0 0 var(--s2-spacing-100);
+  padding-inline: var(--s2-spacing-100);
+  font-size: var(--s2-body-size-s);
+  color: var(--s2-gray-700);
+}
+
 .headings ul {
   margin: 0;
   padding: 0;
@@ -39,12 +46,18 @@ nx-segmented-btn {
   color: var(--s2-gray-900);
   font: inherit;
   font-size: var(--s2-body-size-s);
+  font-weight: 500;
   text-align: start;
   cursor: pointer;
 }
 
 .heading:hover {
   background: var(--s2-gray-100);
+}
+
+.heading.selected {
+  background: var(--s2-blue-100);
+  color: var(--s2-blue-900);
 }
 
 .heading:focus-visible {

@@ -163,11 +163,13 @@ describe('da-link-dialog', () => {
     expect(input('link-title')).to.equal('Tip');
   });
 
-  it('keeps the typed URL when browsing is cancelled', async () => {
-    await mount({ open: true, browse: async () => undefined });
-    el.shadowRoot.querySelector('input[name="link-href"]').value = '/typed';
+  it('browses from the typed URL and keeps it when browsing is cancelled', async () => {
+    let given;
+    await mount({ open: true, browse: async (href) => { given = href; } });
+    el.shadowRoot.querySelector('input[name="link-href"]').value = ' /typed ';
     await el._onBrowse(new Event('click'));
-    expect(el.shadowRoot.querySelector('input[name="link-href"]').value).to.equal('/typed');
+    expect(given).to.equal('/typed');
+    expect(el.shadowRoot.querySelector('input[name="link-href"]').value).to.equal(' /typed ');
   });
 
   it('emits close when Cancel button is clicked', async () => {

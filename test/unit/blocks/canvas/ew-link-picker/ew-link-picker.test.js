@@ -38,11 +38,12 @@ describe('ew-link-picker', () => {
     ]);
   });
 
-  async function mount(doc) {
+  async function mount(doc, href) {
     el = document.createElement('ew-link-picker');
     const picked = [];
     el.doc = doc;
-    el.onPick = (href) => picked.push(href);
+    el.href = href;
+    el.onPick = (url) => picked.push(url);
     document.body.append(el);
     await el.updateComplete;
     return picked;
@@ -62,8 +63,25 @@ describe('ew-link-picker', () => {
     const buttons = [...el.shadowRoot.querySelectorAll('.heading')];
     expect(buttons.map((b) => b.textContent.replace(/\s+/g, ' ').trim()))
       .to.deep.equal(['H2 Getting started', 'H3 Install']);
+    expect(el.shadowRoot.querySelector('.label').textContent)
+      .to.equal('Pick a heading from the current page:');
     buttons[1].click();
     expect(picked).to.deep.equal(['#install']);
+  });
+
+  it('opens on the linked heading for a #anchor link', async () => {
+    await mount(docOf(h(2, 'Getting started'), h(3, 'Install')), '#install');
+    const selected = el.shadowRoot.querySelector('.heading.selected');
+    expect(selected.textContent).to.include('Install');
+    expect(selected.getAttribute('aria-current')).to.equal('true');
+    expect(el.shadowRoot.activeElement).to.equal(selected);
+    expect(el.shadowRoot.querySelectorAll('.heading.selected')).to.have.length(1);
+  });
+
+  it('passes a page link on to the tree', async () => {
+    await mount(docOf(h(2, 'A')), '/docs/page');
+    expect(el.shadowRoot.querySelector('ew-file-explorer').pickTarget).to.equal('/docs/page');
+    expect(el.shadowRoot.querySelector('.headings')).to.be.null;
   });
 
   it('says so when the page has no headings', async () => {

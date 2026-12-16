@@ -192,3 +192,7 @@
   cursor: default;
   opacity: 0.5;
 }
+
+.search-bar nx-picker[inert] {
+  opacity: 0.5;
+}

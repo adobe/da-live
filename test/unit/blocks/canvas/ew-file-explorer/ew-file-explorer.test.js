@@ -2,6 +2,7 @@
 import { expect } from '@esm-bundle/chai';
 import { sendKeys } from '@web/test-runner-commands';
 import { setNx } from '../../../../../scripts/utils.js';
+import { clearFolderCache } from '../../../../../blocks/canvas/ew-file-explorer/folder-cache.js';
 import { CHAT_EVENT } from '../../../../fixtures/nx/utils/chat.js';
 import { axAll, axFocused, axTree } from '../../../helpers/ax-tree.js';
 import { treegridCalls } from '../../../../fixtures/nx2/blocks/shared/utils/treegrid-nav.js';
@@ -72,6 +73,7 @@ describe('EwFileExplorer', () => {
   let el;
 
   beforeEach(async () => {
+    clearFolderCache();
     await import('../../../../../blocks/canvas/ew-file-explorer/ew-file-explorer.js');
     el = document.createElement('ew-file-explorer');
     document.body.appendChild(el);
@@ -1207,6 +1209,15 @@ describe('EwFileExplorer', () => {
     const row = (name) => [...el.shadowRoot.querySelectorAll('[role="row"]')]
       .find((r) => r.querySelector('.label').textContent.trim() === name);
 
+    async function startPick(pickTarget) {
+      el.pickTarget = pickTarget;
+      Object.assign(el, { _pickTargetLoad: null, _pickReady: false, _pickFocused: false });
+      el.requestUpdate();
+      await el.updateComplete;
+      await el._pickTargetLoad;
+      await el.updateComplete;
+    }
+
     it('picks pages as root-relative URLs instead of opening them', () => {
       const { hash } = window.location;
       row('page.html').click();
@@ -1228,18 +1239,93 @@ describe('EwFileExplorer', () => {
       expect(el.shadowRoot.querySelector('.new-page-btn')).to.be.null;
     });
 
-    it('moves focus to the filter once', async () => {
-      await Promise.resolve();
-      const search = el.shadowRoot.querySelector('nx-search');
-      let focused = 0;
-      search.focus = () => { focused += 1; };
-      el._pickFocused = false;
+    it('focuses the open page in the tree without warming the crawl', async () => {
+      let warmed = false;
+      el._warmCrawl = () => { warmed = true; };
+      el._selectedPath = 'org/site/page';
+      await startPick();
+      expect(el.shadowRoot.activeElement).to.equal(row('page.html'));
+      row('docs').focus();
       el.requestUpdate();
       await el.updateComplete;
-      el.requestUpdate();
-      await el.updateComplete;
-      await Promise.resolve();
-      expect(focused).to.equal(1);
+      expect(el.shadowRoot.activeElement).to.equal(row('docs'));
+      expect(warmed).to.be.false;
+    });
+
+    describe('selecting the current link', () => {
+      let net;
+      let scrolled;
+      const savedScroll = Element.prototype.scrollIntoView;
+
+      beforeEach(() => {
+        el._selectedPath = 'org/site/page';
+        net = mockFetch({
+          '/org/site': [
+            ...el._cache['/org/site'],
+            { name: 'blog', path: '/org/site/blog' },
+            { name: 'misc', path: '/org/site/misc' },
+          ],
+          '/org/site/blog': [{ name: 'post.html', path: '/org/site/blog/post.html', ext: 'html' }],
+          '/org/site/docs': el._cache['/org/site/docs'],
+        });
+        scrolled = [];
+        Element.prototype.scrollIntoView = function scroll() { scrolled.push(this); };
+      });
+
+      afterEach(() => {
+        net.restore();
+        Element.prototype.scrollIntoView = savedScroll;
+      });
+
+      const listed = () => net.calls.filter((url) => url.includes('/list/'));
+
+      it('expands to the linked page, listing only its folders, and scrolls it into view', async () => {
+        await startPick('/blog/post#top');
+        const selected = [...el.shadowRoot.querySelectorAll('[role="row"].selected')];
+        expect(selected).to.deep.equal([row('post.html')]);
+        expect(el.shadowRoot.activeElement).to.equal(row('post.html'));
+        expect(scrolled).to.deep.equal([row('post.html')]);
+        expect(listed()).to.deep.equal([
+          'https://admin.da.live/list/org/site/',
+          'https://admin.da.live/list/org/site/blog',
+        ]);
+      });
+
+      it('selects a folder index for a trailing-slash link', async () => {
+        await startPick('/docs/');
+        expect(el.shadowRoot.querySelector('[role="row"].selected')).to.equal(row('index.html'));
+      });
+
+      it('keeps the open page selected when the link matches no page', async () => {
+        for (const target of ['/blog/missing', '/nope/page', 'https://example.com/blog/post', '']) {
+          // eslint-disable-next-line no-await-in-loop
+          await startPick(target);
+          expect(el.shadowRoot.querySelector('[role="row"].selected'), target).to.equal(row('page.html'));
+        }
+      });
+    });
+
+    it('searches pages only, with the category picker locked', async () => {
+      el._category = 'all';
+      globalThis.__crawlMock = ({ callback }) => {
+        callback({ name: 'about.html', path: '/org/site/about.html', ext: 'html' });
+        callback({ name: 'about.html', path: '/org/site/fragments/about.html', ext: 'html' });
+        callback({ name: 'about.json', path: '/org/site/about.json', ext: 'json' });
+        return { results: Promise.resolve([]), cancelCrawl: () => {} };
+      };
+      try {
+        el._clearCrawlCache();
+        el._searchTerm = 'about';
+        el._runSearch('about');
+        await el.updateComplete;
+        expect(el._searchResults.map((f) => f.path)).to.deep.equal(['/org/site/about.html']);
+        const picker = el.shadowRoot.querySelector('nx-picker');
+        expect(picker.value).to.equal('page');
+        expect(picker.inert).to.be.true;
+      } finally {
+        delete globalThis.__crawlMock;
+        el._clearSearch();
+      }
     });
   });
 

@@ -34,21 +34,44 @@ export function getHeadingTree(doc) {
 class EwLinkPicker extends LitElement {
   static properties = {
     doc: { attribute: false },
+    // The link's current URL: a `#heading` opens the Headings tab with it selected,
+    // a `/path` selects that page in the tree.
+    href: { type: String },
     onPick: { attribute: false },
     _mode: { state: true },
   };
 
   connectedCallback() {
     super.connectedCallback();
-    this._mode ??= 'pages';
+    this._mode ??= this.href?.startsWith('#') ? 'headings' : 'pages';
     this.shadowRoot.adoptedStyleSheets = [styles];
   }
 
+  updated() {
+    if (this._mode !== 'headings' || this._headingFocused) return;
+    this._headingFocused = true;
+    const selected = this.shadowRoot.querySelector('.heading.selected');
+    selected?.focus({ preventScroll: true });
+    selected?.scrollIntoView({ block: 'nearest' });
+  }
+
+  get _selectedHeadingId() {
+    if (!this.href?.startsWith('#')) return undefined;
+    try {
+      return decodeURIComponent(this.href.slice(1));
+    } catch {
+      return this.href.slice(1);
+    }
+  }
+
   _renderHeadings(items) {
+    const selectedId = this._selectedHeadingId;
     return html`<ul>
       ${items.map((item) => html`
         <li>
-          <button type="button" class="heading" @click=${() => this.onPick?.(`#${item.id}`)}>
+          <button type="button" class="heading${item.id === selectedId ? ' selected' : ''}"
+            aria-current=${item.id === selectedId ? 'true' : nothing}
+            @click=${() => this.onPick?.(`#${item.id}`)}>
             <span class="level">H${item.level}</span>
             <span class="text">${item.text}</span>
           </button>
@@ -60,9 +83,11 @@ class EwLinkPicker extends LitElement {
   _renderHeadingTree() {
     const tree = getHeadingTree(this.doc);
     if (!tree.length) return html`<p class="notice">This page has no headings.</p>`;
-    return html`<nav class="headings" aria-label="Headings on this page">
-      ${this._renderHeadings(tree)}
-    </nav>`;
+    return html`
+      <p class="label" id="headings-label">Pick a heading from the current page:</p>
+      <nav class="headings" aria-labelledby="headings-label">
+        ${this._renderHeadings(tree)}
+      </nav>`;
   }
 
   render() {
@@ -72,7 +97,7 @@ class EwLinkPicker extends LitElement {
       <div class="body">
         ${this._mode === 'headings'
           ? this._renderHeadingTree()
-          : html`<ew-file-explorer .onPick=${this.onPick}></ew-file-explorer>`}
+          : html`<ew-file-explorer .onPick=${this.onPick} .pickTarget=${this.href}></ew-file-explorer>`}
       </div>
     `;
   }
