@@ -187,7 +187,7 @@ describe('embedded existing comparison view', () => {
     expect(tables).to.have.length(2);
     expect(tables.map((table) => [...table.querySelectorAll('tr')].map((row) => row.textContent.trim())))
       .to.deep.equal([
-        ['Cards', 'Omnichannel', 'Inventory', 'Store Ops', 'Employee Dev'],
+        ['cards', 'Omnichannel', 'Inventory', 'Store Ops', 'Employee Dev'],
         ['cards', 'Omnichannel', 'Inventory', 'Store Ops', 'Employee Dev'],
       ]);
     expect(tables.map((table) => table.querySelector('tr:nth-child(n+2) ins, tr:nth-child(n+2) del')))
@@ -696,8 +696,8 @@ describe('comparison content normalization', () => {
   });
 
   it('collapses single-paragraph table cells so editor rows match live rows', () => {
-    const editorCell = comparison.normalizeComparisonHtml('<div class="tableWrapper"><table><tbody><tr><td><p>Omnichannel</p></td></tr></tbody></table></div>', page);
-    const liveCell = comparison.normalizeComparisonHtml('<table><tbody><tr><td>Omnichannel</td></tr></tbody></table>', page);
+    const editorCell = comparison.normalizeComparisonHtml('<div class="tableWrapper"><table><tbody><tr><td><p>columns</p></td></tr><tr><td><p>Omnichannel</p></td></tr></tbody></table></div>', page);
+    const liveCell = comparison.normalizeComparisonHtml('<table><tbody><tr><td>columns</td></tr><tr><td>Omnichannel</td></tr></tbody></table>', page);
     expect(editorCell).to.include('<td>Omnichannel</td>');
     expect(editorCell).to.equal(liveCell);
     // Multi-paragraph and non-paragraph cells are left untouched

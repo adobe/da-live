@@ -17,6 +17,18 @@ function sourceComparisonContext(path) {
   return { org, site, path: `/${segments.join('/')}` };
 }
 
+function toClassName(text) {
+  return text.toLowerCase().replace(/[^0-9a-z]+/g, '-').replace(/^-+|-+$/g, '');
+}
+
+// Block name in the form the editor shows it: class name, then variants in parentheses
+function toBlockName(text) {
+  const idx = text.lastIndexOf('(');
+  const name = toClassName(idx >= 0 ? text.slice(0, idx) : text);
+  const variants = idx >= 0 ? text.slice(idx + 1).split(',').map(toClassName).filter(Boolean) : [];
+  return variants.length ? `${name} (${variants.join(', ')})` : name;
+}
+
 function isComparisonOptions(options) {
   return (['document', 'preview'].includes(options?.candidate)
     || sourceComparisonContext(options?.candidate))
@@ -80,6 +92,21 @@ export function normalizeComparisonHtml(html, context) {
       if (node.nodeType === Node.TEXT_NODE && !node.textContent.trim()) node.remove();
     });
   });
+  // Live markdown title-cases block names (Section Metadata, Cards (tiles large)) while the
+  // editor keeps the class names (section-metadata, cards (tiles-large)); compare the class form.
+  dom.querySelectorAll('table').forEach((table) => {
+    if (table.parentElement.closest('table')) return;
+    const [cell, ...rest] = table.querySelector('tr')?.children || [];
+    if (cell && !rest.length && cell.textContent.trim()) {
+      cell.textContent = toBlockName(cell.textContent);
+    }
+  });
+  // The markdown converter turns .hlx.page, .hlx.live and .aem.page into .aem.live in all live
+  // text, link text included; do the same to both sides so the editor's text matches.
+  const walker = dom.createTreeWalker(dom.body, NodeFilter.SHOW_TEXT);
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    node.textContent = node.textContent.replace(/\.(?:hlx\.(?:page|live)|aem\.page)/g, '.aem.live');
+  }
   const base = `https://main--${context.site}--${context.org}.aem.live/${context.path.replace(/^\//, '').replace(/\.html$/, '')}`;
   dom.body.querySelectorAll('*').forEach((el) => {
     [...el.attributes].forEach(({ name, value }) => {
