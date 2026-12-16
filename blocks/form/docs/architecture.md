@@ -48,6 +48,11 @@ blocks/form/
     preview.js / .css     ew-form-preview, read-only JSON preview
     array-menu.js         ew-form-array-menu, per-item actions
     reorder.js            ew-form-reorder, reorder dialog
+  preview/
+    channels.js           site channel matching, template validation and device presets
+    live-preview.js / .css rendered channel iframe and debounced unsaved drafts
+    messages.js           exact-frame/origin validation and protocol negotiation
+    receiver.js           optional app-side, preview-only v1 receiver
   deps/                   prism syntax highlighting
   docs/                   (this directory)
 ```
@@ -129,12 +134,100 @@ The outline (`tool-panel/outline/outline.js`) lives in the tools panel aside, ou
 | `formState` | `ew-form-editor` | Engine state snapshot, or null while no document is loaded |
 | `selectionState` | `ew-form-editor` | `nav` |
 | `jumpRequest` | outline | `{ pointer }` of the group or field to reveal |
+| `editorViewRequest` | header | `content`, `preview`, or `split` |
+| `editorViewState` | editor | `{ view, ready }` |
 
 The `*State` channels replay their last value, so an outline that mounts later still renders right away. A jump becomes `onSelect(pointer, 'outline')`, and the editor scrolls the target to the top of its scroller at once.
 
 The outline lists the groups of the model, which are the root and every object and array below it. Array items show their position as `#n` before their label. The row of the current selection is marked, and only a selection changes it, not scrolling the editor. Rows hang from their parent by tree lines, like the former navigation sidebar. A selection made in the editor brings its row into view.
 
 `form.js` registers the `tools` panel section with the shared `da-tool-panel` and the Outline view. Like canvas and the chat, the panel reopens when it was open last time.
+
+### Rendered live preview
+
+The centered **Content | JSON Preview | Live Preview** control changes layout without remounting
+the fields, replacing the engine, or triggering saves. Content is the default and shows
+only the form, with no inline JSON preview. JSON Preview
+shows the current document's JSON on the left and the same mounted form on the right.
+The retired `editor.structuredContent.jsonPreview` setting is no longer read.
+It was not exposed in the configuration editor; existing stored rows are left untouched
+when other settings are saved.
+JSON refreshes on every engine update without a second debounce after the
+fields' typing debounce, and its top spacing matches the fields.
+Live Preview shows the rendered application on the left and the Content editor on the right.
+The panes follow the same DOM and visual order without moving or remounting the fields.
+Both reserve equal-width grid tracks so long JSON values, channel labels, or iframe
+content cannot push the form out of view. Both preview controls use the split icon.
+The live-preview header reuses the form picker and shared workspace action buttons.
+Its iframe retains the channel device's full viewport dimensions and scales uniformly
+to fit the available width and height, inside a rounded bezel on a light checkerboard.
+Resizing the pane never reloads the iframe.
+Both use independent scrolling panes; on narrow screens the preview stacks above the form instead of
+compressing the form. The rendered preview uses a light checkerboard backdrop outside
+the application iframe, leaving the application's own styling unchanged.
+The live-preview module and site configuration load on first Live Preview activation, independently
+of document persistence. Navigation clears the previous document's channels and drafts.
+
+In the site configuration editor, **Workspace → Preview channels** edits the `channels`
+sheet. Columns are `schema`, `label`, `url`, and `device`. A blank schema matches every
+document; otherwise only an exact schema name matches. No channels from another schema
+are used. Legacy `previews` is read when `channels` is absent. Shared configuration
+access supports both legacy named sheets and Helix 6 arrays; channels are site-only.
+
+URL templates must use HTTPS. Supported tokens are `{org}`, `{site}`, `{path}`, `{slug}`,
+`{tier}`, and `{tld}`. Path is site-relative and extensionless. The initial tier is
+`preview` (`tld` = `page`); there is no live-tier switch. Devices are `phone` (default),
+`tablet`, `desktop`, `kiosk`, and `car`. For example:
+
+```text
+schema: article
+label: Website
+url: https://main--{site}--{org}.aem.{tld}{path}
+device: desktop
+```
+
+The application must allow framing by `https://da.live` (including CSP `frame-ancestors`
+and authentication/cookie requirements) and render incoming drafts. A handshake is
+required before any data is sent. The editor supports either legacy
+`structured-content-ready` → `structured-content { org, site, path, data }`, or version 1
+`sc:ready` → `sc:connect { edit: false, accepts: false }` → acknowledgement → `sc:draft`.
+Version 1 requires `sc:connected { org, site, path }` or the existing bridge's
+`sc:page { site: 'org/site', ... }` acknowledgement before sending drafts or reporting
+a connection. A bridge that announces readiness but rejects da.live remains unavailable.
+The first supported handshake selects one protocol per frame; they are not sent in
+parallel. Messages go only to the configured URL's exact origin and must come from that
+iframe. Only `state.document.data` is sent, never metadata, credentials, or tokens.
+Updates are debounced by 250 ms and do not reload the frame. Reload explicitly replaces
+the frame and waits for a new handshake.
+
+SC Studio's existing visual-editing bridge does not trust a direct da.live parent by
+default. Do not broaden it to arbitrary parent origins or assume its legacy protocol
+is interchangeable. Applications can instead host `preview/receiver.js` with their
+own code and connect their renderer after it is ready:
+
+```js
+import { connectPreview } from './receiver.js';
+
+const disconnect = connectPreview({
+  org: 'my-org',
+  site: 'my-site',
+  path: '/articles/example',
+  onDraft: (data) => renderArticle(data),
+});
+// Call disconnect() when the application's view unmounts.
+```
+
+This receiver trusts only `https://da.live`, requires the exact org/site/path, and
+never enables inline editing. `onDraft` must update the application's own state,
+including rich text, images and nested values; the receiver does not rewrite DOM or
+sanitize application HTML. Apps must retain their normal safe rendering rules.
+Host the module with the app if cross-origin modules are not allowed by CORS/CSP.
+An app without a draft receiver shows delivered content only. After a readiness timeout,
+the editor explicitly reports unavailable live updates and offers Reload/Open in new tab.
+Framing/authentication failures do not block Content. Local HTTPS development apps may
+also require an explicit browser local/loopback-network permission and trusted certificate.
+No polling, publication, source reloads, reindexing, or customer configuration writes
+are performed by the preview.
 
 ---
 
@@ -258,7 +351,6 @@ The form reads these keys from the Experience Workspace config sheet. Site confi
 | Key | Value | Effect |
 |---|---|---|
 | `editor.path` | `/<ORG>/<SITE>/<FOLDER>=https://da.live/form#` | Opens documents in that folder with the structured content editor. On a Helix 6 site, the `.json` files of that folder open in it, and Browse offers New → Structured content; elsewhere `.json` opens in the sheet editor. Read by da-live, not by this block. |
-| `editor.structuredContent.jsonPreview` | `false` | Removes the JSON preview panel, which is shown by default (`editor.js`, `utils/config.js`). |
 
 ---
 

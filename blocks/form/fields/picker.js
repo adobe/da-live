@@ -59,7 +59,7 @@ class FormPicker extends LitElement {
     return html`
       <slot hidden @slotchange=${this.handleSlotchange}></slot>
       <div class="form-field${this.error ? ' has-error' : ''}">
-        ${this.label ? html`<label for="form-picker">${this.label}${this.required ? html`<span class="form-required">*</span>` : nothing}</label>` : nothing}
+        ${this.label ? html`<label part="label" for="form-picker">${this.label}${this.required ? html`<span class="form-required">*</span>` : nothing}</label>` : nothing}
         <div class="form-picker-wrap">
           <select
             id="form-picker"

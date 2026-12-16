@@ -1,8 +1,10 @@
 import { expect } from '@esm-bundle/chai';
 import sinon from 'sinon';
+import { setViewport } from '@web/test-runner-commands';
 import '../../setup-nx.js';
 import { createEngine } from '../../../../deps/da-sc-sdk/dist/index.js';
 import '../../../../blocks/form/editor.js';
+import '../../../../blocks/form/views/view-switch.js';
 import { formEvents } from '../../../../blocks/form/events.js';
 
 // ew-form-preview lazy-imports the (heavy) Prism bundle on its first paint. Stub it
@@ -62,6 +64,28 @@ async function mountReady() {
 }
 
 describe('ew-form-editor', () => {
+  it('replays the layout to the header and handles its accessible segmented buttons', async () => {
+    const form = await mountReady();
+    form._channels = [];
+    const control = document.createElement('ew-form-view-switch');
+    document.body.append(control);
+    try {
+      await control.updateComplete;
+      const buttons = control.querySelectorAll('button');
+      expect(buttons.length).to.equal(3);
+      expect(buttons[1].textContent.trim()).to.equal('JSON Preview');
+      expect(buttons[2].textContent.trim()).to.equal('Live Preview');
+      expect(buttons[0].getAttribute('aria-pressed')).to.equal('true');
+      expect(buttons[2].disabled).to.equal(false);
+      buttons[2].click();
+      await form.updateComplete;
+      await control.updateComplete;
+      expect(form._view).to.equal('split');
+      expect(buttons[2].getAttribute('aria-pressed')).to.equal('true');
+    } finally {
+      control.remove();
+    }
+  });
   it('renders nothing without a ctx', async () => {
     const el = makeForm();
     await el.updateComplete;
@@ -154,10 +178,150 @@ describe('ew-form-editor', () => {
     });
   });
 
-  it('renders the editor and preview when ready', async () => {
+  it('renders only the editor in the default Content view', async () => {
     const el = await mountReady();
     expect(el.shadowRoot.querySelector('ew-form-fields')).to.exist;
-    expect(el.shadowRoot.querySelector('ew-form-preview')).to.exist;
+    expect(el.shadowRoot.querySelector('ew-form-preview')).to.not.exist;
+  });
+
+  it('switches layouts without remounting fields, changing the engine or notifying persistence', async () => {
+    const form = await mountReady();
+    await import('../../../../blocks/form/views/view-switch.js');
+    const switcher = document.createElement('ew-form-view-switch');
+    document.body.append(switcher);
+    await switcher.updateComplete;
+    const buttons = switcher.querySelectorAll('button');
+    expect(buttons[0].querySelector('svg')).to.equal(null);
+    expect(buttons[1].querySelector('svg').getAttribute('aria-hidden')).to.equal('true');
+    expect(buttons[1].querySelector('svg').outerHTML)
+      .to.equal(buttons[2].querySelector('svg').outerHTML);
+    const fields = form.shadowRoot.querySelector('ew-form-fields');
+    const engine = form._editor;
+    const notify = sinon.spy();
+    form._persistence = { notify, detach() {} };
+    form._channels = [];
+    for (const view of ['split', 'preview', 'content']) {
+      formEvents.editorViewRequest.emit(view);
+      await form.updateComplete;
+      expect(form.shadowRoot.querySelector('.ew-form-workspace').dataset.view).to.equal(view);
+      expect(form.shadowRoot.querySelector('ew-form-fields')).to.equal(fields);
+      expect(form.shadowRoot.querySelector('.ew-form-content ew-form-preview')).to.not.exist;
+      expect(form.shadowRoot.querySelectorAll('ew-form-preview').length)
+        .to.equal(view === 'preview' ? 1 : 0);
+      expect(fields.hidden).to.equal(false);
+      expect(form.shadowRoot.querySelector('.ew-form-live-pane').hidden).to.equal(view !== 'split');
+      expect(form._editor).to.equal(engine);
+    }
+    expect(notify.called).to.equal(false);
+  });
+
+  it('shows current unsaved JSON only in JSON Preview without loading live channels', async () => {
+    const form = await mountReady();
+    form._start({ schema: demoSchema, json: validDoc({ name: 'Ada' }) });
+    form._persistence.detach();
+    form._persistence = null;
+    const fetch = sinon.spy(window, 'fetch');
+    await form._setView('preview');
+    await form.updateComplete;
+    const preview = form.shadowRoot.querySelector('.ew-form-json-pane ew-form-preview');
+    await preview.updateComplete;
+    expect(preview.shadowRoot.querySelector('.ew-form-preview-title')).to.equal(null);
+    expect(preview.checkVisibility()).to.equal(true);
+    expect(form.shadowRoot.querySelector('ew-form-fields').checkVisibility()).to.equal(true);
+    expect(form.shadowRoot.querySelector('.ew-form-live-pane').hidden).to.equal(true);
+    expect(form._channels).to.equal(undefined);
+    expect(fetch.called).to.equal(false);
+    const fields = form.shadowRoot.querySelector('ew-form-fields');
+    await fields.updateComplete;
+    const field = fields.shadowRoot.querySelector('ew-form-input[data-pointer="/data/name"]');
+    await field.updateComplete;
+    const input = field.shadowRoot.querySelector('input');
+    const clock = sinon.useFakeTimers();
+    for (const name of ['First unsaved edit', 'Newest unsaved JSON']) {
+      input.value = name;
+      input.dispatchEvent(new InputEvent('input', { bubbles: true, composed: true }));
+      await clock.tickAsync(350);
+      await form.updateComplete;
+      await preview.updateComplete;
+      expect(form._editor.getState().document.data.name).to.equal(name);
+      expect(JSON.parse(preview.shadowRoot.querySelector('code').textContent))
+        .to.deep.equal(validDoc({ name }));
+    }
+  });
+
+  it('splits the fields and JSON into separate panes and stacks them on narrow screens', async () => {
+    const originalViewport = { width: window.innerWidth, height: window.innerHeight };
+    const form = await mountReady();
+    form.style.height = '700px';
+    form.style.setProperty('--ew-form-scroll-offset-top', '32px');
+    form._start({
+      schema: demoSchema,
+      json: validDoc({ name: `https://example.com/${'long'.repeat(4000)}` }),
+    });
+    form._persistence.detach();
+    form._persistence = null;
+    try {
+      await setViewport({ width: 1200, height: 800 });
+      await form._setView('preview');
+      await form.updateComplete;
+      const fields = form.shadowRoot.querySelector('ew-form-fields');
+      const preview = form.shadowRoot.querySelector('.ew-form-json-pane ew-form-preview');
+      await preview.updateComplete;
+      const fieldsTop = getComputedStyle(fields.shadowRoot.querySelector('.editor-root')).paddingTop;
+      const previewTop = getComputedStyle(preview.shadowRoot.querySelector('.vis-wrapper')).paddingTop;
+      expect(parseFloat(previewTop)).to.be.greaterThan(0);
+      expect(previewTop).to.equal(fieldsTop);
+      const left = preview.getBoundingClientRect();
+      const right = fields.getBoundingClientRect();
+      expect(right.left).to.be.at.least(left.right - 1);
+      expect(right.top).to.be.closeTo(left.top, 1);
+      expect(right.width).to.be.greaterThan(100);
+      const workspace = form.shadowRoot.querySelector('.ew-form-workspace');
+      const jsonPane = form.shadowRoot.querySelector('.ew-form-json-pane');
+      const contentPane = form.shadowRoot.querySelector('.ew-form-content');
+      expect(jsonPane.getBoundingClientRect().width)
+        .to.be.closeTo(workspace.clientWidth / 2, 0.5);
+      expect(contentPane.getBoundingClientRect().width)
+        .to.be.closeTo(workspace.clientWidth / 2, 0.5);
+      expect(workspace.scrollWidth).to.be.at.most(workspace.clientWidth + 1);
+      const codePane = preview.shadowRoot.querySelector('pre');
+      expect(codePane.scrollWidth).to.be.greaterThan(codePane.clientWidth);
+      await setViewport({ width: 390, height: 844 });
+      const top = preview.getBoundingClientRect();
+      const bottom = fields.getBoundingClientRect();
+      expect(bottom.top).to.be.at.least(top.bottom - 1);
+      expect(bottom.left).to.be.closeTo(top.left, 1);
+      expect(bottom.right).to.be.at.most(window.innerWidth);
+      await setViewport({ width: 1200, height: 800 });
+      form._channels = [];
+      await form._setView('split');
+      await form.updateComplete;
+      const live = form.shadowRoot.querySelector('.ew-form-live-pane').getBoundingClientRect();
+      const content = form.shadowRoot.querySelector('.ew-form-content').getBoundingClientRect();
+      expect(content.left).to.be.at.least(live.right - 1);
+      expect(live.width).to.be.closeTo(workspace.clientWidth / 2, 0.5);
+      expect(content.width).to.be.closeTo(workspace.clientWidth / 2, 0.5);
+      expect(form.shadowRoot.querySelector('ew-form-fields')).to.equal(fields);
+    } finally {
+      await setViewport(originalViewport);
+    }
+  });
+
+  it('sends the latest engine data and extensionless site path into the live preview', async () => {
+    const form = await mountReady();
+    await import('../../../../blocks/form/preview/live-preview.js');
+    form._liveLoaded = true;
+    form._channels = [];
+    form._start({ schema: demoSchema, json: validDoc({ name: 'Before' }) });
+    form._persistence.detach();
+    form._persistence = null;
+    form._editor.setField('/data/name', 'Unsaved');
+    formEvents.editorViewRequest.emit('split');
+    await form.updateComplete;
+    const preview = form.shadowRoot.querySelector('ew-form-live-preview');
+    expect(preview.context).to.deep.equal({ org: 'adobe', site: 'demo', path: '/page' });
+    expect(preview.data).to.deep.equal({ name: 'Unsaved' });
+    expect(preview.data).not.to.have.property('metadata');
   });
 
   it('broadcasts its state and selection for the outline', async () => {
@@ -185,20 +349,6 @@ describe('ew-form-editor', () => {
     form.remove();
     unsubscribe();
     expect(state).to.equal(null);
-  });
-
-  it('shows the preview by default', async () => {
-    const el = await mountReady();
-    expect(el.shadowRoot.querySelector('ew-form-preview')).to.exist;
-    expect(el.shadowRoot.querySelector('.ew-form-pane-with-preview')).to.exist;
-  });
-
-  it('removes the preview when the JSON preview is disabled', async () => {
-    const el = await mountReady();
-    el._previewEnabled = false;
-    await el.updateComplete;
-    expect(el.shadowRoot.querySelector('ew-form-preview')).to.not.exist;
-    expect(el.shadowRoot.querySelector('.ew-form-pane-with-preview')).to.not.exist;
   });
 
   it('passes the engine and state into the editor', async () => {

@@ -7,6 +7,7 @@ export const SHEETS = {
   library: 'library',
   apps: 'apps',
   prepare: 'prepare',
+  channels: 'channels',
 };
 
 // Content sheet files (library lists, placeholders) are read by the editor from their first
@@ -19,7 +20,11 @@ export function firstSheetName(json) {
 export function getRows(json, sheet) {
   if (!json) return [];
   const isMulti = json[':type'] === 'multi-sheet';
-  const rows = isMulti ? json[sheet]?.data : firstSheetName(json) === sheet && json.data;
+  const named = json[sheet];
+  const namedRows = Array.isArray(named) ? named : named?.data;
+  const rows = isMulti || (sheet !== SHEETS.data && named)
+    ? namedRows
+    : firstSheetName(json) === sheet && json.data;
   return Array.isArray(rows) ? rows : [];
 }
 
@@ -33,6 +38,10 @@ const emptyData = () => ({ total: 0, limit: 0, offset: 0, data: [] });
 export const emptySheet = (name) => ({ ...emptyData(), ':sheetname': name, ':type': 'sheet' });
 
 function setSheetData(sheet, rows) {
+  if (Array.isArray(sheet)) {
+    sheet.splice(0, sheet.length, ...rows);
+    return;
+  }
   sheet.data = rows;
   sheet.total = rows.length;
   sheet.limit = rows.length;
@@ -50,6 +59,18 @@ function withSheet(json, sheet) {
   if (!json) return withSheet({ ':names': [], ':version': 3, ':type': 'multi-sheet' }, sheet);
 
   let config = structuredClone(json);
+  // Helix 6 config sheets are named arrays, without legacy multi-sheet metadata.
+  if (!config[':type'] && !('total' in config) && !('limit' in config)
+    && !('offset' in config) && Object.values(config).some(Array.isArray)) {
+    config[sheet] ??= [];
+    return { config, sheet: config[sheet] };
+  }
+  if (!config[':type'] && Object.values(config).some((value) => (
+    value && !Array.isArray(value) && Array.isArray(value.data)
+  ))) {
+    config[sheet] ??= emptyData();
+    return { config, sheet: config[sheet] };
+  }
   if (config[':type'] !== 'multi-sheet') {
     const { ':sheetname': name = SHEETS.data, ':type': _, ':private': priv, ...rest } = config;
     if (name === sheet) {
@@ -82,7 +103,7 @@ export function applyValues(json, changes, sheetName) {
     // Rows before the first match never hold `key`, so `idx` is still the right slot.
     if (value !== '') next.splice(idx === -1 ? next.length : idx, 0, { ...acc[idx], key, value });
     return next;
-  }, sheet.data);
+  }, getRows(config, sheetName));
   setSheetData(sheet, rows);
   return { config, changed: true };
 }

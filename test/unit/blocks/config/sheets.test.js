@@ -40,6 +40,15 @@ describe('config sheets', () => {
       expect(config.data).to.deep.equal([{ key: 'a', value: '3' }]);
     });
 
+    it('preserves retired inline JSON preview settings when saving other configuration', () => {
+      const legacy = { key: 'editor.structuredContent.jsonPreview', value: 'false', note: 'keep' };
+      for (const sheet of ['data', 'flags']) {
+        const json = multi({ [sheet]: [legacy] });
+        const { config } = applyValues(json, { 'ew.enabled': 'true' }, 'flags');
+        expect(getRows(config, sheet)).to.deep.include(legacy);
+      }
+    });
+
     it('reports no change when values already match', () => {
       const json = single([{ key: 'a', value: '1' }]);
       expect(applyValues(json, { a: '1', missing: '' }, 'data')).to.deep.equal({ config: json, changed: false });
@@ -91,6 +100,31 @@ describe('config sheets', () => {
       expect(getRows(config, 'prepare')).to.deep.equal(rows);
       expect([config.prepare.total, config.prepare.limit]).to.deep.equal([1, 1]);
       expect(setRows(config, rows, 'prepare')).to.deep.equal({ config, changed: false });
+    });
+
+    it('updates array-shaped config sheets without changing unrelated sheets or columns', () => {
+      const json = {
+        data: [{ key: 'a', value: '1', note: 'keep' }],
+        channels: [{ label: 'Web', url: 'https://example.com', extra: 'keep' }],
+        flags: [{ key: 'ew.enabled', value: 'true' }],
+      };
+      const before = structuredClone(json);
+      const { config } = applyValues(json, { a: '2' }, 'data');
+      expect(config).to.deep.equal({ ...json, data: [{ key: 'a', value: '2', note: 'keep' }] });
+      const rows = [...json.channels, { label: 'App', url: 'https://app.example.com' }];
+      expect(setRows(config, rows, 'channels').config).to.deep.equal({ ...config, channels: rows });
+      expect(applyValues(json, { other: 'x' }, 'prepare').config)
+        .to.deep.equal({ ...json, prepare: [{ key: 'other', value: 'x' }] });
+      expect(json).to.deep.equal(before);
+    });
+
+    it('keeps metadata-free legacy sheet objects when adding a channels sheet', () => {
+      const json = { flags: { data: [{ key: 'ew.enabled', value: 'true' }] } };
+      const rows = [{ label: 'Web', url: 'https://example.com' }];
+      const { config } = setRows(json, rows, 'channels');
+      expect(config.flags).to.deep.equal(json.flags);
+      expect(getRows(config, 'channels')).to.deep.equal(rows);
+      expect(config).not.to.have.property(':type');
     });
 
     it('turns a single sheet that is not data into a multi-sheet with data first', () => {

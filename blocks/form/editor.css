@@ -1,5 +1,6 @@
 :host {
   display: block;
+  height: 100%;
   font-family: var(
     --s2-font-family,
     "Adobe Clean",
@@ -7,6 +8,53 @@
     "Trebuchet MS",
     sans-serif
   );
+}
+
+[hidden] {
+  display: none !important;
+}
+
+.ew-form-workspace {
+  height: 100%;
+}
+
+.ew-form-workspace:not([data-view="content"]) {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.ew-form-content {
+  min-width: 0;
+  height: 100%;
+  overflow: auto;
+}
+
+:is(.ew-form-live-pane, .ew-form-json-pane) {
+  min-width: 0;
+  height: 100%;
+  overflow: auto;
+}
+
+.ew-form-workspace:not([data-view="content"]) > .ew-form-content {
+  border-inline-start: 1px solid var(--s2-gray-200, #ddd);
+}
+
+@media (width < 800px) {
+  .ew-form-workspace:not([data-view="content"]) {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: repeat(2, minmax(360px, 70%));
+    overflow: auto;
+  }
+
+  .ew-form-workspace:not([data-view="content"]) > :is(.ew-form-content, .ew-form-live-pane, .ew-form-json-pane) {
+    height: 100%;
+    min-height: 0;
+    border-inline-start: none;
+    border-bottom: 1px solid var(--s2-gray-200, #ddd);
+  }
 }
 
 .ew-form-message {
@@ -47,15 +95,15 @@
   padding-top: var(--form-content-top, 32px);
 }
 
+[data-view="split"] .ew-form-wrapper {
+  padding-inline: 16px;
+}
+
 .ew-form-pane {
   flex: 1 1 560px;
   width: 560px;
   min-width: 0;
   max-width: 560px;
-}
-
-.ew-form-pane-with-preview ew-form-fields {
-  --ew-form-padding-bottom: 16px;
 }
 
 .ew-form-schema-shell {

@@ -10,8 +10,9 @@ import { attachPersistence, htmlSerializer, serializeJson } from './utils/persis
 import { loadPreviewOrigin } from './utils/preview.js';
 import { detailsFromContext } from './utils/source.js';
 import { addRecentFile } from '../shared/recent-files.js';
-import { isJsonPreviewEnabled } from './utils/config.js';
 import { NAV_ORIGIN, formEvents } from './events.js';
+import { fetchDaConfigs } from '../shared/utils.js';
+import { normalizeChannels } from './preview/channels.js';
 
 import './views/editor.js';
 import './views/preview.js';
@@ -85,11 +86,44 @@ class Form extends LitElement {
     _state: { state: true },
     _navigation: { state: true },
     _pendingSchemaId: { state: true },
-    _previewEnabled: { state: true },
 
     _assetSources: { state: true },
     _previewOrigin: { state: true },
+    _view: { state: true },
+    _liveLoaded: { state: true },
+    _channels: { state: true },
+    _channelError: { state: true },
   };
+
+  constructor() {
+    super();
+    this._view = 'content';
+  }
+
+  async _setView(view) {
+    if (!['content', 'preview', 'split'].includes(view) || this._context?.status !== 'ready') return;
+    this._view = view;
+    if (view !== 'split' || this._channels !== undefined || this._channelLoading) return;
+    const version = this._loadVersion;
+    this._channelLoading = true;
+    this._channelError = '';
+    try {
+      await import('./preview/live-preview.js');
+      if (version !== this._loadVersion || !this.isConnected) return;
+      this._liveLoaded = true;
+      const { owner: org, repo: site } = this._details;
+      const [, config] = await Promise.all(fetchDaConfigs({ org, site }));
+      if (version !== this._loadVersion || !this.isConnected) return;
+      if (config?.error && config.status !== 404) throw new Error('Unable to read site configuration.');
+      this._channels = normalizeChannels(config, this._context.schemaName);
+    } catch (error) {
+      if (version === this._loadVersion && this.isConnected) {
+        this._channelError = `Unable to load preview channels: ${error.message}`;
+      }
+    } finally {
+      if (version === this._loadVersion) this._channelLoading = false;
+    }
+  }
 
   // Reactive properties (declared in static properties) must NOT have class-
   // field initializers — they would shadow Lit's reactive setter. See
@@ -155,6 +189,7 @@ class Form extends LitElement {
     this._unsubscribeJump = formEvents.jumpRequest.subscribe(({ pointer }) => {
       this._onSelect(pointer, NAV_ORIGIN.OUTLINE);
     });
+    this._unsubscribeView = formEvents.editorViewRequest.subscribe((view) => this._setView(view));
   }
 
   /** Stops routing and saving when the form leaves the page. */
@@ -163,10 +198,13 @@ class Form extends LitElement {
     this._unsubscribe = null;
     this._unsubscribeJump?.();
     this._unsubscribeJump = null;
+    this._unsubscribeView?.();
+    this._loadVersion += 1;
     this._persistence?.detach();
     this._persistence = null;
     syncDeliveryUrlMetas(false);
     formEvents.formState.emit(null);
+    formEvents.editorViewState.emit({ view: 'content', ready: false });
     super.disconnectedCallback();
   }
 
@@ -201,6 +239,12 @@ class Form extends LitElement {
     if (changedProperties.has('_navigation')) {
       formEvents.selectionState.emit(this._navigation);
     }
+    if (changedProperties.has('_view') || changedProperties.has('_context')) {
+      formEvents.editorViewState.emit({
+        view: this._view,
+        ready: this._context?.status === 'ready',
+      });
+    }
   }
 
   /**
@@ -211,6 +255,14 @@ class Form extends LitElement {
    * @param {object} options.json The document content.
    */
   _start({ schema, json }) {
+    if (this._details) {
+      const { owner: org, repo: site, fullpath } = this._details;
+      this._liveContext = {
+        org,
+        site,
+        path: `/${fullpath.split('/').slice(3).join('/')}`.replace(/\.(html|json)$/i, ''),
+      };
+    }
     this._editor = createEngine({ schema, document: json, onChange: this._onChange });
     // Seeded rows run before persistence attaches, so they are part of the baseline and
     // do not save. Empty rows do not count toward minItems and are pruned on save.
@@ -255,14 +307,19 @@ class Form extends LitElement {
   }
 
   /**
-   * Resets the form and loads the document of the current context, its schemas and
-   * whether the JSON preview is enabled. A newer load supersedes this one.
+   * Resets the form and loads the document of the current context and its schemas.
+   * A newer load supersedes this one.
    * @returns {Promise<void>} Settles once the document and its asset sources are loaded.
    */
   async _loadContext() {
     this._loadVersion += 1;
     const version = this._loadVersion;
     this._pendingSchemaId = '';
+    this._view = 'content';
+    this._channels = undefined;
+    this._channelLoading = false;
+    this._channelError = '';
+    this._liveContext = null;
     this._state = null;
     this._editor = null;
     this._persistence?.detach();
@@ -295,15 +352,11 @@ class Form extends LitElement {
 
     this._context = { status: 'loading', schemas: {} };
 
-    const [context, previewEnabled] = await Promise.all([
-      loadFormContext({ details: this._details }),
-      isJsonPreviewEnabled({ org: this.ctx.org, site: this.ctx.repo }),
-    ]);
+    const context = await loadFormContext({ details: this._details });
     if (version !== this._loadVersion) {
       return;
     }
 
-    this._previewEnabled = previewEnabled;
     this._context = context;
     if (context.status === 'ready') {
       this._start({ schema: context.schema, json: context.json });
@@ -585,11 +638,24 @@ class Form extends LitElement {
       );
     }
 
-    const showPreview = this._previewEnabled !== false;
-
     return html`
+      <div class="ew-form-workspace" data-view=${this._view}>
+      <section class="ew-form-json-pane" aria-label="JSON preview" ?hidden=${this._view !== 'preview'}>
+        ${this._view === 'preview' ? html`<ew-form-preview .state=${this._state}></ew-form-preview>` : nothing}
+      </section>
+      <section class="ew-form-live-pane" aria-label="Rendered preview" ?hidden=${this._view !== 'split'}>
+        ${this._liveLoaded ? html`<ew-form-live-preview
+          .context=${this._liveContext}
+          .channels=${this._channels ?? []}
+          .data=${this._state.document?.data}
+          .active=${this._view === 'split'}
+          .loading=${this._channels === undefined && !this._channelError}
+          .error=${this._channelError ?? ''}
+        ></ew-form-live-preview>` : html`<p role="status">${this._channelError || 'Loading preview…'}</p>`}
+      </section>
+      <div class="ew-form-content">
       <div class="ew-form-wrapper">
-        <div class="ew-form-pane ${showPreview ? 'ew-form-pane-with-preview' : ''}">
+        <div class="ew-form-pane">
           <ew-form-fields
             .editor=${this._editor}
             .state=${this._state}
@@ -598,8 +664,9 @@ class Form extends LitElement {
             .assetSources=${this._assetSources}
             .previewOrigin=${this._previewOrigin}
           ></ew-form-fields>
-          ${showPreview ? html`<ew-form-preview .state=${this._state}></ew-form-preview>` : nothing}
         </div>
+      </div>
+      </div>
       </div>
     `;
   }

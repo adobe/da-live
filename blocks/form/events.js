@@ -12,6 +12,10 @@ export const NAV_ORIGIN = Object.freeze({
  * value to late subscribers, and the views emit `*Request` commands.
  */
 export const formEvents = Object.freeze({
+  /** Content, rendered Preview, or Split layout requested by the header. */
+  editorViewRequest: createChannel(),
+  /** The current layout and whether a document is ready. */
+  editorViewState: createChannel({ replay: true }),
   /** The group to reveal in the editor. */
   jumpRequest: createChannel(),
   /** The engine state, or null without a document. */

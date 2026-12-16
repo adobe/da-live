@@ -10,6 +10,7 @@ import { SHEETS } from './sheets.js';
 import { config, file, library } from './stores.js';
 import aemAssets from './panels/aem-assets.js';
 import apps from './panels/apps.js';
+import channels from './panels/channels.js';
 import experienceWorkspace from './panels/experience-workspace.js';
 import { blocks, templates, icons, placeholders } from './panels/library.js';
 import plugins from './panels/plugins.js';
@@ -100,6 +101,14 @@ export const TABS = [
         store: config(SHEETS.flags),
         docs: 'https://www.aem.live/docs/ew/da-is-ew',
         panel: experienceWorkspace,
+      },
+      {
+        id: 'channels',
+        label: 'Preview channels',
+        scopes: [SITE],
+        store: config(SHEETS.channels, { inherit: false }),
+        docs: 'https://www.aem.live/docs/ew/administering',
+        panel: channels,
       },
     ],
   },

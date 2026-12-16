@@ -11,6 +11,11 @@
   --ew-form-scroll-offset-top: var(--form-content-top);
 }
 
+main:has(.form) {
+  min-width: 0;
+  max-width: 100vw;
+}
+
 /* Nested scroll like /canvas. The form scrolls inside a fixed-height region
    below the global nav.
 
@@ -61,6 +66,65 @@ aside.panel[data-position='before'] nx-chat {
   display: flex;
   align-items: center;
   gap: 4px;
+  flex: 1;
+}
+
+.form-header-end {
+  justify-content: flex-end;
+}
+
+.form-header-center {
+  min-width: 0;
+}
+
+.form-view-switch {
+  display: inline-flex;
+  align-items: center;
+  padding: var(--s2-spacing-50, 4px);
+  border-radius: var(--s2-corner-radius-400, 6px);
+  gap: var(--s2-spacing-50, 4px);
+  background: var(--s2-gray-100, #eee);
+}
+
+.form-view-segment {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 24px;
+  padding: 0 9px;
+  border: none;
+  border-radius: var(--s2-corner-radius-400, 6px);
+  font: inherit;
+  font-size: var(--s2-body-size-xs, 12px);
+  color: var(--s2-gray-800, #333);
+  background: transparent;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.form-view-segment[aria-pressed="true"] {
+  background: var(--s2-gray-25, #fff);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 15%);
+  font-weight: 700;
+}
+
+.form-view-segment:focus-visible {
+  outline: 2px solid var(--s2-blue-900, #0265dc);
+  outline-offset: 2px;
+}
+
+.form-view-segment:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.form-view-segment:hover:not(:disabled) {
+  background: var(--s2-gray-200, #ddd);
+}
+
+.form-view-segment svg {
+  width: 16px;
+  height: 16px;
 }
 
 /* Each toggle hides while its panel is open, since the panel has its own close. */
