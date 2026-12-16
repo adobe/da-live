@@ -1,5 +1,5 @@
 import { DA_ORIGIN, CON_ORIGIN, DA_ETC_ORIGIN, getLivePreviewUrl, AEM_ORIGIN } from './constants.js';
-import { getNx, getNx2Api } from '../../scripts/utils.js';
+import { getNx, getNx2, getNx2Api } from '../../scripts/utils.js';
 
 const DA_ORIGINS = ['https://da.live', 'https://da.page', 'https://admin.da.live', 'https://admin.da.page', 'https://stage-admin.da.live', 'https://content.da.live', 'http://localhost:8787'];
 const AEM_API_ORIGIN = 'https://api.aem.live';
@@ -371,16 +371,19 @@ export async function checkLockdownImages(owner) {
   }
 }
 
-const configPermissions = new WeakMap();
+let nx2DaConfig;
+const loadNx2DaConfig = async () => {
+  nx2DaConfig ??= await import(`${getNx2()}/utils/daConfig.js`);
+  return nx2DaConfig;
+};
 
 export function getConfigPermissions(config) {
-  return config && typeof config === 'object' ? configPermissions.get(config) : undefined;
+  return nx2DaConfig?.getConfigPermissions(config);
 }
 
 /**
- * Fetches org and (optionally) site configs, caching the in-flight/resolved
- * promises by path so repeated calls for the same org/site reuse one request
- * instead of firing duplicate fetches.
+ * Fetches org and (optionally) site configs through nx2's shared, cached
+ * `fetchDaConfigs`, so da-live and nx2 consumers (e.g. EW flags) reuse one request.
  * @param {object} params
  * @param {string} params.org - The org to fetch config for.
  * @param {string} [params.site] - The site to also fetch config for.
@@ -388,61 +391,29 @@ export function getConfigPermissions(config) {
  *   when `site` is given (the org promise resolves to null for hlx6);
  *   `[Promise.resolve(null)]` when `org` is missing.
  */
-export const fetchDaConfigs = (() => {
-  const configCache = {};
+export function fetchDaConfigs({ org, site }) {
+  if (!org) return [Promise.resolve(null)];
 
-  const fetchConfig = async (org, site) => {
-    const { config: configApi } = await getNx2Api();
-    const resp = await configApi.get({ org, site });
-    const pathname = site ? `/${org}/${site}` : `/${org}`;
-    const result = resp.ok
-      ? await resp.json()
-      : { error: `Error loading ${pathname}`, status: resp.status };
-    // Not on the config itself: org configs have a `permissions` sheet.
-    if (result && typeof result === 'object') configPermissions.set(result, resp.permissions);
-    return result;
+  const configs = loadNx2DaConfig().then((nx2) => nx2.fetchDaConfigs({ org, site }));
+  const settle = (config) => {
+    // nx2 resolves network and JSON failures; da-live callers expect them to reject.
+    if (config?.error && config.status === 0) throw new TypeError(config.error);
+    if (config?.error && config.status >= 200 && config.status < 300) {
+      throw new SyntaxError(config.error);
+    }
+    return config;
   };
-
-  const cacheConfig = (key, org, site) => {
-    configCache[key] = fetchConfig(org, site).then(
-      (result) => {
-        if (result.error) delete configCache[key];
-        return result;
-      },
-      (error) => {
-        delete configCache[key];
-        throw error;
-      },
-    );
-    return configCache[key];
-  };
-
-  const fetchOrgConfig = async (org, site) => {
+  const orgConfig = (async () => {
     if (site) {
       const { isHlx6 } = await getNx2Api();
       if (await isHlx6(org, site)) return null;
     }
-    configCache[`/${org}`] ??= cacheConfig(`/${org}`, org);
-    return configCache[`/${org}`];
-  };
+    return settle(await (await configs)[0]);
+  })();
 
-  return ({ org, site }) => {
-    if (!org) return [Promise.resolve(null)];
-
-    const orgConfig = fetchOrgConfig(org, site);
-
-    if (site) {
-      // Set the site config promise if it does not exist
-      configCache[`/${org}/${site}`] ??= cacheConfig(`/${org}/${site}`, org, site);
-    }
-
-    // return array of cached configs (org = 0, site = 1)
-    const configs = [orgConfig];
-    if (site) configs.push(configCache[`/${org}/${site}`]);
-
-    return configs;
-  };
-})();
+  if (!site) return [orgConfig];
+  return [orgConfig, configs.then(([, siteConfig]) => siteConfig).then(settle)];
+}
 
 export const fetchConfigBusOptions = (() => {
   const inFlight = {};
