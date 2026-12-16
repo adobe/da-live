@@ -4,7 +4,7 @@
 
 import { LitElement, html, nothing } from 'da-lit';
 import { getNx, getNx2 } from '../../../scripts/utils.js';
-import { canEditOrgConfig, canEditSiteConfig } from '../../shared/config-access.js';
+import { canEditOrgConfig, canEditSiteConfig, canReadSiteConfig } from '../../shared/config-access.js';
 import { canEditSource } from '../../shared/source-access.js';
 import getSheet from '../../shared/sheet.js';
 import {
@@ -57,6 +57,7 @@ class DaConfig extends LitElement {
     _configs: { state: true },
     _scopes: { state: true },
     _sites: { state: true },
+    _siteNames: { state: true },
     _sectionId: { state: true },
     _partId: { state: true },
     _file: { state: true },
@@ -82,6 +83,7 @@ class DaConfig extends LitElement {
     this._configs = { org: null, site: null };
     this._scopes = {};
     this._sites = [];
+    this._siteNames = [];
     this._sectionId = tabFromUrl(window.location.href);
     this._partId = null;
     this._file = null;
@@ -184,6 +186,7 @@ class DaConfig extends LitElement {
     this._status = 'loading';
     this._readOnly = true;
     this._accessScope = null;
+    this._loadingSiteOptions = null;
     const load = {};
     this._loadingScope = load;
     const [result, writable] = await Promise.all([
@@ -198,14 +201,36 @@ class DaConfig extends LitElement {
     this._scopes = result.scopes;
     this._readOnly = !writable;
     this._accessScope = `${org}/${site ?? ''}`;
+    this._loadSiteOptions();
   }
 
   async _loadSites() {
     const { org } = this;
+    const load = {};
+    this._listingSites = load;
+    this._loadingSiteOptions = null;
     this._sites = [];
+    this._siteNames = [];
     if (!org) return;
     const sites = await listSites(org);
-    if (this.org === org) this._sites = sites;
+    if (this.org !== org || this._listingSites !== load) return;
+    this._sites = sites;
+    this._loadSiteOptions();
+  }
+
+  async _loadSiteOptions() {
+    const { org, site } = this;
+    if (!org || this._accessScope !== `${org}/${site ?? ''}`) return;
+    const load = {};
+    this._loadingSiteOptions = load;
+    // Listing omits some Helix 6 sites. Retain readable sites opened in this org.
+    const candidates = siteNames(
+      [...this._sites, ...this._siteNames, ...(site ? [site] : [])],
+      this._configs.org?.permissions?.data ?? [],
+    );
+    const readable = await Promise.all(candidates.map((name) => canReadSiteConfig(org, name)));
+    if (this.org !== org || this.site !== site || this._loadingSiteOptions !== load) return;
+    this._siteNames = candidates.filter((name, index) => readable[index]);
   }
 
   get _fileKey() {
@@ -281,12 +306,6 @@ class DaConfig extends LitElement {
       || this._accessScope !== `${this.org}/${this.site ?? ''}`
       || !file || !['ok', 'unregistered'].includes(file.status)
       || ((file.missing || file.status === 'unregistered') && !file.canEdit);
-  }
-
-  // Like da-permissions: listed sites plus any site the org's permissions rules mention,
-  // since the listing can come back empty (e.g. stage DA).
-  get _siteNames() {
-    return siteNames(this._sites, this._configs.org?.permissions?.data ?? []);
   }
 
   _resetScope() {

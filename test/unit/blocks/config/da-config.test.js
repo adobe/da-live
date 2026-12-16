@@ -447,6 +447,79 @@ describe('da-config', () => {
     expect(window.location.hash).to.equal('#/acme');
   });
 
+  it('offers only config-readable sites from the listing and org rules', async () => {
+    mockFetch({
+      sitesFor: () => [{ name: 'allowed' }, { name: 'denied' }],
+      configFor: (org, site) => {
+        if (site === 'denied' || site === 'ruledenied') return status(403)();
+        if (site) return ORG_CONFIG;
+        return multi('permissions', [
+          { path: '/ruleallowed/CONFIG', actions: 'read' },
+          { path: '/ruledenied/CONFIG', actions: 'read' },
+        ]);
+      },
+    });
+    el.org = 'pickerfilter';
+    await ready();
+    await waitUntil(() => el._siteNames.includes('ruleallowed'), el);
+    expect(el._siteNames).to.deep.equal(['allowed', 'ruleallowed']);
+    expect(q('.config-scope-picker nx-picker').items[0])
+      .to.deep.equal({ value: '', label: 'Org Configs' });
+  });
+
+  it('labels an unlisted readable Helix 6 site and retains it when switching to org config', async () => {
+    mockFetch({ configFor: (org, site) => (site ? ORG_CONFIG : status(403)()) });
+    const { fetch } = window;
+    window.fetch = async (url, opts) => {
+      if (String(url).includes('/ping/pickerhelix/helix6')) {
+        return new Response('', { headers: { 'x-api-upgrade-available': 'true' } });
+      }
+      if (String(url).includes('/pickerhelix/sites/helix6/config')) {
+        return toResponse({});
+      }
+      return fetch(url, opts);
+    };
+    el.org = 'pickerhelix';
+    el.site = 'helix6';
+    el._sectionId = 'aem-assets';
+    await el.updateComplete;
+    await waitUntil(() => el._status === 'ok' && el._siteNames.includes('helix6'), el);
+    const picker = q('.config-scope-picker nx-picker');
+    expect(picker.items.find((item) => item.value === picker.value)?.label).to.equal('helix6');
+    expect(el._readOnly).to.equal(true);
+
+    el.site = null;
+    await el.updateComplete;
+    await waitUntil(() => el._status === 'no-access', el);
+    expect(el._siteNames).to.deep.equal(['helix6']);
+    expect(picker.value).to.equal('');
+    expect(picker.items[0].label).to.equal('Org Configs');
+  });
+
+  it('discards site capability results after changing organizations', async () => {
+    let finish;
+    mockFetch({
+      sitesFor: (org) => [{ name: org === 'pickerslow' ? 'oldsite' : 'newsite' }],
+      configFor: (org, site) => {
+        if (org === 'pickerslow' && site === 'oldsite') {
+          return new Promise((resolve) => { finish = () => resolve(ORG_CONFIG); });
+        }
+        return ORG_CONFIG;
+      },
+    });
+    el.org = 'pickerslow';
+    await ready();
+    await waitUntil(() => !!finish, el);
+    expect(typeof finish).to.equal('function');
+    el.org = 'pickerfast';
+    await el.updateComplete;
+    await waitUntil(() => el._siteNames.includes('newsite'), el);
+    finish();
+    await new Promise((resolve) => { setTimeout(resolve, 0); });
+    await el.updateComplete;
+    expect(el._siteNames).to.deep.equal(['newsite']);
+  });
+
   it('changes scope through the picker, after confirming unsaved changes', async () => {
     el.org = 'nav1';
     el._sectionId = 'aem-assets';
