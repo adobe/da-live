@@ -1,3 +1,10 @@
+# [1.50.0](https://github.com/adobe/da-live/compare/v1.49.2...v1.50.0) (2026-12-16)
+
+
+### Features
+
+* show preview/publish/unpublish events in document history ([#1900](https://github.com/adobe/da-live/issues/1900)) ([b93915f](https://github.com/adobe/da-live/commit/b93915f3551d991b40d473735edbcb95f9ff55c7)), closes [#1899](https://github.com/adobe/da-live/issues/1899)
+
 ## [1.49.2](https://github.com/adobe/da-live/compare/v1.49.1...v1.49.2) (2026-12-16)
 
 
