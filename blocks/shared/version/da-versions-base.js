@@ -17,7 +17,8 @@ export default class DaVersionsBase extends LitElement {
     if (!this.path) return;
     this._loading = true;
     this._versions = null;
-    this._versions = await fetchVersions(this.path);
+    // [] on failure: handleNewSubmit unshifts onto the list.
+    this._versions = (await fetchVersions(this.path)) ?? [];
     this._loading = false;
   }
 

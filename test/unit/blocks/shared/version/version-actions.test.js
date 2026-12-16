@@ -94,6 +94,18 @@ describe('fetchVersions', () => {
     expect(result[0].audits[0].users).to.deep.equal([{ email: 'u@x.com' }]);
   });
 
+  it('does not hold the version list past the log time budget', async function budget() {
+    this.timeout(5000);
+    const raw = [{ url: '/versionsource/testorg/testsite/v1.html', users: [], timestamp: 1000 }];
+    mockFetch({
+      list: () => Promise.resolve(new Response(JSON.stringify(raw), { status: 200 })),
+      log: () => new Promise(() => {}),
+    });
+    const start = Date.now();
+    expect(await fetchVersions(PATH)).to.have.lengthOf(1);
+    expect(Date.now() - start).to.be.below(3000);
+  });
+
   it('still returns versions when the admin log is not accessible', async () => {
     const raw = [{ url: '/versionsource/testorg/testsite/v1.html', users: [], timestamp: 1000 }];
     mockFetch({

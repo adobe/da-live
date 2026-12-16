@@ -1,30 +1,36 @@
 import { DOMSerializer, Y } from 'da-y-wrapper';
 import { aem2doc, getSchema, yDocToProsemirror } from 'da-parser';
 import { formatDate } from '../utils.js';
-import { getNx2Api } from '../../../scripts/utils.js';
+import { getNx2Api, getPathLimiter, getPacedRetry } from '../../../scripts/utils.js';
 import { AEM_ORIGIN } from '../constants.js';
 import { formatVersions, formatLogEvents } from './helpers.js';
 import { wrapTablesInWrappers } from './compare.js';
 
 // shortcut: the admin log is site-wide with no path filter, so only the last
-// 7 days (and at most LOG_MAX_PAGES pages) are scanned; widen if audits need more.
+// 7 days are scanned, within LOG_BUDGET_MS; widen if audits need more.
 const LOG_SINCE = '7d';
 const LOG_MAX_PAGES = 10;
+const LOG_BUDGET_MS = 2000;
 
 // Preview/publish/unpreview/unpublish events for the doc from the admin audit log.
-// Best effort: any failure (no permission, network) yields no events.
+// Best effort: failures yield no events, and the scan stops at LOG_BUDGET_MS with
+// what it has so far, so the version list never waits long on it.
 export async function fetchLogEvents(path) {
-  try {
-    const { daFetch, isHlx6, AEM_API } = await getNx2Api();
+  const entries = [];
+  const signal = AbortSignal.timeout(LOG_BUDGET_MS);
+  const scan = (async () => {
+    const [{ daFetch, isHlx6, AEM_API }, limit] = await Promise.all([
+      getNx2Api(), getPathLimiter(path)]);
+    const retry = limit && await getPacedRetry({ limit });
+    const call = (task) => (retry ? retry(task, { signal }) : task());
     const [, org, site] = path.split('/');
     const base = await isHlx6(org, site)
       ? `${AEM_API}/${org}/sites/${site}/log`
       : `${AEM_ORIGIN}/log/${org}/${site}/main`;
-    const entries = [];
     let url = `${base}?since=${LOG_SINCE}`;
-    for (let page = 0; url && page < LOG_MAX_PAGES; page += 1) {
-      // eslint-disable-next-line no-await-in-loop
-      const resp = await daFetch({ url });
+    for (let page = 0; url && page < LOG_MAX_PAGES && !signal.aborted; page += 1) {
+      // eslint-disable-next-line no-await-in-loop, no-loop-func
+      const resp = await call(() => daFetch({ url, opts: { method: 'GET', signal } }));
       if (!resp.ok) break;
       // eslint-disable-next-line no-await-in-loop
       const json = await resp.json();
@@ -33,10 +39,10 @@ export async function fetchLogEvents(path) {
       else if (json.nextToken) url = `${base}?since=${LOG_SINCE}&nextToken=${encodeURIComponent(json.nextToken)}`;
       else url = null;
     }
-    return formatLogEvents(entries, path);
-  } catch {
-    return [];
-  }
+  })().catch(() => {});
+  const timedOut = new Promise((resolve) => { signal.addEventListener('abort', resolve, { once: true }); });
+  await Promise.race([scan, timedOut]);
+  return formatLogEvents(entries, path);
 }
 
 // Fetch and format the version list (plus publish log events) for a document path.

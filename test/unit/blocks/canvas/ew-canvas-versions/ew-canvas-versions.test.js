@@ -697,6 +697,7 @@ describe('version history refresh', () => {
     await nextFrame();
     finish(response([latest, old]));
     await refreshing;
+    await waitFor(() => inst._versions !== undefined);
     expect(inst.path).to.equal('/refreshorg/refreshsite/other.html');
     expect(inst._versions).to.deep.equal([]);
   });
