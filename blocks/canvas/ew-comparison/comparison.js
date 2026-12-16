@@ -21,6 +21,13 @@ function toClassName(text) {
   return text.toLowerCase().replace(/[^0-9a-z]+/g, '-').replace(/^-+|-+$/g, '');
 }
 
+// The first text node down the first children, as da-parser's getText reads a block name
+function firstText(node) {
+  let child = node;
+  while (child && child.nodeType !== Node.TEXT_NODE) child = child.firstChild;
+  return child?.textContent || '';
+}
+
 // Block name in the form the editor shows it: class name, then variants in parentheses
 function toBlockName(text) {
   const idx = text.lastIndexOf('(');
@@ -94,12 +101,12 @@ export function normalizeComparisonHtml(html, context) {
   });
   // Live markdown title-cases block names (Section Metadata, Cards (tiles large)) while the
   // editor keeps the class names (section-metadata, cards (tiles-large)); compare the class form.
+  // Saving keeps only the first text of the name row, so markup and later text don't publish.
   dom.querySelectorAll('table').forEach((table) => {
     if (table.parentElement.closest('table')) return;
     const [cell, ...rest] = table.querySelector('tr')?.children || [];
-    if (cell && !rest.length && cell.textContent.trim()) {
-      cell.textContent = toBlockName(cell.textContent);
-    }
+    const name = cell && !rest.length ? firstText(cell).trim() : '';
+    if (name) cell.textContent = toBlockName(name);
   });
   // The markdown converter turns .hlx.page, .hlx.live and .aem.page into .aem.live in all live
   // text, link text included; do the same to both sides so the editor's text matches.
