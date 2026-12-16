@@ -1,3 +1,10 @@
+## [1.49.2](https://github.com/adobe/da-live/compare/v1.49.1...v1.49.2) (2026-12-16)
+
+
+### Bug Fixes
+
+* share one config request between da-live and nx2 ([#1897](https://github.com/adobe/da-live/issues/1897)) ([85b534b](https://github.com/adobe/da-live/commit/85b534b95aa2f36279d5dca944e834c1063fc495))
+
 ## [1.49.1](https://github.com/adobe/da-live/compare/v1.49.0...v1.49.1) (2026-12-16)
 
 
