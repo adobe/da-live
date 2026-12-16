@@ -1,3 +1,24 @@
+# [1.50.0](https://github.com/adobe/da-live/compare/v1.49.2...v1.50.0) (2026-12-16)
+
+
+### Features
+
+* show preview/publish/unpublish events in document history ([#1900](https://github.com/adobe/da-live/issues/1900)) ([b93915f](https://github.com/adobe/da-live/commit/b93915f3551d991b40d473735edbcb95f9ff55c7)), closes [#1899](https://github.com/adobe/da-live/issues/1899)
+
+## [1.49.2](https://github.com/adobe/da-live/compare/v1.49.1...v1.49.2) (2026-12-16)
+
+
+### Bug Fixes
+
+* share one config request between da-live and nx2 ([#1897](https://github.com/adobe/da-live/issues/1897)) ([85b534b](https://github.com/adobe/da-live/commit/85b534b95aa2f36279d5dca944e834c1063fc495))
+
+## [1.49.1](https://github.com/adobe/da-live/compare/v1.49.0...v1.49.1) (2026-12-16)
+
+
+### Performance Improvements
+
+* **form:** read only the schema an existing document names ([#1898](https://github.com/adobe/da-live/issues/1898)) ([58c413c](https://github.com/adobe/da-live/commit/58c413cacd61581c02e55f0143e204409509a642))
+
 # [1.49.0](https://github.com/adobe/da-live/compare/v1.48.0...v1.49.0) (2026-12-15)
 
 
