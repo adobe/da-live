@@ -678,6 +678,22 @@ describe('da-preflight document navigation', () => {
       el.remove();
     }
   });
+
+  it('does not evaluate on reconnect while the tools panel is closed', async () => {
+    const { el, runs } = await mount();
+    try {
+      el.remove();
+      closeToolsPanel();
+      hashChange._set(PAGE_B);
+
+      document.body.appendChild(el);
+      await tick();
+
+      expect(runs).to.deep.equal(['/a']);
+    } finally {
+      el.remove();
+    }
+  });
 });
 
 describe('da-preflight evaluation', () => {

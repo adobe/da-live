@@ -64,7 +64,7 @@ class DaPreflight extends LitElement {
     }
     // Subscribe after the first-open run. The panel reports its visibility right away,
     // which must find that run already loading rather than start a second one.
-    this._unsubPanel = subscribePanelVisibility(this._onPanelVisibility);
+    this._unsubscribePanel = subscribePanelVisibility(this._onPanelVisibility);
   }
 
   updated(changed) {
@@ -77,7 +77,8 @@ class DaPreflight extends LitElement {
     super.disconnectedCallback();
     this._unsubHash?.();
     this._unsubRun?.();
-    this._unsubPanel?.();
+    this._unsubscribePanel?.();
+    this._panelOpen = false;
     // Unmounting before a gate settles frees the waiting publish immediately.
     this._cancelGate();
   }
@@ -195,9 +196,11 @@ class DaPreflight extends LitElement {
   async _checkPage({ org, site, path }) {
     const relativePath = path ? path.replace(/^\//, '') : '';
     const pagePath = relativePath ? `${org}/${site}/${relativePath}` : undefined;
-    const branch = await fetchWysiwygBranch({ org, site, path: pagePath }).catch(() => undefined);
-    if (!branch) {
-      const error = new Error('Branch not resolved');
+    let branch;
+    try {
+      branch = await fetchWysiwygBranch({ org, site, path: pagePath });
+    } catch (cause) {
+      const error = new Error('Branch not resolved', { cause });
       error.detail = 'Could not determine the preview branch for this page. Try again.';
       throw error;
     }
