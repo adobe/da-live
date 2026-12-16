@@ -214,7 +214,7 @@ export async function loadFormContext({
     return {
       status: 'blocked',
       blocker: { type: 'load-failed' },
-      ...withBase(details, schemas),
+      ...withBase(details),
     };
   }
   return emptyDocument({ schemas, outdated, details });

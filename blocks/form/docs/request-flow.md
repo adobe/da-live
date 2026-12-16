@@ -82,7 +82,7 @@ A `.json` document (Helix 6) is read as is, without an HTML conversion:
 | Unknown or outdated `schemaName`           | `blocked: missing-schema` / `outdated-schema` | As for HTML |
 | Otherwise                                  | `ready`                     | Editor                 |
 
-An existing document reads only the schema it names; only a new or empty document reads all the schemas of the site, for the picker. The schema list is cached per site, so a schema created after the first load shows after a reload.
+An existing document reads only the schema it names; only a new or empty document reads all the schemas of the site, for the picker. The schema list is cached per site, so a schema created after the first load shows after a reload. Each schema read is cached per site too, except a failed one: opening another document of the same schema, or the picker later, reads that schema no more.
 
 **What's lazy.** `views/editor.js` dynamically imports `array-menu`, `reorder` and the nx2 dialog in `firstUpdated`, which Lit calls after the first render. While the status is `loading`, the editor renders nothing.
 

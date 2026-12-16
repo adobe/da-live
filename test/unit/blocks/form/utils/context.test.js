@@ -369,6 +369,16 @@ describe('loadFormContext', () => {
       });
       expect(openSchemas.calls).to.deep.equal({ all: 0, byName: [] });
     });
+
+    it('blocks with not-form-content, not load-failed, when the schemas fail too', async () => {
+      const result = await loadFormContext({
+        details: validDetails,
+        fetchHtml: htmlOk(docWithContentHtml),
+        openSchemas: schemasFailed(),
+      });
+      expect(result.status).to.equal('blocked');
+      expect(result.blocker.type).to.equal('not-form-content');
+    });
   });
 
   describe('rich text', () => {

@@ -2,8 +2,9 @@ import { validateSchema } from '../../../deps/da-sc-sdk/dist/index.js';
 import { checkHelix6, fetchSourceByPath, listPath } from './da-api.js';
 
 const FORMS_BASE_PATH = '/.da/forms';
-const cache = new Map();
-const listings = new Map();
+const schemasBySite = new Map();
+const schemaFilesBySite = new Map();
+const schemaReadsBySite = new Map();
 
 function cacheKey(owner, repo) {
   if (!owner || !repo) return '';
@@ -94,6 +95,28 @@ async function loadSchemaFile(entry, format, fetch) {
   }
 }
 
+/**
+ * Reads one schema file of a site once and keeps the result in the module cache, so that
+ * documents of the same schema, and a later `loadSchemas`, reuse it. A failed read is not kept,
+ * so the next call reads the file again.
+ * @param {string} key The cache key of the site.
+ * @param {{ name: string, path: string }} entry The schema file.
+ * @param {SchemaFormat} format The schema format of the site.
+ * @param {Function} fetch Gets the source of the file.
+ * @returns {Promise<SchemaResult|undefined>} The result of `loadSchemaFile`.
+ */
+function readSchemaFile(key, entry, format, fetch) {
+  if (!schemaReadsBySite.has(key)) schemaReadsBySite.set(key, new Map());
+  const reads = schemaReadsBySite.get(key);
+  if (!reads.has(entry.name)) {
+    const read = loadSchemaFile(entry, format, fetch);
+    reads.set(entry.name, read);
+    const forget = () => reads.delete(entry.name);
+    read.then((result) => { if (result?.error) forget(); }, forget);
+  }
+  return reads.get(entry.name);
+}
+
 const noSchemas = () => ({ schemas: {}, outdated: new Set() });
 
 /**
@@ -106,9 +129,9 @@ const noSchemas = () => ({ schemas: {}, outdated: new Set() });
  */
 function listSchemaFiles({ owner, repo, list, checkSite }) {
   const key = cacheKey(owner, repo);
-  if (!listings.has(key)) {
+  if (!schemaFilesBySite.has(key)) {
     const path = `/${owner}/${repo}${FORMS_BASE_PATH}/schemas`;
-    listings.set(key, Promise.all([list({ path }), checkSite({ owner, repo })])
+    schemaFilesBySite.set(key, Promise.all([list({ path }), checkSite({ owner, repo })])
       .then(([listed, site]) => {
         if (listed.error || site.error) return { error: listed.error ?? site.error };
         const format = site.hlx6 ? SCHEMA_FORMATS.helix6 : SCHEMA_FORMATS.legacy;
@@ -118,7 +141,7 @@ function listSchemaFiles({ owner, repo, list, checkSite }) {
       })
       .catch((error) => ({ error: error?.message ?? String(error) })));
   }
-  return listings.get(key);
+  return schemaFilesBySite.get(key);
 }
 
 /**
@@ -147,17 +170,19 @@ export async function loadSchemas({
   const key = cacheKey(owner, repo);
   if (!key) return noSchemas();
 
-  if (cache.has(key)) return cache.get(key);
+  if (schemasBySite.has(key)) return schemasBySite.get(key);
 
   const listed = await listSchemaFiles({ owner, repo, list, checkSite });
   if (listed.error) {
     const failed = { ...noSchemas(), error: listed.error };
-    cache.set(key, failed);
+    schemasBySite.set(key, failed);
     return failed;
   }
 
   const { format, entries } = listed;
-  const loaded = await Promise.all(entries.map((entry) => loadSchemaFile(entry, format, fetch)));
+  const loaded = await Promise.all(
+    entries.map((entry) => readSchemaFile(key, entry, format, fetch)),
+  );
 
   const result = noSchemas();
   loaded.forEach((item, i) => {
@@ -166,13 +191,13 @@ export async function loadSchemas({
     else if (item?.schema) result.schemas[name] = item.schema;
   });
 
-  cache.set(key, result);
+  schemasBySite.set(key, result);
   return result;
 }
 
 /**
  * Loads one schema of a site, the one a document names, without reading the other schemas.
- * Uses the schemas of `loadSchemas` when they are already loaded.
+ * Reuses a schema that an earlier call or `loadSchemas` has read.
  * Takes the same options as `loadSchemas`.
  * @param {object} [options]
  * @param {string} [options.name] The schema name of the document, the file name of the schema.
@@ -190,19 +215,12 @@ export async function loadSchemaByName({
   const key = cacheKey(owner, repo);
   if (!key || !name) return {};
 
-  const loaded = cache.get(key);
-  if (loaded) {
-    if (loaded.error) return { error: loaded.error };
-    if (loaded.outdated.has(name)) return { outdated: true };
-    return loaded.schemas[name] ? { schema: loaded.schemas[name] } : {};
-  }
-
   const listed = await listSchemaFiles({ owner, repo, list, checkSite });
   if (listed.error) return { error: listed.error };
 
   const entry = listed.entries.find((item) => item.name === name);
   if (!entry) return {};
-  return (await loadSchemaFile(entry, listed.format, fetch)) ?? {};
+  return (await readSchemaFile(key, entry, listed.format, fetch)) ?? {};
 }
 
 /**

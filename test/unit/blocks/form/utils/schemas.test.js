@@ -529,6 +529,47 @@ describe('loadSchemaByName', () => {
     expect(result).to.deep.equal({ error: 'Could not load source path.' });
   });
 
+  it('reuses an earlier read of the same schema', async () => {
+    const site = uniqueOrgRepo();
+    const list = listOk(entries);
+    const { fetch, paths } = recordingFetch(buildSchemaHtml({ type: 'object' }));
+    await loadByName({ ...site, name: 'product', list, fetch });
+    const result = await loadByName({ ...site, name: 'product', list, fetch });
+    expect(result).to.deep.equal({ schema: { type: 'object' } });
+    expect(paths).to.deep.equal(['/s/product.html']);
+  });
+
+  it('reads the schema again after a failed read', async () => {
+    const site = uniqueOrgRepo();
+    const list = listOk(entries);
+    await loadByName({ ...site, name: 'product', list, fetch: async () => ({ error: 'down' }) });
+    const { fetch, paths } = recordingFetch(buildSchemaHtml({ type: 'object' }));
+    const result = await loadByName({ ...site, name: 'product', list, fetch });
+    expect(result).to.deep.equal({ schema: { type: 'object' } });
+    expect(paths).to.deep.equal(['/s/product.html']);
+  });
+
+  it('lets loadSchemas read only the schemas not read yet', async () => {
+    const site = uniqueOrgRepo();
+    const list = listOk(entries);
+    const checkSite = async () => ({ hlx6: false });
+    const { fetch, paths } = recordingFetch(buildSchemaHtml({ type: 'object' }));
+    await loadSchemaByName({ ...site, name: 'product', list, fetch, checkSite });
+    const { schemas } = await loadSchemas({ ...site, list, fetch, checkSite });
+    expect(Object.keys(schemas)).to.deep.equal(['article', 'product', 'event']);
+    expect(paths).to.deep.equal(['/s/product.html', '/s/article.html', '/s/event.html']);
+  });
+
+  it('finds no schema for a name of an object property, after loadSchemas', async () => {
+    const site = uniqueOrgRepo();
+    const list = listOk(entries);
+    const checkSite = async () => ({ hlx6: false });
+    const { fetch } = recordingFetch(buildSchemaHtml({ type: 'object' }));
+    await loadSchemas({ ...site, list, fetch, checkSite });
+    const result = await loadSchemaByName({ ...site, name: 'toString', list, fetch, checkSite });
+    expect(result).to.deep.equal({});
+  });
+
   it('uses the schemas loadSchemas already loaded, without a read', async () => {
     const site = uniqueOrgRepo();
     const list = listOk(entries);
@@ -553,22 +594,33 @@ describe('loadSchemaByName', () => {
 });
 
 describe('openSiteSchemas', () => {
-  it('lists the schema folder once, for the document and for the picker', async () => {
-    let listCalls = 0;
+  const countingList = () => {
     const list = async () => {
-      listCalls += 1;
+      list.calls += 1;
       return { json: [{ name: 'project', ext: 'html', path: '/p.html' }] };
     };
-    const site = openSiteSchemas({
-      ...uniqueOrgRepo(),
-      list,
-      fetch: async () => ({ html: buildSchemaHtml({ type: 'object' }) }),
-      checkSite: async () => ({ hlx6: false }),
-    });
-    expect(listCalls).to.equal(1);
+    list.calls = 0;
+    return list;
+  };
+  const open = (list) => openSiteSchemas({
+    ...uniqueOrgRepo(),
+    list,
+    fetch: async () => ({ html: buildSchemaHtml({ type: 'object' }) }),
+    checkSite: async () => ({ hlx6: false }),
+  });
 
-    expect(await site.byName('project')).to.deep.equal({ schema: { type: 'object' } });
-    expect(Object.keys((await site.all()).schemas)).to.deep.equal(['project']);
-    expect(listCalls).to.equal(1);
+  it('starts to list the schema folder right away', () => {
+    const list = countingList();
+    open(list);
+    expect(list.calls).to.equal(1);
+  });
+
+  it('shares the list between the document and the picker', async () => {
+    const list = countingList();
+    const site = open(list);
+    const [named, all] = await Promise.all([site.byName('project'), site.all()]);
+    expect(named).to.deep.equal({ schema: { type: 'object' } });
+    expect(Object.keys(all.schemas)).to.deep.equal(['project']);
+    expect(list.calls).to.equal(1);
   });
 });
