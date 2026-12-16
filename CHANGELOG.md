@@ -1,3 +1,10 @@
+## [1.49.1](https://github.com/adobe/da-live/compare/v1.49.0...v1.49.1) (2026-12-16)
+
+
+### Performance Improvements
+
+* **form:** read only the schema an existing document names ([#1898](https://github.com/adobe/da-live/issues/1898)) ([58c413c](https://github.com/adobe/da-live/commit/58c413cacd61581c02e55f0143e204409509a642))
+
 # [1.49.0](https://github.com/adobe/da-live/compare/v1.48.0...v1.49.0) (2026-12-15)
 
 
