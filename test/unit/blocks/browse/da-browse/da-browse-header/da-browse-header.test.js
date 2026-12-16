@@ -125,7 +125,7 @@ describe('da-browse-header', () => {
     expect(settingsLabels()).to.include('Configuration');
     expect(calls).to.not.include('https://admin.da.live/config/hdr-hlx6-sites/writable/');
     expect(calls).to.not.include('https://admin.da.live/config/hdr-hlx6-sites/readonly/');
-    expect(calls.filter((url) => url.endsWith('/config.json'))).to.have.lengthOf(2);
+    expect(calls.filter((url) => url.endsWith('/config.json?aggregated=true'))).to.have.lengthOf(2);
   });
 
   it('ignores a previous site permission check that finishes after navigation', async () => {

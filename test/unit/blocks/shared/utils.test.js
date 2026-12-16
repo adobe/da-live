@@ -17,7 +17,12 @@ import {
   fetchDaConfigs,
   fetchConfigBusOptions,
   canEditOrgConfig,
-  getSettingsAccess,
+  canReadOrgConfig,
+  canReadSiteConfig,
+  canEditSiteConfig,
+  canReadAccessPolicy,
+  canEditAccessPolicy,
+  canAdministerAccessPolicy,
   getConfigPermissions,
   getAuthToken,
   isValidHref,
@@ -1237,18 +1242,28 @@ describe('fetchDaConfigs', () => {
   });
 });
 
-describe('getSettingsAccess', () => {
+describe('configuration access checks', () => {
   let savedFetch;
+  let calls;
   beforeEach(() => {
     savedFetch = window.fetch;
     window.localStorage.removeItem('nx-ims');
+    calls = [];
   });
   afterEach(() => { window.fetch = savedFetch; });
 
-  const noAccess = { configuration: false, permissions: false };
-  const both = { configuration: true, permissions: true };
+  const checks = (org, site) => Promise.all([
+    canReadOrgConfig(org),
+    canEditOrgConfig(org),
+    canReadSiteConfig(org, site),
+    canEditSiteConfig(org, site),
+    canReadAccessPolicy(org, site),
+    canEditAccessPolicy(org, site),
+    canAdministerAccessPolicy(org, site),
+  ]);
   const mockDa = (orgResponse, siteResponse = orgResponse) => {
     window.fetch = async (url) => {
+      calls.push(String(url));
       if (String(url).includes('/ping/')) return new Response('');
       const { status, actions } = String(url).endsWith('/site/') ? siteResponse : orgResponse;
       return new Response(status === 200 ? '{}' : '', {
@@ -1258,191 +1273,168 @@ describe('getSettingsAccess', () => {
     };
   };
 
-  it('offers both apps to DA org readers and writers', async () => {
+  it('distinguishes DA config readers from writers', async () => {
     mockDa({ status: 200, actions: 'read' });
-    expect(await getSettingsAccess('menu-org-read')).to.deep.equal(both);
+    expect(await checks('cap-org-read', 'site')).to.deep.equal([true, false, true, false, true, false, false]);
     mockDa({ status: 200, actions: 'read,write' });
-    expect(await getSettingsAccess('menu-org-write')).to.deep.equal(both);
+    expect(await checks('cap-org-write', 'site')).to.deep.equal([true, true, true, true, true, true, true]);
   });
 
-  it('checks site-config access separately from org-owned permissions', async () => {
+  it('keeps DA site editing independent of org config and org-owned policy editing', async () => {
     mockDa({ status: 200, actions: 'read' }, { status: 200, actions: 'read,write' });
-    expect(await getSettingsAccess('menu-site-write', 'site')).to.deep.equal(both);
+    expect(await checks('cap-site-write', 'site')).to.deep.equal([true, false, true, true, true, false, false]);
+    expect(calls.filter((url) => !url.includes('/ping/'))).to.have.lengthOf(2);
 
     mockDa({ status: 403 }, { status: 200, actions: 'read' });
-    expect(await getSettingsAccess('menu-site-only', 'site')).to.deep.equal({ configuration: true, permissions: false });
+    expect(await checks('cap-site-only', 'site')).to.deep.equal([false, false, true, false, false, false, false]);
 
     mockDa({ status: 200, actions: 'read' }, { status: 403 });
-    expect(await getSettingsAccess('menu-site-denied', 'site')).to.deep.equal({ configuration: false, permissions: true });
+    expect(await checks('cap-site-denied', 'site')).to.deep.equal([true, false, false, false, true, false, false]);
   });
 
   it('uses server action headers when a DA config does not exist yet', async () => {
     mockDa({ status: 404, actions: 'read' });
-    expect(await getSettingsAccess('menu-missing-read')).to.deep.equal(both);
+    expect(await checks('cap-missing-read', 'site')).to.deep.equal([true, false, true, false, true, false, false]);
     mockDa({ status: 404, actions: 'write' });
-    expect(await getSettingsAccess('menu-missing-write')).to.deep.equal(both);
+    expect(await checks('cap-missing-write', 'site')).to.deep.equal([true, true, true, true, true, true, true]);
     mockDa({ status: 404 });
-    expect(await getSettingsAccess('menu-missing-no-actions')).to.deep.equal(noAccess);
+    expect(await checks('cap-missing-no-actions', 'site')).to.deep.equal(Array(7).fill(false));
   });
 
-  it('does not let a failed org lookup hide an accessible DA site config', async () => {
+  it('does not assume write access from a successful DA response with no action hints', async () => {
+    mockDa({ status: 200 });
+    expect(await checks('cap-no-actions', 'site')).to.deep.equal([true, false, true, false, true, false, false]);
+  });
+
+  it('keeps DA scopes independent when either config lookup fails', async () => {
     mockDa({ status: 500 }, { status: 200, actions: 'read' });
-    expect(await getSettingsAccess('menu-org-error', 'site')).to.deep.equal({ configuration: true, permissions: false });
+    expect(await checks('cap-org-error', 'site')).to.deep.equal([false, false, true, false, false, false, false]);
+    mockDa({ status: 200, actions: 'read' }, { status: 500 });
+    expect(await checks('cap-site-error', 'site')).to.deep.equal([true, false, false, false, true, false, false]);
   });
 
-  const mockHlx6 = (body, status = 200) => {
-    const calls = [];
+  const mockHlx6 = (config, profile = { email: 'user@example.com' }, status = 200) => {
     window.fetch = async (url) => {
       calls.push(String(url));
       if (String(url).includes('/ping/')) {
         return new Response('', { headers: { 'x-api-upgrade-available': 'true' } });
       }
-      return new Response(body, { status });
+      if (String(url).includes('/profile?')) return new Response(JSON.stringify({ profile }));
+      if (String(url).startsWith(DA_ORIGIN)) {
+        return new Response('{}', { headers: { 'x-da-actions': '/x=read' } });
+      }
+      return new Response(typeof config === 'string' ? config : JSON.stringify(config), { status });
     };
-    return calls;
   };
+  const policy = (admin) => ({ access: { admin } });
+  const siteChecks = (org) => Promise.all([
+    canReadSiteConfig(org, 'site'),
+    canEditSiteConfig(org, 'site'),
+    canReadAccessPolicy(org, 'site'),
+    canEditAccessPolicy(org, 'site'),
+    canAdministerAccessPolicy(org, 'site'),
+  ]);
 
-  it('offers only Configuration for an hlx6 redacted read, without trusting fake write access', async () => {
-    const calls = mockHlx6(JSON.stringify({ code: {}, content: {}, version: 1 }));
-    expect(await getSettingsAccess('menu-hlx6-author', 'site')).to.deep.equal({ configuration: true, permissions: false });
+  it('allows hlx6 redacted reads but never trusts the adapter fake write flag', async () => {
+    mockHlx6({ code: {}, content: {}, editor: {}, version: 1 });
+    expect(await siteChecks('cap-hlx6-reader')).to.deep.equal([true, false, false, false, false]);
     expect(calls).to.deep.equal([
-      'https://admin.hlx.page/ping/menu-hlx6-author/site',
-      'https://api.aem.live/menu-hlx6-author/sites/site/config.json',
+      'https://admin.hlx.page/ping/cap-hlx6-reader/site',
+      'https://api.aem.live/cap-hlx6-reader/sites/site/config.json?aggregated=true',
     ]);
   });
 
-  it('offers both apps when the hlx6 administrative policy is actually returned', async () => {
-    mockHlx6(JSON.stringify({ access: { admin: { role: { config_admin: ['user@example.com'] } } } }));
-    expect(await getSettingsAccess('menu-hlx6-config-admin', 'site')).to.deep.equal(both);
-    mockHlx6(JSON.stringify({ access: { admin: {} } }));
-    expect(await getSettingsAccess('menu-hlx6-empty-policy', 'site')).to.deep.equal(both);
-    mockHlx6(JSON.stringify({ access: {} }));
-    expect(await getSettingsAccess('menu-hlx6-redacted-policy', 'site')).to.deep.equal({ configuration: true, permissions: false });
+  it('separates Config Admin edits from protected Admin-policy changes', async () => {
+    mockHlx6(policy({ role: { config_admin: ['user@example.com'] } }));
+    expect(await checks('cap-hlx6-config-admin', 'site')).to.deep.equal([true, false, true, true, true, true, false]);
+    expect(calls.filter((url) => url.includes('/profile?'))).to.have.lengthOf(1);
+    mockHlx6(policy({ role: { admin: ['user@example.com'] } }));
+    expect(await siteChecks('cap-hlx6-admin')).to.deep.equal([true, true, true, true, true]);
   });
 
-  it('hides both apps on denied, missing, failed, or invalid hlx6 config responses', async () => {
-    mockHlx6('{}', 403);
-    expect(await getSettingsAccess('menu-hlx6-denied', 'site')).to.deep.equal(noAccess);
-    mockHlx6('', 404);
-    expect(await getSettingsAccess('menu-hlx6-missing', 'site')).to.deep.equal(noAccess);
-    mockHlx6('', 500);
-    expect(await getSettingsAccess('menu-hlx6-error', 'site')).to.deep.equal(noAccess);
-    mockHlx6('not json');
-    expect(await getSettingsAccess('menu-hlx6-invalid', 'site')).to.deep.equal(noAccess);
-    mockHlx6('null');
-    expect(await getSettingsAccess('menu-hlx6-null', 'site')).to.deep.equal(noAccess);
+  it('requires the current user to match, not just a readable policy or another admin', async () => {
+    mockHlx6(policy({ role: { admin: ['other@example.com'], config: ['user@example.com'] } }));
+    expect(await siteChecks('cap-hlx6-other-admin')).to.deep.equal([true, false, true, false, false]);
+    mockHlx6(policy({}));
+    expect(await siteChecks('cap-hlx6-empty-policy')).to.deep.equal([true, false, true, false, false]);
+    mockHlx6({ access: {} });
+    expect(await siteChecks('cap-hlx6-redacted-policy')).to.deep.equal([true, false, false, false, false]);
   });
 
-  it('handles a failed upgrade probe and skips all requests without an org', async () => {
+  it('resolves case-insensitive identities, groups and wildcard assignments from the merged policy', async () => {
+    const fixtures = [
+      [{ role: { config_admin: 'USER@EXAMPLE.COM' } }, { email: 'user@example.com' }],
+      [{ role: { config_admin: ['group-id'] } }, { email: 'user@example.com', imsGroups: ['GROUP-ID'] }],
+      [{ role: { config_admin: ['ims-user-id'] } }, { user_id: 'IMS-USER-ID' }],
+      [{ role: { config_admin: ['preferred-id'] } }, { preferred_username: 'preferred-id' }],
+      [{ role: { config_admin: ['*@example.com'] } }, { email: 'user@example.com' }],
+      [{ role: { config_admin: ['*'] } }, { email: 'user@example.com' }],
+    ];
+    for (const [admin, profile] of fixtures) {
+      mockHlx6(policy(admin), profile);
+      // eslint-disable-next-line no-await-in-loop
+      expect(await canEditSiteConfig('cap-hlx6-identities', 'site')).to.be.true;
+    }
+  });
+
+  it('supports default roles without letting configured or content-only grants become config writes', async () => {
+    mockHlx6(policy({ defaultRole: ['config_admin'] }));
+    expect(await canEditSiteConfig('cap-hlx6-default', 'site')).to.be.true;
+    mockHlx6(policy({}), { email: 'user@example.com', defaultRole: 'config_admin' });
+    expect(await canEditSiteConfig('cap-hlx6-profile-default', 'site')).to.be.true;
+    mockHlx6(policy({ defaultRole: 'config_admin', role: { author: ['user@example.com'] } }));
+    expect(await canEditSiteConfig('cap-hlx6-mapped-author', 'site')).to.be.false;
+    mockHlx6(policy({
+      defaultRole: 'config_admin',
+      acl: { content: { paths: ['/**'], role: { config_admin: ['user@example.com'] } } },
+    }));
+    expect(await canEditSiteConfig('cap-hlx6-content-grants', 'site')).to.be.false;
+  });
+
+  it('rechecks after role changes instead of caching an earlier write grant', async () => {
+    mockHlx6(policy({ role: { config_admin: ['user@example.com'] } }));
+    expect(await canEditSiteConfig('cap-hlx6-role-change', 'site')).to.be.true;
+    mockHlx6({ code: {}, content: {} });
+    expect(await canEditSiteConfig('cap-hlx6-role-change', 'site')).to.be.false;
+  });
+
+  it('fails closed and logs unexpected config or identity failures', async () => {
+    const warn = sinon.stub(console, 'warn');
+    try {
+      for (const [body, status] of [['{}', 401], ['', 403], ['', 404], ['', 500], ['not json', 200], ['null', 200]]) {
+        mockHlx6(body, undefined, status);
+        // eslint-disable-next-line no-await-in-loop
+        expect(await siteChecks('cap-hlx6-failure')).to.deep.equal(Array(5).fill(false));
+      }
+      mockHlx6(policy({ role: { config_admin: ['*'] } }), null);
+      expect(await canEditSiteConfig('cap-hlx6-no-profile', 'site')).to.be.false;
+      mockHlx6(policy({ role: { config_admin: ['*'] } }), {});
+      expect(await canEditSiteConfig('cap-hlx6-no-identity', 'site')).to.be.false;
+      mockHlx6(policy({ role: { config_admin: ['user@example.com'] } }), { email: 'user@example.com', imsGroups: 'invalid' });
+      expect(await canEditSiteConfig('cap-hlx6-invalid-groups', 'site')).to.be.false;
+      mockHlx6(policy({ role: ['config_admin'] }));
+      expect(await canEditSiteConfig('cap-hlx6-invalid-roles', 'site')).to.be.false;
+      expect(warn.called).to.be.true;
+    } finally {
+      warn.restore();
+    }
+  });
+
+  it('does not let a failed identity lookup remove confirmed read access', async () => {
+    mockHlx6(policy({ role: { config_admin: ['user@example.com'] } }));
+    const mock = window.fetch;
+    window.fetch = (url) => (String(url).includes('/profile?') ? Promise.reject(new Error('offline')) : mock(url));
+    expect(await siteChecks('cap-hlx6-profile-error')).to.deep.equal([true, false, true, false, false]);
+  });
+
+  it('handles a failed probe, skips requests without an org, and requires a site for site checks', async () => {
     const fetch = sinon.stub().rejects(new Error('offline'));
     window.fetch = fetch;
-    expect(await getSettingsAccess('menu-probe-error', 'site')).to.deep.equal(noAccess);
+    expect(await canEditSiteConfig('cap-probe-error', 'site')).to.be.false;
     fetch.resetHistory();
-    expect(await getSettingsAccess('')).to.deep.equal(noAccess);
+    expect(await checks('', 'site')).to.deep.equal(Array(7).fill(false));
+    expect(await canReadSiteConfig('org')).to.be.false;
     expect(fetch.called).to.be.false;
-  });
-});
-
-describe('canEditOrgConfig', () => {
-  let savedFetch;
-  beforeEach(() => {
-    savedFetch = window.fetch;
-    window.localStorage.removeItem('nx-ims');
-  });
-  afterEach(() => { window.fetch = savedFetch; });
-
-  const mockActions = (actions) => {
-    window.fetch = async (url) => {
-      if (String(url).includes('/ping/')) return new Response('', { status: 200 });
-      return new Response(JSON.stringify({ data: [] }), {
-        status: 200,
-        headers: { 'X-da-actions': `/x=${actions}` },
-      });
-    };
-  };
-
-  it('is true when the org config grants write', async () => {
-    mockActions('read,write');
-    expect(await canEditOrgConfig('settings-write')).to.be.true;
-  });
-
-  it('is false when the org config grants only read', async () => {
-    mockActions('read');
-    expect(await canEditOrgConfig('settings-read')).to.be.false;
-  });
-
-  it('is false when the config fetch fails without an x-da-actions header', async () => {
-    window.fetch = async (url) => {
-      if (String(url).includes('/ping/')) return new Response('', { status: 200 });
-      return new Response('', { status: 500 });
-    };
-    expect(await canEditOrgConfig('settings-500')).to.be.false;
-    window.fetch = async (url) => {
-      if (String(url).includes('/ping/')) return new Response('', { status: 200 });
-      return new Response('', { status: 403 });
-    };
-    expect(await canEditOrgConfig('settings-403')).to.be.false;
-  });
-
-  it('trusts the header on 404 (org without a config yet)', async () => {
-    window.fetch = async (url) => {
-      if (String(url).includes('/ping/')) return new Response('', { status: 200 });
-      return new Response('', { status: 404, headers: { 'X-da-actions': '/x=read,write' } });
-    };
-    expect(await canEditOrgConfig('settings-404')).to.be.true;
-  });
-
-  it('checks hlx6 site-config write access, not the legacy org or site config', async () => {
-    const org = 'settings-hlx6-write';
-    const site = 'site';
-    const calls = [];
-    window.fetch = async (url) => {
-      calls.push(String(url));
-      if (String(url).includes('/ping/')) {
-        return new Response('', { headers: { 'x-api-upgrade-available': 'true' } });
-      }
-      return new Response(JSON.stringify({ config: [] }), { headers: { 'X-da-actions': '/x=read,write' } });
-    };
-
-    expect(await canEditOrgConfig(org, site)).to.be.true;
-    expect(calls.filter((url) => url.includes('/config/editor/da.json'))).to.deep.equal([
-      `https://api.aem.live/${org}/sites/${site}/config/editor/da.json`,
-    ]);
-    expect(calls).to.not.include(`${DA_ORIGIN}/config/${org}/${site}/`);
-  });
-
-  it('does not offer permissions when the hlx6 site config denies access', async () => {
-    const calls = [];
-    window.fetch = async (url) => {
-      calls.push(String(url));
-      if (String(url).includes('/ping/')) {
-        return new Response('', { headers: { 'x-api-upgrade-available': 'true' } });
-      }
-      return new Response('', { status: 403 });
-    };
-
-    expect(await canEditOrgConfig('settings-hlx6-denied', 'site')).to.be.false;
-    expect(calls).to.not.include(`${DA_ORIGIN}/config/settings-hlx6-denied/site/`);
-  });
-
-  it('is false when the config fetch throws', async () => {
-    window.fetch = async () => { throw new Error('offline'); };
-    expect(await canEditOrgConfig('settings-throw')).to.be.false;
-  });
-
-  it('is false when the site upgrade probe fails', async () => {
-    window.fetch = async () => { throw new Error('offline'); };
-    expect(await canEditOrgConfig('settings-probe-throw', 'site')).to.be.false;
-  });
-
-  it('is false without an org, without fetching', async () => {
-    let called = false;
-    window.fetch = async () => {
-      called = true;
-      return new Response('');
-    };
-    expect(await canEditOrgConfig('')).to.be.false;
-    expect(called).to.be.false;
   });
 });
 

@@ -1,6 +1,6 @@
 import { LitElement, html, nothing } from 'da-lit';
 import { getNx, getNx2 } from '../../../../scripts/utils.js';
-import { getSettingsAccess } from '../../../shared/utils.js';
+import { canReadOrgConfig, canReadSiteConfig, canReadAccessPolicy } from '../../../shared/utils.js';
 import { getSettingsMenuItems } from '../shared/settings-menu.js';
 
 await import(`${getNx()}/blocks/shared/switch/switch.js`);
@@ -47,9 +47,12 @@ export default class DaBrowseHeader extends LitElement {
     const previous = changed.get('details');
     if (org === previous?.org && site === previous?.site) return;
     this._settingsAccess = {};
-    this._settingsCheck = getSettingsAccess(org, site).then((access) => {
+    this._settingsCheck = Promise.all([
+      site ? canReadSiteConfig(org, site) : canReadOrgConfig(org),
+      canReadAccessPolicy(org, site),
+    ]).then(([configuration, permissions]) => {
       if (this.details?.org === org && this.details?.site === site) {
-        this._settingsAccess = access;
+        this._settingsAccess = { configuration, permissions };
       }
     });
   }

@@ -1,6 +1,16 @@
 import { DA_ORIGIN, CON_ORIGIN, DA_ETC_ORIGIN, getLivePreviewUrl, AEM_ORIGIN } from './constants.js';
 import { getNx, getNx2, getNx2Api } from '../../scripts/utils.js';
 
+export {
+  canReadOrgConfig,
+  canEditOrgConfig,
+  canReadSiteConfig,
+  canEditSiteConfig,
+  canReadAccessPolicy,
+  canEditAccessPolicy,
+  canAdministerAccessPolicy,
+} from './config-access.js';
+
 const DA_ORIGINS = ['https://da.live', 'https://da.page', 'https://admin.da.live', 'https://admin.da.page', 'https://stage-admin.da.live', 'https://content.da.live', 'http://localhost:8787'];
 const AEM_API_ORIGIN = 'https://api.aem.live';
 const AEM_ORIGINS = ['https://admin.hlx.page', 'https://admin.aem.live', AEM_API_ORIGIN];
@@ -515,74 +525,6 @@ export const fetchConfigBusOptions = (() => {
     return inFlight[path];
   };
 })();
-
-/**
- * Resolves menu visibility, not editability. DA permission rules belong to the org;
- * hlx6 redacted config reads may omit the administrative policy entirely.
- */
-export async function getSettingsAccess(org, site) {
-  const noAccess = { configuration: false, permissions: false };
-  if (!org) return noAccess;
-
-  try {
-    const api = await getNx2Api();
-    const checkResponse = (resp) => {
-      if (!resp || (!resp.ok && ![401, 403, 404].includes(resp.status))) {
-        throw new Error(`Could not read configuration (${resp?.status ?? 'no response'})`);
-      }
-      return resp;
-    };
-    if (site && await api.isHlx6(org, site)) {
-      const resp = checkResponse(await api.daFetch({ url: `${AEM_API_ORIGIN}/${org}/sites/${site}/config.json` }));
-      if (!resp.ok) return noAccess;
-      const config = await resp.json();
-      if (!config || typeof config !== 'object' || Array.isArray(config)) {
-        throw new TypeError('Invalid site configuration response');
-      }
-      return {
-        configuration: true,
-        permissions: !!config.access && Object.hasOwn(config.access, 'admin'),
-      };
-    }
-
-    const canRead = async (scopeSite) => {
-      try {
-        const resp = checkResponse(await api.config.get({ org, site: scopeSite }));
-        if (resp.ok) return true;
-        const actions = resp.headers.get('x-da-actions')?.split('=').pop().split(',');
-        return resp.status === 404 && !!actions?.some((action) => ['read', 'write'].includes(action));
-      } catch (error) {
-        // eslint-disable-next-line no-console
-        console.warn('Could not check config access', error);
-        return false;
-      }
-    };
-    const [orgRead, siteRead] = await Promise.all([
-      canRead(),
-      site ? canRead(site) : null,
-    ]);
-    return { configuration: site ? siteRead : orgRead, permissions: orgRead };
-  } catch (error) {
-    // eslint-disable-next-line no-console
-    console.warn('Could not check settings access', error);
-    return noAccess;
-  }
-}
-
-/** Checks legacy org-config or hlx6 site-config write access. */
-export async function canEditOrgConfig(org, site) {
-  try {
-    const hlx6 = site && await getNx2Api().then(({ isHlx6 }) => isHlx6(org, site));
-    const configs = fetchDaConfigs({ org, site: hlx6 ? site : undefined });
-    const config = await configs[hlx6 ? 1 : 0];
-    if (config?.error && config.status !== 404) return false;
-    return !!getConfigPermissions(config)?.includes('write');
-  } catch (error) {
-    // eslint-disable-next-line no-console
-    console.warn('Could not check config permissions', error);
-    return false;
-  }
-}
 
 export const getSidekickConfig = (() => {
   const configCache = {};
