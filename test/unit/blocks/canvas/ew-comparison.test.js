@@ -706,6 +706,24 @@ describe('comparison content normalization', () => {
     expect(multi).to.include('<td><ul><li>C</li></ul></td>');
   });
 
+  it('matches editor list items with live list items', async () => {
+    const { buildCompareDom } = await import('../../../../blocks/shared/version/compare.js');
+    // Live markdown renders item text directly, with line breaks between the items
+    const live = '<ul>\n<li><strong>4.8/5</strong> from reviews</li>\n<li>Returns</li>\n</ul>\n<ol>\n<li>First</li>\n</ol>';
+    const editor = '<ul><li><p><strong>4.8/5</strong> from reviews</p></li><li><p>Returns</p></li></ul><ol><li><p>First</p></li></ol>';
+    expect(comparison.normalizeComparisonHtml(editor, page)).to.include('<li><strong>4.8/5</strong> from reviews</li>');
+    const { dom } = await buildCompareDom({
+      htmlA: comparison.normalizeComparisonHtml(live, page),
+      htmlB: comparison.normalizeComparisonHtml(editor, page),
+      closeOnOutsideClick: false,
+    });
+    expect(dom.querySelectorAll('ins, del').length).to.equal(0);
+    // Multi-paragraph items and items with nested lists are left untouched
+    const multi = comparison.normalizeComparisonHtml('<ul><li><p>A</p><p>B</p></li><li><p>C</p><ul><li>D</li></ul></li></ul>', page);
+    expect(multi).to.include('<li><p>A</p><p>B</p></li>');
+    expect(multi).to.include('<li><p>C</p><ul><li>D</li></ul></li>');
+  });
+
   it('loads delivered markdown using the shared API and treats only live 404 as an empty baseline', async () => {
     expect(comparison.readDeliveredContent).to.be.a('function');
     const calls = [];
