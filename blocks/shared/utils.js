@@ -371,9 +371,66 @@ export async function checkLockdownImages(owner) {
   }
 }
 
+// Used until the deployed nx2 exports getConfigPermissions; remove once it does.
+const localDaConfig = (() => {
+  const configCache = {};
+  const configPermissions = new WeakMap();
+
+  const fetchConfig = async (org, site) => {
+    const { config: configApi } = await getNx2Api();
+    const error = `Error loading ${site ? `/${org}/${site}` : `/${org}`}`;
+    let resp;
+    try {
+      resp = await configApi.get({ org, site });
+    } catch (e) {
+      if (e instanceof TypeError) return { error, status: 0 };
+      throw e;
+    }
+    let result;
+    if (!resp.ok) {
+      result = { error, status: resp.status };
+    } else {
+      try {
+        result = await resp.json();
+      } catch (e) {
+        if (!(e instanceof SyntaxError)) throw e;
+        result = { error, status: resp.status };
+      }
+    }
+    if (result && typeof result === 'object') configPermissions.set(result, resp.permissions);
+    return result;
+  };
+
+  const cacheConfig = (key, org, site) => {
+    configCache[key] ??= fetchConfig(org, site).then(
+      (result) => {
+        if (result?.error) delete configCache[key];
+        return result;
+      },
+      (e) => {
+        delete configCache[key];
+        throw e;
+      },
+    );
+    return configCache[key];
+  };
+
+  return {
+    getConfigPermissions: (json) => (json && typeof json === 'object' ? configPermissions.get(json) : undefined),
+    fetchDaConfigs: ({ org, site }) => {
+      const configs = [cacheConfig(`/${org}`, org)];
+      if (site) configs.push(cacheConfig(`/${org}/${site}`, org, site));
+      return configs;
+    },
+  };
+})();
+
 let nx2DaConfig;
 const loadNx2DaConfig = async () => {
-  nx2DaConfig ??= await import(`${getNx2()}/utils/daConfig.js`);
+  if (!nx2DaConfig) {
+    const nx2 = await import(`${getNx2()}/utils/daConfig.js`);
+    nx2DaConfig = typeof nx2.getConfigPermissions === 'function' ? nx2 : localDaConfig;
+  }
   return nx2DaConfig;
 };
 
