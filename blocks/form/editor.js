@@ -8,6 +8,7 @@ import { checkHelix6 } from './utils/da-api.js';
 import { syncDeliveryUrlMetas } from './utils/delivery-metas.js';
 import { attachPersistence, htmlSerializer, serializeJson } from './utils/persistence.js';
 import { loadPreviewOrigin } from './utils/preview.js';
+import { SPLIT, loadSplit, saveSplit, splitAfterKey, splitAtPointer } from './utils/split.js';
 import { detailsFromContext } from './utils/source.js';
 import { addRecentFile } from '../shared/recent-files.js';
 import { NAV_ORIGIN, VIEW, formEvents } from './events.js';
@@ -89,12 +90,14 @@ class Form extends LitElement {
     _previewOrigin: { state: true },
     _view: { state: true },
     _previews: { state: true },
+    _split: { state: true },
   };
 
   constructor() {
     super();
     this._view = VIEW.CONTENT;
     this._previews = [];
+    this._split = loadSplit();
   }
 
   /**
@@ -108,6 +111,42 @@ class Form extends LitElement {
     if (!known || this._context?.status !== 'ready') return;
     this._view = view;
   }
+
+  /**
+   * Resizes the split view while the author drags the separator. Pointer capture keeps the
+   * drag on the separator even over the preview frame, which would otherwise take the events.
+   * @param {PointerEvent} event The press on the separator.
+   */
+  _onSplitPointerDown = (event) => {
+    if (event.button !== 0) return;
+    event.preventDefault();
+    const handle = event.currentTarget;
+    const workspace = handle.parentElement;
+    const rect = workspace.getBoundingClientRect();
+    handle.setPointerCapture(event.pointerId);
+    workspace.toggleAttribute('data-resizing', true);
+    const move = (e) => { this._split = splitAtPointer(e.clientX, rect); };
+    handle.addEventListener('pointermove', move);
+    handle.addEventListener('lostpointercapture', () => {
+      handle.removeEventListener('pointermove', move);
+      workspace.removeAttribute('data-resizing');
+      saveSplit(this._split);
+    }, { once: true });
+  };
+
+  /** Resizes the split view with the arrow keys, Home and End; Enter restores half and half. */
+  _onSplitKeyDown = (event) => {
+    const split = splitAfterKey(event.key, this._split);
+    if (split === null) return;
+    event.preventDefault();
+    this._split = split;
+    saveSplit(split);
+  };
+
+  _onSplitReset = () => {
+    this._split = SPLIT.initial;
+    saveSplit(SPLIT.initial);
+  };
 
   /** The preview extension shown as `view`, if any. */
   _findPreview(view) {
@@ -654,11 +693,14 @@ class Form extends LitElement {
 
     const preview = this._findPreview(this._view);
     let side = nothing;
+    let sideLabel = '';
     if (this._view === VIEW.JSON) {
+      sideLabel = 'JSON preview';
       side = html`<section class="ew-form-side-pane ew-form-json-pane" aria-label="JSON preview">
         <ew-form-preview .state=${this._state}></ew-form-preview>
       </section>`;
     } else if (preview) {
+      sideLabel = preview.ext.title;
       side = html`<section class="ew-form-side-pane ew-form-extension-pane"
         aria-label=${preview.ext.title}>
         <ew-panel-extension .extension=${preview.ext} .connect=${preview.connect}>
@@ -667,8 +709,16 @@ class Form extends LitElement {
     }
 
     return html`
-      <div class="ew-form-workspace" data-view=${preview ? 'extension' : this._view}>
+      <div class="ew-form-workspace" data-view=${preview ? 'extension' : this._view}
+        style=${side === nothing ? '' : `--ew-form-split: ${this._split}%`}>
         ${side}
+        ${side === nothing ? nothing : html`<div class="ew-form-split-handle" role="separator"
+          tabindex="0" aria-orientation="vertical" aria-label=${`Resize ${sideLabel}`}
+          aria-valuemin=${SPLIT.min} aria-valuemax=${SPLIT.max} aria-valuenow=${this._split}
+          aria-valuetext=${`${sideLabel} ${this._split}% wide`}
+          title="Drag to resize, double-click to reset"
+          @pointerdown=${this._onSplitPointerDown} @keydown=${this._onSplitKeyDown}
+          @dblclick=${this._onSplitReset}></div>`}
         <div class="ew-form-content">
           <div class="ew-form-wrapper">
             <div class="ew-form-pane">

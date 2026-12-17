@@ -59,7 +59,7 @@
    own. The content view keeps the single scroll of the form block. */
 .ew-form-workspace:not([data-view='content']) {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: minmax(0, var(--ew-form-split, 50%)) auto minmax(0, 1fr);
   height: 100%;
   overflow: hidden;
 }
@@ -70,8 +70,47 @@
   overflow: auto;
 }
 
-.ew-form-workspace:not([data-view='content']) > .ew-form-content {
-  border-inline-start: 1px solid var(--s2-gray-200);
+/* The separator between the panes: a 1px line with a wider grab area that overlaps both. */
+.ew-form-split-handle {
+  position: relative;
+  z-index: 1;
+  width: 9px;
+  margin-inline: -4px;
+  cursor: col-resize;
+  touch-action: none;
+  background: linear-gradient(var(--s2-gray-200), var(--s2-gray-200)) center / 1px 100% no-repeat;
+}
+
+.ew-form-split-handle::after {
+  content: '';
+  position: absolute;
+  inset: 50% auto auto 50%;
+  width: 4px;
+  height: 32px;
+  border-radius: 2px;
+  background: var(--s2-gray-400);
+  transform: translate(-50%, -50%);
+}
+
+.ew-form-split-handle:focus-visible {
+  outline: 2px solid var(--s2-blue-800);
+  outline-offset: -2px;
+  border-radius: 4px;
+}
+
+.ew-form-split-handle:hover::after,
+.ew-form-workspace[data-resizing] > .ew-form-split-handle::after {
+  background: var(--s2-gray-600);
+}
+
+/* While dragging, the panes (and the preview frame) must not take the pointer or select text. */
+.ew-form-workspace[data-resizing] {
+  cursor: col-resize;
+  user-select: none;
+}
+
+.ew-form-workspace[data-resizing] > :is(.ew-form-side-pane, .ew-form-content) {
+  pointer-events: none;
 }
 
 .ew-form-workspace:not([data-view='content']) .ew-form-wrapper {
@@ -92,8 +131,11 @@
   }
 
   .ew-form-workspace:not([data-view='content']) > .ew-form-content {
-    border-inline-start: none;
     border-top: 1px solid var(--s2-gray-200);
+  }
+
+  .ew-form-split-handle {
+    display: none;
   }
 }
 
