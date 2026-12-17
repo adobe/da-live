@@ -5,13 +5,14 @@ import { getNx, getNx2Api, sanitizeName } from '../../../scripts/utils.js';
 import { daFetch, getAuthToken } from '../../shared/utils.js';
 import { fetchLibrarySource } from '../../shared/library-source.js';
 import { CON_ORIGIN } from '../../shared/constants.js';
-import { getPreviewProxyDetails, ensurePreviewProxySession, toPreviewProxyUrl } from '../../shared/preview-proxy.js';
+import { getPreviewProxyDetails, ensurePreviewProxySession } from '../../shared/preview-proxy.js';
 import { getPreviewOrigin } from '../editor-utils/editor-utils.js';
 import { getCanvasBranch } from '../utils/branch.js';
 import { htmlToProse } from '../../edit/utils/helpers.js';
 import { getExtensionsBridge } from '../editor-utils/extensions-bridge.js';
 import { getBlockPositions } from '../editor-utils/blocks.js';
 import { fetchConfiguredExtensions, isLibraryExtension } from '../../shared/extensions/config.js';
+import { createExtensionView } from '../../shared/extensions/panel-view.js';
 import {
   getCommentsBridge,
   formatCommentsViewLabel,
@@ -19,7 +20,6 @@ import {
   commentsDisabled,
 } from '../editor-utils/comments-bridge.js';
 
-const { hashChange } = await import(`${getNx()}/utils/utils.js`);
 const { getFirstSheet } = await import(`${getNx()}/utils/daConfig.js`);
 
 const ref = new URLSearchParams(window.location.search).get('ref') || 'main';
@@ -894,8 +894,12 @@ export function createMetadataView() {
   };
 }
 
+async function connectCanvasExtension(opts) {
+  const { connectCanvasExtension: connect } = await import('./ew-panel-extensions.js');
+  return connect(opts);
+}
+
 export function extensionToPanelView(ext, section) {
-  const proxyOpts = { getUrl: getPreviewOrigin, currentOrg: ext.org };
   if (ext.name === 'blocks') {
     return {
       id: ext.name,
@@ -923,69 +927,26 @@ export function extensionToPanelView(ext, section) {
     };
   }
 
-  const view = {
-    id: ext.name,
-    label: ext.title,
-    section,
-    firstParty: ext.ootb,
-    ...(!ext.ootb && { cacheKey: JSON.stringify(ext.sources || []) }),
-    experience: ext.experience,
-    // Window extensions open in a new tab where the user authenticates via sidekick.
-    sources: ext.ootb || ext.experience === 'window'
-      ? ext.sources
-      : (ext.sources || []).map(
-        (source) => toPreviewProxyUrl(source, proxyOpts),
-      ),
-    icon: ext.ootb ? ext.icon : toPreviewProxyUrl(ext.icon, proxyOpts),
-    load: async () => {
-      if (ext.name === 'aem-assets-panel') {
-        await import('../ew-canvas-assets/ew-canvas-assets.js');
-        const el = document.createElement('ew-canvas-assets');
-        el.org = ext.org;
-        el.site = ext.site;
-        return el;
-      }
-      const { connectCanvasExtension } = await import('./ew-panel-extensions.js');
-      const el = document.createElement('ew-panel-extension');
-      el.extension = ext;
-      el.connect = connectCanvasExtension;
+  const view = createExtensionView(ext, { section, connect: connectCanvasExtension });
+  const loadExtension = view.load;
+  view.load = async () => {
+    if (ext.name === 'aem-assets-panel') {
+      await import('../ew-canvas-assets/ew-canvas-assets.js');
+      const el = document.createElement('ew-canvas-assets');
+      el.org = ext.org;
+      el.site = ext.site;
       return el;
-    },
+    }
+    // Registers <ew-panel-library>, which renders the first-party library extensions.
+    await import('./ew-panel-extensions.js');
+    return loadExtension();
   };
 
-  if (ext.experience === 'fullsize-dialog' || ext.name === 'aem-assets-panel') {
+  if (ext.name === 'aem-assets' || ext.name === 'aem-assets-panel') {
     view.loadModal = async (container, onClose) => {
-      if (ext.name === 'aem-assets' || ext.name === 'aem-assets-panel') {
-        const { renderAssets } = await import('./aem-assets.js');
-        await renderAssets({ container, org: ext.org, site: ext.site, onClose });
-        return () => { };
-      }
-
-      const iframe = document.createElement('iframe');
-      iframe.className = 'ext-iframe';
-      const src = toPreviewProxyUrl(ext.sources?.[0] ?? '', proxyOpts);
-      await ensurePreviewProxySession(src, proxyOpts);
-      iframe.src = src;
-      iframe.title = ext.title;
-      iframe.allow = 'clipboard-write *';
-      container.append(iframe);
-
-      let destroyChannel = () => { };
-      iframe.addEventListener('load', async () => {
-        let hashState;
-        const unsub = hashChange.subscribe((s) => { hashState = s; });
-        unsub();
-        const { setupIframeChannel } = await import('./iframe-protocol.js');
-        const { destroy } = await setupIframeChannel({
-          iframe,
-          hashState: hashState ?? {},
-          getView: () => getExtensionsBridge().view,
-          onClose,
-        });
-        destroyChannel = destroy;
-      }, { once: true });
-
-      return () => destroyChannel();
+      const { renderAssets } = await import('./aem-assets.js');
+      await renderAssets({ container, org: ext.org, site: ext.site, onClose });
+      return () => { };
     };
   }
 
