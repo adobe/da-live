@@ -1,3 +1,10 @@
+# [1.51.0](https://github.com/adobe/da-live/compare/v1.50.2...v1.51.0) (2026-12-17)
+
+
+### Features
+
+* **canvas:** add device viewport switching ([#1836](https://github.com/adobe/da-live/issues/1836)) ([d787132](https://github.com/adobe/da-live/commit/d787132094a7b968a9ab84e7d34f7d74132498e6)), closes [#1129](https://github.com/adobe/da-live/issues/1129)
+
 ## [1.50.2](https://github.com/adobe/da-live/compare/v1.50.1...v1.50.2) (2026-12-17)
 
 
