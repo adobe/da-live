@@ -34,7 +34,7 @@ describe('da-library/helpers getLibraryList', () => {
         { title: 'Report', path: 'https://report.example.com/' },
         { title: 'Tagger', path: 'https://tagger.example.com/', experience: 'dialog' },
         { title: 'Form tool', path: 'https://form.example.com/', experience: 'sc-toolbar' },
-        { title: 'Kiosk preview', path: 'https://kiosk.example.com/', experience: 'sc-preview' },
+        { title: 'Kiosk preview', path: 'https://kiosk.example.com/', experience: 'sc-live-preview' },
       ];
       const body = { ':type': 'multi-sheet', ':names': ['library'], library: { data } };
       return new Response(JSON.stringify(body), { status: 200 });

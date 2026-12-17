@@ -13,10 +13,10 @@ Extensions are rows of the org or site `library` sheet, managed in **Config > Pl
 | `title` | Name of the view or of the tools panel entry, for example `Kiosk preview` |
 | `path` | URL of the extension page. A path starting with `/` resolves on the site, `https://<branch>--<site>--<org>.aem.live/<path>` |
 | `icon` | Optional icon URL |
-| `experience` | `sc-preview` shows it as a view of the header switch, next to the fields; `sc-toolbar` shows it in the tools panel |
+| `experience` | `sc-live-preview` shows it as a view of the header switch, next to the fields; `sc-toolbar` shows it in the tools panel |
 | `ref` | Optional plugin branch; the row only shows with a matching `?ref=` |
 
-The form shows only the rows with an `sc-*` experience, and the document editors (canvas and classic) never show them, so existing plugins stay where they are. An `sc-preview` row becomes a view of the header switch, after **Content** and **JSON Preview**: the extension fills the pane next to the fields, like the JSON. An `sc-toolbar` row appears in the tools panel's **Extensions** section, next to the Outline. Canvas actions, such as `sendHTML`, do nothing in the form.
+The form shows only the rows with an `sc-*` experience, and the document editors (canvas and classic) never show them, so existing plugins stay where they are. An `sc-live-preview` row becomes a view of the header switch, after **Content** and **JSON Preview**: the extension fills the pane next to the fields, like the JSON. An `sc-toolbar` row appears in the tools panel's **Extensions** section, next to the Outline. Canvas actions, such as `sendHTML`, do nothing in the form.
 
 ## 2. Handshake
 

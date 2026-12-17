@@ -36,7 +36,7 @@ describe('toolPanelHost', () => {
   it('leaves preview extensions to the form views', async () => {
     setDaConfigs(library([
       { title: 'Report', path: 'https://report.example.com/', experience: 'sc-toolbar' },
-      { title: 'Kiosk preview', path: 'https://kiosk.example.com/', experience: 'sc-preview' },
+      { title: 'Kiosk preview', path: 'https://kiosk.example.com/', experience: 'sc-live-preview' },
       { title: 'Old preview', path: 'https://other.example.com/', experience: 'preview' },
     ]));
 

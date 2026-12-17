@@ -7,7 +7,7 @@ import {
   all, validator, required, isPath, icon, ref,
 } from '../editors/validators.js';
 import { VALIDATION } from '../messages.js';
-import { SC_PREVIEW, SC_TOOLBAR } from '../../shared/extensions/experiences.js';
+import { SC_LIVE_PREVIEW, SC_TOOLBAR } from '../../shared/extensions/experiences.js';
 
 // The canvas names each row from its title, so "My Tool" and "my tool" are the same plugin.
 const nameOf = (row) => (row.title ?? '').trim().toLowerCase().replaceAll(' ', '-');
@@ -68,7 +68,7 @@ export default {
         { value: 'dialog', label: 'Dialog (classic editor)' },
         { value: 'fullsize-dialog', label: 'Full-size dialog' },
         { value: 'window', label: 'New window' },
-        { value: SC_PREVIEW, label: 'Structured content: preview next to the form' },
+        { value: SC_LIVE_PREVIEW, label: 'Structured content: preview next to the form' },
         { value: SC_TOOLBAR, label: 'Structured content: tools panel' },
       ],
       emptyLabel: 'Side panel (default)',

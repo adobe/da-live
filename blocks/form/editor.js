@@ -157,9 +157,9 @@ class Form extends LitElement {
   _previewsKey = null;
 
   /**
-   * Loads the site's preview extensions, `library` plugin rows with the `sc-preview` experience,
-   * which the header offers as views next to the fields. A view whose extension is gone falls
-   * back to Content.
+   * Loads the site's preview extensions, `library` plugin rows with the `sc-live-preview`
+   * experience, which the header offers as views next to the fields. A view whose extension is
+   * gone falls back to Content.
    * @param {{ org: string, repo: string }} ctx The editor context.
    */
   async _loadPreviews({ org, repo } = {}) {

@@ -57,7 +57,7 @@ export async function getExtensionViews(context) {
     .map((ext) => createExtensionView(ext, { section: 'Extensions', connect: connectFormExtension }));
 }
 
-/** The `sc-preview` extensions, which the form shows as views of its own. */
+/** The `sc-live-preview` extensions, which the form shows as views of its own. */
 export async function getPreviewExtensions(context) {
   return (await getFormExtensions(context)).filter(isPreviewExtension);
 }

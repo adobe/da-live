@@ -1670,7 +1670,7 @@ describe('getCanvasToolPanelViews', () => {
       { title: 'Report', path: 'https://report.example.com/' },
       { title: 'Tagger', path: 'https://tagger.example.com/', experience: 'fullsize-dialog' },
       { title: 'Form tool', path: 'https://form.example.com/', experience: 'sc-toolbar' },
-      { title: 'Kiosk preview', path: 'https://kiosk.example.com/', experience: 'sc-preview' },
+      { title: 'Kiosk preview', path: 'https://kiosk.example.com/', experience: 'sc-live-preview' },
     ];
     setDaConfigs([{ library: { data } }]);
     const ids = (await getCanvasToolPanelViews({ org: 'org', site: 'site' })).map((v) => v.id);

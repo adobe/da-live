@@ -3,12 +3,12 @@
 // free of imports, so the classic editor can use it without loading the shared extension config.
 
 /** A view of the form's header switch, next to Content and JSON Preview. */
-export const SC_PREVIEW = 'sc-preview';
+export const SC_LIVE_PREVIEW = 'sc-live-preview';
 
 /** A plugin in the form's tools panel. */
 export const SC_TOOLBAR = 'sc-toolbar';
 
-const FORM_EXPERIENCES = [SC_PREVIEW, SC_TOOLBAR];
+const FORM_EXPERIENCES = [SC_LIVE_PREVIEW, SC_TOOLBAR];
 
 /**
  * Whether a plugin row, or the extension built from it, is for the structured content form.

@@ -1,5 +1,5 @@
 import { getNx, sanitizeName } from '../../../scripts/utils.js';
-import { SC_PREVIEW } from './experiences.js';
+import { SC_LIVE_PREVIEW } from './experiences.js';
 
 const { fetchDaConfigs } = await import(`${getNx()}/utils/daConfig.js`);
 
@@ -16,7 +16,7 @@ export function isLibraryExtension(ext) {
 }
 
 export function isPreviewExtension(ext) {
-  return ext.experience === SC_PREVIEW;
+  return ext.experience === SC_LIVE_PREVIEW;
 }
 
 function getIsPluginAllowed(plugRef) {
