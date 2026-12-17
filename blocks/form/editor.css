@@ -1,5 +1,6 @@
 :host {
   display: block;
+  height: 100%;
   font-family: var(
     --s2-font-family,
     "Adobe Clean",
@@ -54,8 +55,41 @@
   max-width: 560px;
 }
 
-.ew-form-pane-with-preview ew-form-fields {
-  --ew-form-padding-bottom: 16px;
+/* The JSON view: the JSON and the fields side by side, each scrolling on its own. The
+   content view keeps the single scroll of the form block. */
+.ew-form-workspace[data-view='json'] {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  height: 100%;
+  overflow: hidden;
+}
+
+.ew-form-workspace[data-view='json'] > :is(.ew-form-json-pane, .ew-form-content) {
+  min-width: 0;
+  height: 100%;
+  overflow: auto;
+}
+
+.ew-form-workspace[data-view='json'] > .ew-form-content {
+  border-inline-start: 1px solid var(--s2-gray-200);
+}
+
+.ew-form-workspace[data-view='json'] .ew-form-wrapper {
+  padding-inline: 16px;
+}
+
+/* Too narrow for two columns: stack the panes, each still scrolling on its own. */
+@media (width < 800px) {
+  .ew-form-workspace[data-view='json'] {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: repeat(2, minmax(360px, 70%));
+    overflow: auto;
+  }
+
+  .ew-form-workspace[data-view='json'] > .ew-form-content {
+    border-inline-start: none;
+    border-top: 1px solid var(--s2-gray-200);
+  }
 }
 
 .ew-form-schema-shell {

@@ -1,19 +1,12 @@
 .vis-wrapper {
   display: block;
-  padding: 0 48px 24px;
-}
-
-.ew-form-preview-title {
-  font-weight: 700;
-  line-height: 1;
-  margin: 0 0 8px;
+  padding: var(--ew-form-scroll-offset-top, 32px) 48px 24px;
 }
 
 pre {
   margin: 0;
   padding: 12px;
   border-radius: var(--s2-corner-radius-500);
-  max-height: 480px;
   overflow: auto;
   background: var(--s2-gray-50);
   font-size: 12px;

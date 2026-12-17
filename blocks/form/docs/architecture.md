@@ -46,6 +46,7 @@ blocks/form/
   views/
     editor.js / .css      ew-form-fields, field rendering + array rendering
     preview.js / .css     ew-form-preview, read-only JSON preview
+    view-switch.js        ew-form-view-switch, the Content | JSON Preview header control
     array-menu.js         ew-form-array-menu, per-item actions
     reorder.js            ew-form-reorder, reorder dialog
   deps/                   prism syntax highlighting
@@ -129,10 +130,16 @@ The outline (`tool-panel/outline/outline.js`) lives in the tools panel aside, ou
 | `formState` | `ew-form-editor` | Engine state snapshot, or null while no document is loaded |
 | `selectionState` | `ew-form-editor` | `nav` |
 | `jumpRequest` | outline | `{ pointer }` of the group or field to reveal |
+| `viewState` | `ew-form-editor` | `{ view, ready }`, the shown `VIEW` and whether a document is ready |
+| `viewRequest` | header view switch | the `VIEW` to show |
 
 The `*State` channels replay their last value, so an outline that mounts later still renders right away. A jump becomes `onSelect(pointer, 'outline')`, and the editor scrolls the target to the top of its scroller at once.
 
 The outline lists the groups of the model, which are the root and every object and array below it. Array items show their position as `#n` before their label. The row of the current selection is marked, and only a selection changes it, not scrolling the editor. Rows hang from their parent by tree lines, like the former navigation sidebar. A selection made in the editor brings its row into view.
+
+### Views
+
+The header's `ew-form-view-switch` toggles between two views of the same editor. **Content** shows the fields alone. **JSON Preview** shows the read-only JSON of the document (`ew-form-preview`) next to the fields, each pane scrolling on its own, stacked below 800px. The fields stay mounted across switches, so the engine, unsaved edits and the scroll position are kept, and switching never saves. The switch is disabled until a document is ready.
 
 `form.js` registers the `tools` panel section with the shared `da-tool-panel` and the Outline view. Like canvas and the chat, the panel reopens when it was open last time.
 
@@ -258,7 +265,6 @@ The form reads these keys from the Experience Workspace config sheet. Site confi
 | Key | Value | Effect |
 |---|---|---|
 | `editor.path` | `/<ORG>/<SITE>/<FOLDER>=https://da.live/form#` | Opens documents in that folder with the structured content editor. On a Helix 6 site, the `.json` files of that folder open in it, and Browse offers New → Structured content; elsewhere `.json` opens in the sheet editor. Read by da-live, not by this block. |
-| `editor.structuredContent.jsonPreview` | `false` | Removes the JSON preview panel, which is shown by default (`editor.js`, `utils/config.js`). |
 
 ---
 

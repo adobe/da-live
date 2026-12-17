@@ -10,8 +10,7 @@ import { attachPersistence, htmlSerializer, serializeJson } from './utils/persis
 import { loadPreviewOrigin } from './utils/preview.js';
 import { detailsFromContext } from './utils/source.js';
 import { addRecentFile } from '../shared/recent-files.js';
-import { isJsonPreviewEnabled } from './utils/config.js';
-import { NAV_ORIGIN, formEvents } from './events.js';
+import { NAV_ORIGIN, VIEW, formEvents } from './events.js';
 
 import './views/editor.js';
 import './views/preview.js';
@@ -85,11 +84,26 @@ class Form extends LitElement {
     _state: { state: true },
     _navigation: { state: true },
     _pendingSchemaId: { state: true },
-    _previewEnabled: { state: true },
 
     _assetSources: { state: true },
     _previewOrigin: { state: true },
+    _view: { state: true },
   };
+
+  constructor() {
+    super();
+    this._view = VIEW.CONTENT;
+  }
+
+  /**
+   * Switches between the fields alone and the fields next to the JSON of the document. The
+   * fields stay mounted, so switching keeps the engine, the unsaved state and the scroll.
+   * @param {string} view One of `VIEW`; ignored until a document is ready.
+   */
+  _setView(view) {
+    if (!Object.values(VIEW).includes(view) || this._context?.status !== 'ready') return;
+    this._view = view;
+  }
 
   // Reactive properties (declared in static properties) must NOT have class-
   // field initializers — they would shadow Lit's reactive setter. See
@@ -115,6 +129,9 @@ class Form extends LitElement {
 
   /** Stops the subscription to jump requests of the outline. */
   _unsubscribeJump = null;
+
+  /** Stops the subscription to view requests of the header. */
+  _unsubscribeView = null;
 
   /**
    * Re-renders on every engine state change. The engine has a single onChange slot, used
@@ -155,6 +172,7 @@ class Form extends LitElement {
     this._unsubscribeJump = formEvents.jumpRequest.subscribe(({ pointer }) => {
       this._onSelect(pointer, NAV_ORIGIN.OUTLINE);
     });
+    this._unsubscribeView = formEvents.viewRequest.subscribe((view) => this._setView(view));
   }
 
   /** Stops routing and saving when the form leaves the page. */
@@ -163,10 +181,13 @@ class Form extends LitElement {
     this._unsubscribe = null;
     this._unsubscribeJump?.();
     this._unsubscribeJump = null;
+    this._unsubscribeView?.();
+    this._unsubscribeView = null;
     this._persistence?.detach();
     this._persistence = null;
     syncDeliveryUrlMetas(false);
     formEvents.formState.emit(null);
+    formEvents.viewState.emit({ view: VIEW.CONTENT, ready: false });
     super.disconnectedCallback();
   }
 
@@ -200,6 +221,11 @@ class Form extends LitElement {
     }
     if (changedProperties.has('_navigation')) {
       formEvents.selectionState.emit(this._navigation);
+    }
+    // An update still pending when the form leaves must not undo the reset of the header.
+    const viewChanged = changedProperties.has('_view') || changedProperties.has('_context');
+    if (viewChanged && this.isConnected) {
+      formEvents.viewState.emit({ view: this._view, ready: this._context?.status === 'ready' });
     }
   }
 
@@ -295,15 +321,11 @@ class Form extends LitElement {
 
     this._context = { status: 'loading', schemas: {} };
 
-    const [context, previewEnabled] = await Promise.all([
-      loadFormContext({ details: this._details }),
-      isJsonPreviewEnabled({ org: this.ctx.org, site: this.ctx.repo }),
-    ]);
+    const context = await loadFormContext({ details: this._details });
     if (version !== this._loadVersion) {
       return;
     }
 
-    this._previewEnabled = previewEnabled;
     this._context = context;
     if (context.status === 'ready') {
       this._start({ schema: context.schema, json: context.json });
@@ -567,7 +589,7 @@ class Form extends LitElement {
   }
 
   /**
-   * Renders the editor and the optional preview of a started document.
+   * Renders the editor of a started document, next to its JSON in the JSON view.
    * @returns {import('da-lit').TemplateResult|typeof nothing} The form, a message when the
    *   document has no structured content, or nothing before the engine starts.
    */
@@ -585,20 +607,27 @@ class Form extends LitElement {
       );
     }
 
-    const showPreview = this._previewEnabled !== false;
+    const showJson = this._view === VIEW.JSON;
 
     return html`
-      <div class="ew-form-wrapper">
-        <div class="ew-form-pane ${showPreview ? 'ew-form-pane-with-preview' : ''}">
-          <ew-form-fields
-            .editor=${this._editor}
-            .state=${this._state}
-            .nav=${this._navigation}
-            .onSelect=${this._onSelect}
-            .assetSources=${this._assetSources}
-            .previewOrigin=${this._previewOrigin}
-          ></ew-form-fields>
-          ${showPreview ? html`<ew-form-preview .state=${this._state}></ew-form-preview>` : nothing}
+      <div class="ew-form-workspace" data-view=${this._view}>
+        ${showJson ? html`
+          <section class="ew-form-json-pane" aria-label="JSON preview">
+            <ew-form-preview .state=${this._state}></ew-form-preview>
+          </section>` : nothing}
+        <div class="ew-form-content">
+          <div class="ew-form-wrapper">
+            <div class="ew-form-pane">
+              <ew-form-fields
+                .editor=${this._editor}
+                .state=${this._state}
+                .nav=${this._navigation}
+                .onSelect=${this._onSelect}
+                .assetSources=${this._assetSources}
+                .previewOrigin=${this._previewOrigin}
+              ></ew-form-fields>
+            </div>
+          </div>
         </div>
       </div>
     `;

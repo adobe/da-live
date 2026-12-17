@@ -1,9 +1,11 @@
 import { expect } from '@esm-bundle/chai';
 import sinon from 'sinon';
+import { setViewport } from '@web/test-runner-commands';
 import '../../setup-nx.js';
 import { createEngine } from '../../../../deps/da-sc-sdk/dist/index.js';
 import '../../../../blocks/form/editor.js';
-import { formEvents } from '../../../../blocks/form/events.js';
+import '../../../../blocks/form/views/view-switch.js';
+import { VIEW, formEvents } from '../../../../blocks/form/events.js';
 
 // ew-form-preview lazy-imports the (heavy) Prism bundle on its first paint. Stub it
 // so the render smoke tests stay light and don't starve other test files that
@@ -154,10 +156,95 @@ describe('ew-form-editor', () => {
     });
   });
 
-  it('renders the editor and preview when ready', async () => {
+  it('renders only the fields in the default Content view', async () => {
     const el = await mountReady();
     expect(el.shadowRoot.querySelector('ew-form-fields')).to.exist;
-    expect(el.shadowRoot.querySelector('ew-form-preview')).to.exist;
+    expect(el.shadowRoot.querySelector('ew-form-preview')).to.not.exist;
+  });
+
+  describe('views', () => {
+    let control;
+
+    async function mountSwitch() {
+      control = document.createElement('ew-form-view-switch');
+      document.body.append(control);
+      await control.updateComplete;
+      return [...control.querySelectorAll('button')];
+    }
+
+    afterEach(() => control?.remove());
+
+    it('switches from the header without remounting the fields or saving', async () => {
+      const form = await mountReady();
+      const fields = form.shadowRoot.querySelector('ew-form-fields');
+      const engine = form._editor;
+      const notify = sinon.spy();
+      form._persistence = { notify, detach() {} };
+      const [content, json] = await mountSwitch();
+      expect(json.textContent.trim()).to.equal('JSON Preview');
+      expect(content.getAttribute('aria-pressed')).to.equal('true');
+      expect(json.getAttribute('aria-pressed')).to.equal('false');
+
+      json.click();
+      await form.updateComplete;
+      await control.updateComplete;
+      expect(json.getAttribute('aria-pressed')).to.equal('true');
+      const preview = form.shadowRoot.querySelector('.ew-form-json-pane ew-form-preview');
+      expect(preview.state).to.equal(form._state);
+
+      content.click();
+      await form.updateComplete;
+      expect(form.shadowRoot.querySelector('ew-form-preview')).to.not.exist;
+      expect(form.shadowRoot.querySelector('ew-form-fields')).to.equal(fields);
+      expect(form._editor).to.equal(engine);
+      expect(notify.called).to.equal(false);
+    });
+
+    it('is disabled until a document is ready and resets when the form leaves', async () => {
+      const form = makeForm();
+      form._context = { status: 'loading', schemas: {} };
+      await form.updateComplete;
+      const buttons = await mountSwitch();
+      expect(buttons.every((button) => button.disabled)).to.equal(true);
+      formEvents.viewRequest.emit(VIEW.JSON);
+      expect(form._view).to.equal(VIEW.CONTENT);
+
+      form._context = { status: 'ready' };
+      await form.updateComplete;
+      await control.updateComplete;
+      expect(buttons.some((button) => button.disabled)).to.equal(false);
+
+      formEvents.viewRequest.emit(VIEW.JSON);
+      form.remove();
+      await control.updateComplete;
+      expect(buttons[0].getAttribute('aria-pressed')).to.equal('true');
+      expect(buttons[0].disabled).to.equal(true);
+    });
+
+    it('shows the JSON next to the fields and stacks them on narrow screens', async () => {
+      const viewport = { width: window.innerWidth, height: window.innerHeight };
+      const form = await mountReady();
+      form.style.height = '700px';
+      try {
+        await setViewport({ width: 1200, height: 800 });
+        formEvents.viewRequest.emit(VIEW.JSON);
+        await form.updateComplete;
+        const workspace = form.shadowRoot.querySelector('.ew-form-workspace');
+        const json = form.shadowRoot.querySelector('.ew-form-json-pane').getBoundingClientRect();
+        const content = form.shadowRoot.querySelector('.ew-form-content').getBoundingClientRect();
+        expect(content.left).to.be.at.least(json.right - 1);
+        expect(content.top).to.be.closeTo(json.top, 1);
+        expect(json.width).to.be.closeTo(workspace.clientWidth / 2, 1);
+
+        await setViewport({ width: 390, height: 844 });
+        const top = form.shadowRoot.querySelector('.ew-form-json-pane').getBoundingClientRect();
+        const bottom = form.shadowRoot.querySelector('.ew-form-content').getBoundingClientRect();
+        expect(bottom.top).to.be.at.least(top.bottom - 1);
+        expect(bottom.right).to.be.at.most(window.innerWidth);
+      } finally {
+        await setViewport(viewport);
+      }
+    });
   });
 
   it('broadcasts its state and selection for the outline', async () => {
@@ -185,20 +272,6 @@ describe('ew-form-editor', () => {
     form.remove();
     unsubscribe();
     expect(state).to.equal(null);
-  });
-
-  it('shows the preview by default', async () => {
-    const el = await mountReady();
-    expect(el.shadowRoot.querySelector('ew-form-preview')).to.exist;
-    expect(el.shadowRoot.querySelector('.ew-form-pane-with-preview')).to.exist;
-  });
-
-  it('removes the preview when the JSON preview is disabled', async () => {
-    const el = await mountReady();
-    el._previewEnabled = false;
-    await el.updateComplete;
-    expect(el.shadowRoot.querySelector('ew-form-preview')).to.not.exist;
-    expect(el.shadowRoot.querySelector('.ew-form-pane-with-preview')).to.not.exist;
   });
 
   it('passes the engine and state into the editor', async () => {
