@@ -29,7 +29,11 @@ describe('form live data', () => {
   it('sends the current data when the extension subscribes', () => {
     expect(subscribe()).to.equal(true);
 
-    expect(sent()).to.deep.equal([{ action: 'liveData', path: '/forms/roast', schemaName: 'roast', data: { name: 'Kona' } }]);
+    expect(sent()).to.deep.equal([{
+      action: 'liveData',
+      path: '/forms/roast',
+      json: { metadata: { schemaName: 'roast' }, data: { name: 'Kona' } },
+    }]);
   });
 
   it('sends only the latest data after rapid edits', () => {
@@ -41,7 +45,7 @@ describe('form live data', () => {
     expect(sent()).to.have.lengthOf(1);
 
     clock.tick(1);
-    expect(sent().map((message) => message.data)).to.deep.equal([{ name: 'Kona' }, { name: 'Konaa' }]);
+    expect(sent().map((message) => message.json?.data ?? null)).to.deep.equal([{ name: 'Kona' }, { name: 'Konaa' }]);
   });
 
   it('does not resend an unchanged document and sends null without one', () => {
@@ -54,7 +58,7 @@ describe('form live data', () => {
     formEvents.formState.emit(null);
     clock.tick(150);
 
-    expect(sent().map((message) => message.data)).to.deep.equal([{ name: 'Kona' }, { name: 'Kona' }, null]);
+    expect(sent().map((message) => message.json?.data ?? null)).to.deep.equal([{ name: 'Kona' }, { name: 'Kona' }, null]);
   });
 
   it('stops on unsubscribe and on destroy', () => {
@@ -68,7 +72,7 @@ describe('form live data', () => {
     formEvents.formState.emit(state({ name: 'Robusta' }));
     liveData.destroy();
     clock.tick(150);
-    expect(sent().map((message) => message.data)).to.deep.equal([{ name: 'Kona' }, { name: 'Arabica' }]);
+    expect(sent().map((message) => message.json?.data ?? null)).to.deep.equal([{ name: 'Kona' }, { name: 'Arabica' }]);
     expect(formEvents.formState.subscriberCount).to.equal(0);
   });
 

@@ -42,11 +42,11 @@ Check `capabilities.liveData === 1` before subscribing; hosts without it never a
 | Direction | Message | Meaning |
 |---|---|---|
 | extension → host | `{ action: 'subscribeLiveData' }` | Start receiving data |
-| host → extension | `{ action: 'liveData', path, schemaName, data }` | The current document |
+| host → extension | `{ action: 'liveData', path, json }` | The current document |
 | extension → host | `{ action: 'unsubscribeLiveData' }` | Stop |
 
-- `data` is the `data` of the form document, without its `metadata`; `null` while no document is loaded. `schemaName` is the document's schema, `path` its site-relative path without extension, as in the handshake.
-- The host answers a subscription right away with the current data, then sends the full data after every change, unsaved edits included. Changes are debounced by 150 ms, so rapid typing yields only the latest data. An unchanged document is not resent.
+- `json` is the whole form document, `{ metadata, data }`, the same shape as its stored and published `.json`, so one renderer serves the draft and the published record. Read the schema from `json.metadata.schemaName`. `json` is `null` while no document is loaded. `path` is the document's site-relative path without extension, as in the handshake.
+- The host answers a subscription right away with the current document, then sends the whole document after every change, unsaved edits included. Changes are debounced by 150 ms, so rapid typing yields only the latest data. An unchanged document is not resent.
 - `liveData` is the edited draft, not the saved document. Render it as a preview; read the saved document from DA when you need what is stored.
 - Implemented in [`tool-panel/live-data.js`](../tool-panel/live-data.js), fed by `formEvents.formState`.
 
@@ -57,8 +57,8 @@ import DA_SDK from 'https://da.live/nx/utils/sdk.js';
 
 const { context, token, actions, capabilities } = await DA_SDK;
 if (capabilities?.liveData === 1 && typeof actions.subscribeLiveData === 'function') {
-  const unsubscribe = actions.subscribeLiveData(({ data, schemaName, path }) => {
-    render(data);
+  const unsubscribe = actions.subscribeLiveData(({ path, json }) => {
+    render(json?.data, json?.metadata.schemaName);
   });
 }
 ```

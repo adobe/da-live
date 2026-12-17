@@ -3,9 +3,10 @@ import { formEvents } from '../events.js';
 const LIVE_DATA_DELAY = 150;
 
 /**
- * Pushes the form's document data to an extension that subscribed with `subscribeLiveData`:
- * right away, then after every change, unsaved edits included, debounced. `data` is null while
- * no document is loaded. Only the latest data is sent; an unchanged document is not resent.
+ * Pushes the form document to an extension that subscribed with `subscribeLiveData`: right
+ * away, then after every change, unsaved edits included, debounced. `json` is the whole document,
+ * `{ metadata, data }` as stored in its `.json`, and null while no document is loaded. Only the
+ * latest document is sent; an unchanged document is not resent.
  *
  * @param {object} opts
  * @param {string} [opts.path] the document path, without the org and site
@@ -29,8 +30,7 @@ export function createLiveData({ path } = {}) {
     port.postMessage({
       action: 'liveData',
       path: docPath,
-      schemaName: doc?.metadata?.schemaName ?? null,
-      data: doc?.data ?? null,
+      json: doc,
     });
   };
 

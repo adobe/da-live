@@ -32,7 +32,7 @@ blocks/form/
   tool-panel/
     host.js               toolPanelHost, the form's delegate for the shared tool panel
     extensions.js         configured extensions as tool panel views, and their host channel
-    live-data.js          createLiveData, pushes the document data to subscribed extensions
+    live-data.js          createLiveData, pushes the document JSON to subscribed extensions
     outline/
       outline-view.js     createOutlineView, the form's Outline view of the tools panel
       outline.js / .css   ew-form-outline, the groups of the document in the tools panel
