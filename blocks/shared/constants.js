@@ -48,6 +48,11 @@ const DA_ETC_ENVS = {
   local: 'http://localhost:8787',
 };
 
+const DA_INBOX_ENVS = {
+  local: 'http://localhost:8790',
+  prod: 'https://da-inbox.aem-poc-lab.workers.dev',
+};
+
 function getDaEnv(location, key, envs) {
   const { href } = location;
   const query = new URL(href).searchParams.get(key);
@@ -75,6 +80,7 @@ export const COLLAB_ORIGIN = (() => getDaEnv(window.location, 'da-collab', DA_CO
 export const CON_ORIGIN = (() => getDaEnv(window.location, 'da-content', DA_CONTENT_ENVS))();
 export const LIVE_PREVIEW_DOMAIN = (() => getDaEnv(window.location, 'da-live-preview', DA_LIVE_PREVIEW_ENVS))();
 export const DA_ETC_ORIGIN = (() => getDaEnv(window.location, 'da-etc', DA_ETC_ENVS))();
+export const DA_INBOX_ORIGIN = (() => getDaEnv(window.location, 'da-inbox', DA_INBOX_ENVS))();
 
 export function getLivePreviewUrl(owner, repo, branch = 'main') {
   return getSiteOrigin({ org: owner, site: repo, ref: branch, domain: LIVE_PREVIEW_DOMAIN });

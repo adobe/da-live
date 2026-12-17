@@ -1,6 +1,6 @@
 import { expect } from '@esm-bundle/chai';
 import { render } from 'da-lit';
-import { renderCommentMenu, renderListView } from '../../../../../../blocks/canvas/comments/helpers/templates.js';
+import { renderCommentMenu, renderForm, renderListView } from '../../../../../../blocks/canvas/comments/helpers/templates.js';
 
 function menuItemIds(panel, { isRoot = true, canEdit = true, isResolved = false } = {}) {
   const host = document.createElement('div');
@@ -32,6 +32,31 @@ describe('comments helpers/templates renderCommentMenu', () => {
 
   it('never offers "Add to chat" on a reply', () => {
     expect(menuItemIds({ currentUser: { id: 'u' } }, { isRoot: false })).to.not.include('chat');
+  });
+});
+
+describe('comments helpers/templates renderForm', () => {
+  const panel = { _mentionMenu: { items: [{ name: 'Ada', email: 'ada@example.com' }], index: 0 } };
+  const menuIn = (opts) => {
+    const host = document.createElement('div');
+    render(renderForm(panel, { placeholder: '', ...opts }), host);
+    return host.querySelector('.ew-mention-menu');
+  };
+
+  it('shows the mention menu in the active form', () => {
+    expect(menuIn({})).to.exist;
+  });
+
+  it('hides the mention menu in an inactive form', () => {
+    expect(menuIn({ active: false })).to.not.exist;
+  });
+
+  it('says it is checking while people load', () => {
+    const host = document.createElement('div');
+    const loading = { _mentionMenu: { loading: true, items: [], index: 0 } };
+    render(renderForm(loading, { placeholder: '' }), host);
+    expect(host.querySelector('.ew-mention-menu').getAttribute('aria-busy')).to.equal('true');
+    expect(host.querySelector('.ew-mention-loading').textContent).to.equal("Checking who's around…");
   });
 });
 

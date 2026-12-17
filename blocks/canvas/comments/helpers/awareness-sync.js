@@ -54,6 +54,11 @@ export function createAwarenessSync({ wsProvider, commentsStore: store }) {
       return awareness?.getLocalState()?.user ?? null;
     },
 
+    getPresentUsers() {
+      if (!awareness) return [];
+      return [...awareness.getStates().values()].map((state) => state.user).filter(Boolean);
+    },
+
     onCurrentUserChange(fn) {
       if (!awareness) return () => {};
       let prevUserId = awareness.getLocalState()?.user?.id;
