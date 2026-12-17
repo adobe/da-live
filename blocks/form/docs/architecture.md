@@ -31,6 +31,8 @@ blocks/form/
     constants.js          source labels and the cancelled selection result
   tool-panel/
     host.js               toolPanelHost, the form's delegate for the shared tool panel
+    extensions.js         configured extensions as tool panel views, and their host channel
+    live-data.js          createLiveData, pushes the document data to subscribed extensions
     outline/
       outline-view.js     createOutlineView, the form's Outline view of the tools panel
       outline.js / .css   ew-form-outline, the groups of the document in the tools panel
@@ -119,9 +121,9 @@ Shell ↔ direct-child communication uses property bindings and callbacks. Custo
 
 The tools panel is the shared `da-tool-panel` from [`blocks/shared/tool-panel`](../../shared/tool-panel/). Canvas and the form register it through the same helper, [`tool-panel-section.js`](../../shared/tool-panel/tool-panel-section.js), which owns the section config and keeps the panel in sync with the hash. Each editor passes a host delegate that supplies its views and, optionally, which views are pinned and how the active view is remembered.
 
-The form's host is `toolPanelHost` in `tool-panel/host.js`. It offers one view, the **Outline**, [`createOutlineView()`](../tool-panel/outline/outline-view.js), which loads `ew-form-outline`. Canvas has its own Outline under the same name. Canvas's edits the page structure, while the form's navigates the groups of the document, so the two share no code.
+The form's host is `toolPanelHost` in `tool-panel/host.js`. It offers the **Outline**, [`createOutlineView()`](../tool-panel/outline/outline-view.js), which loads `ew-form-outline`. Canvas has its own Outline under the same name. Canvas's edits the page structure, while the form's navigates the groups of the document, so the two share no code.
 
-Offering another view is one more entry in `getViews`. Views shared with canvas, such as Content and Preflight, come in a later change.
+After the Outline come the configured extensions, the `library` sheet plugins without the library content ones, in an **Extensions** section (`tool-panel/extensions.js`). They run on the extension host shared with canvas, [`blocks/shared/extensions/`](../../shared/extensions/), and also receive the document data on every edit, which is how a live preview of the content works. See [Live preview extensions](live-preview.md).
 
 The outline (`tool-panel/outline/outline.js`) lives in the tools panel aside, outside the element's tree, so property bindings can't reach it. The two talk through `formEvents` ([`events.js`](../events.js)), built on `createChannel` from [`blocks/shared/channel.js`](../../shared/channel.js).
 
