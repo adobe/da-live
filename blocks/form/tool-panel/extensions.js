@@ -3,6 +3,7 @@ import {
   isLibraryExtension,
   isPreviewExtension,
 } from '../../shared/extensions/config.js';
+import { isForSurface } from '../../shared/extensions/surfaces.js';
 import { createExtensionView } from '../../shared/extensions/panel-view.js';
 import { normalizeBranch } from '../../shared/preview-url.js';
 
@@ -47,7 +48,7 @@ async function getFormExtensions({ org, site }) {
   if (!org || !site) return [];
   try {
     const { extensions } = await fetchConfiguredExtensions(org, site);
-    return extensions.filter((ext) => !isLibraryExtension(ext));
+    return extensions.filter((ext) => !isLibraryExtension(ext) && isForSurface(ext, 'form'));
   } catch {
     return [];
   }

@@ -14,9 +14,10 @@ Extensions are rows of the org or site `library` sheet, managed in **Config > Pl
 | `path` | URL of the extension page. A path starting with `/` resolves on the site, `https://<branch>--<site>--<org>.aem.live/<path>` |
 | `icon` | Optional icon URL |
 | `experience` | `preview` shows it as a view of the header switch, next to the fields; `inline` (default) shows it in the tools panel; `fullsize-dialog` opens it in a dialog |
+| `surface` | Where the row shows: `form`, `canvas`, both as `canvas, form`, or `all`. Empty keeps it in the document editors (canvas and classic), as before the column existed |
 | `ref` | Optional plugin branch; the row only shows with a matching `?ref=` |
 
-The form shows every row except the library content plugins (blocks, templates, icons, placeholders and AEM Assets), which are for documents. A `preview` row becomes a view of the header switch, after **Content** and **JSON Preview**: the extension fills the pane next to the fields, like the JSON. The other rows appear in the tools panel's **Extensions** section, next to the Outline. Canvas and the classic editor leave `preview` rows out. An extension that needs canvas actions, such as `sendHTML`, opens in the form too but its canvas actions do nothing there.
+The form shows only the rows whose `surface` names `form` or is `all`, except the library content plugins (blocks, templates, icons, placeholders and AEM Assets), which are for documents. Rows without a `surface` keep showing in the document editors only, so existing sites don't change. A `preview` row becomes a view of the header switch, after **Content** and **JSON Preview**: the extension fills the pane next to the fields, like the JSON. The other rows appear in the tools panel's **Extensions** section, next to the Outline. Canvas and the classic editor never show `preview` rows. An extension that needs canvas actions, such as `sendHTML`, opens in the form too but its canvas actions do nothing there.
 
 ## 2. Handshake
 

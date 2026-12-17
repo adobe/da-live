@@ -128,6 +128,14 @@ describe('plugins panel', () => {
     expect(validatePlugin({ title: 'A', path: '/a', icon: 'i.svg', ref: 'u a' })).to.have.keys('icon', 'ref');
   });
 
+  it('accepts canvas, form, both or all as the surface', () => {
+    const base = { title: 'A', path: '/a' };
+    ['', 'canvas', 'Form', 'canvas, form', 'all'].forEach((surface) => {
+      expect(validatePlugin({ ...base, surface }), surface).to.deep.equal({});
+    });
+    expect(validatePlugin({ ...base, surface: 'canvas, sheet' })).to.have.keys('surface');
+  });
+
   it('only lists plugin rows of the library sheet', () => {
     const scoped = { own: multi('library', [BLOCKS, TOOL]), inherited: null, pending: null };
     const { items } = rowStates(plugins, { ...scoped, sheet: 'library' });

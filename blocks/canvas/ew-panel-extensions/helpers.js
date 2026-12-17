@@ -11,11 +11,8 @@ import { getCanvasBranch } from '../utils/branch.js';
 import { htmlToProse } from '../../edit/utils/helpers.js';
 import { getExtensionsBridge } from '../editor-utils/extensions-bridge.js';
 import { getBlockPositions } from '../editor-utils/blocks.js';
-import {
-  fetchConfiguredExtensions,
-  isLibraryExtension,
-  isPreviewExtension,
-} from '../../shared/extensions/config.js';
+import { fetchConfiguredExtensions, isLibraryExtension } from '../../shared/extensions/config.js';
+import { isForSurface } from '../../shared/extensions/surfaces.js';
 import { createExtensionView } from '../../shared/extensions/panel-view.js';
 import {
   getCommentsBridge,
@@ -962,13 +959,11 @@ export function extensionToPanelView(ext, section) {
  * Extensions (other plugins).
  */
 export async function getCanvasToolPanelViews({ org, site }) {
-  const extensions = await fetchExtensions(org, site);
+  const extensions = (await fetchExtensions(org, site)).filter((ext) => isForSurface(ext, 'canvas'));
   const library = sortLibraryExtensions(extensions.filter(
     (ext) => isLibraryExtension(ext) && ext.name !== 'aem-assets',
   ));
-  // Preview extensions render structured content next to the form, so canvas leaves them out.
-  const thirdParty = extensions.filter((ext) => !isLibraryExtension(ext)
-    && !isPreviewExtension(ext));
+  const thirdParty = extensions.filter((ext) => !isLibraryExtension(ext));
 
   return [
     createOutlineView(),

@@ -1,4 +1,5 @@
 import { getNx, sanitizeName } from '../../../scripts/utils.js';
+import { PREVIEW_EXPERIENCE } from './surfaces.js';
 
 const { fetchDaConfigs } = await import(`${getNx()}/utils/daConfig.js`);
 
@@ -13,9 +14,6 @@ const LIBRARY_PLUGIN_NAMES = new Set([...OOTB_PLUGINS, 'aem-assets', 'aem-assets
 export function isLibraryExtension(ext) {
   return LIBRARY_PLUGIN_NAMES.has(ext.name);
 }
-
-/** The `experience` of extensions that only the form shows, as a view next to its fields. */
-export const PREVIEW_EXPERIENCE = 'preview';
 
 export function isPreviewExtension(ext) {
   return ext.experience === PREVIEW_EXPERIENCE;
@@ -64,6 +62,7 @@ export async function fetchConfiguredExtensions(org, site) {
       title: row.title.trim(),
       sources: calculateSources(org, site, row.path),
       experience: row.experience || 'inline',
+      surface: row.surface || '',
       format: row.format || '',
       icon: row.icon || '',
       ootb: OOTB_PLUGINS.has(name),

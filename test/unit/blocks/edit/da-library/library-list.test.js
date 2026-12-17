@@ -23,7 +23,7 @@ describe('da-library/helpers getLibraryList', () => {
     window.history.replaceState({}, '', initialUrl);
   });
 
-  it('Leaves preview extensions to the form', async () => {
+  it('Shows the plugins for canvas, and those without a surface', async () => {
     // The configs are cached per site, so this test uses a site of its own.
     window.history.replaceState({}, '', '#/reforg/previewsite/index');
     window.fetch = async (url) => {
@@ -32,7 +32,9 @@ describe('da-library/helpers getLibraryList', () => {
       }
       const data = [
         { title: 'Report', path: 'https://report.example.com/' },
-        { title: 'Kiosk preview', path: 'https://kiosk.example.com/', experience: 'preview' },
+        { title: 'Tagger', path: 'https://tagger.example.com/', surface: 'canvas, form' },
+        { title: 'Form tool', path: 'https://form.example.com/', surface: 'form' },
+        { title: 'Kiosk preview', path: 'https://kiosk.example.com/', experience: 'preview', surface: 'all' },
       ];
       const body = { ':type': 'multi-sheet', ':names': ['library'], library: { data } };
       return new Response(JSON.stringify(body), { status: 200 });
@@ -40,7 +42,7 @@ describe('da-library/helpers getLibraryList', () => {
 
     const plugins = await getLibraryList();
     window.history.replaceState({}, '', testUrl);
-    expect(plugins.map((plugin) => plugin.name)).to.deep.equal(['report']);
+    expect(plugins.map((plugin) => plugin.name)).to.deep.equal(['report', 'tagger']);
   });
 
   it('Sanitizes a config row ref before using it as the preview proxy branch', async () => {
