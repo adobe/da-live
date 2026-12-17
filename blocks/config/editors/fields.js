@@ -27,12 +27,15 @@ export function renderPill(label, tone) {
     .items=${[{ id: label, label, removable: false }]}></nx-pills>`;
 }
 
-function renderControl({ field, raw, value, orgValue, atSite }, { disabled, onChange }, autofocus) {
+function renderControl({
+  field, raw, value, orgValue, atSite, inheritedUnavailable,
+}, { disabled, onChange }, autofocus) {
   const required = !!field.required;
   const id = `config-${field.key.replace(/\s+/g, '-')}`;
   if (field.options) {
     // At site scope an empty value inherits the org value, whatever the field's default is.
-    const empty = atSite ? INHERITANCE.inheritFromOrg : field.emptyLabel ?? INHERITANCE.notSet;
+    let empty = atSite ? INHERITANCE.inheritFromOrg : field.emptyLabel ?? INHERITANCE.notSet;
+    if (inheritedUnavailable) empty = INHERITANCE.unknownOrgDefault;
     // A value set in the sheet but not offered here stays visible (and kept) rather than
     // showing as the empty choice.
     const known = !value || field.options.some((o) => o.value === value);

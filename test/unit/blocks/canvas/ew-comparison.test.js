@@ -187,7 +187,7 @@ describe('embedded existing comparison view', () => {
     expect(tables).to.have.length(2);
     expect(tables.map((table) => [...table.querySelectorAll('tr')].map((row) => row.textContent.trim())))
       .to.deep.equal([
-        ['Cards', 'Omnichannel', 'Inventory', 'Store Ops', 'Employee Dev'],
+        ['cards', 'Omnichannel', 'Inventory', 'Store Ops', 'Employee Dev'],
         ['cards', 'Omnichannel', 'Inventory', 'Store Ops', 'Employee Dev'],
       ]);
     expect(tables.map((table) => table.querySelector('tr:nth-child(n+2) ins, tr:nth-child(n+2) del')))
@@ -696,14 +696,71 @@ describe('comparison content normalization', () => {
   });
 
   it('collapses single-paragraph table cells so editor rows match live rows', () => {
-    const editorCell = comparison.normalizeComparisonHtml('<div class="tableWrapper"><table><tbody><tr><td><p>Omnichannel</p></td></tr></tbody></table></div>', page);
-    const liveCell = comparison.normalizeComparisonHtml('<table><tbody><tr><td>Omnichannel</td></tr></tbody></table>', page);
+    const editorCell = comparison.normalizeComparisonHtml('<div class="tableWrapper"><table><tbody><tr><td><p>columns</p></td></tr><tr><td><p>Omnichannel</p></td></tr></tbody></table></div>', page);
+    const liveCell = comparison.normalizeComparisonHtml('<table><tbody><tr><td>columns</td></tr><tr><td>Omnichannel</td></tr></tbody></table>', page);
     expect(editorCell).to.include('<td>Omnichannel</td>');
     expect(editorCell).to.equal(liveCell);
     // Multi-paragraph and non-paragraph cells are left untouched
     const multi = comparison.normalizeComparisonHtml('<table><tbody><tr><td><p>A</p><p>B</p></td><td><ul><li>C</li></ul></td></tr></tbody></table>', page);
     expect(multi).to.include('<td><p>A</p><p>B</p></td>');
     expect(multi).to.include('<td><ul><li>C</li></ul></td>');
+  });
+
+  it('matches editor list items with live list items', async () => {
+    const { buildCompareDom } = await import('../../../../blocks/shared/version/compare.js');
+    // Live markdown renders item text directly, with line breaks between the items
+    const live = '<ul>\n<li><strong>4.8/5</strong> from reviews</li>\n<li>Returns</li>\n</ul>\n<ol>\n<li>First</li>\n</ol>';
+    const editor = '<ul><li><p><strong>4.8/5</strong> from reviews</p></li><li><p>Returns</p></li></ul><ol><li><p>First</p></li></ol>';
+    expect(comparison.normalizeComparisonHtml(editor, page)).to.include('<li><strong>4.8/5</strong> from reviews</li>');
+    const { dom } = await buildCompareDom({
+      htmlA: comparison.normalizeComparisonHtml(live, page),
+      htmlB: comparison.normalizeComparisonHtml(editor, page),
+      closeOnOutsideClick: false,
+    });
+    expect(dom.querySelectorAll('ins, del').length).to.equal(0);
+    // Multi-paragraph items and items with nested lists are left untouched
+    const multi = comparison.normalizeComparisonHtml('<ul><li><p>A</p><p>B</p></li><li><p>C</p><ul><li>D</li></ul></li></ul>', page);
+    expect(multi).to.include('<li><p>A</p><p>B</p></li>');
+    expect(multi).to.include('<li><p>C</p><ul><li>D</li></ul></li>');
+  });
+
+  it('matches editor block names and site URLs in text with live', async () => {
+    const { buildCompareDom } = await import('../../../../blocks/shared/version/compare.js');
+    // Live markdown title-cases block names and the markdown converter turns .aem.page into
+    // .aem.live everywhere; the editor keeps the class names and the text as authored
+    const live = '<p><a href="https://main--site--example.aem.page/other">https://main--site--example.aem.live/other</a></p><table><tbody><tr><td>Cards (tiles large)</td></tr><tr><td>Card one</td></tr></tbody></table><table><tbody><tr><td colspan="2">Section Metadata</td></tr><tr><td>Style</td><td>See https://main--site--example.aem.live/style</td></tr></tbody></table>';
+    const editor = '<p><a href="https://main--site--example.aem.page/other">https://main--site--example.aem.page/other</a></p><div class="tableWrapper"><table><tbody><tr><td><p>cards (tiles-large)</p></td></tr><tr><td><p>Card one</p></td></tr></tbody></table></div><div class="tableWrapper"><table><tbody><tr><td colspan="2"><p>section-metadata</p></td></tr><tr><td><p>Style</p></td><td><p>See https://main--site--example.hlx.page/style</p></td></tr></tbody></table></div>';
+    const normalized = comparison.normalizeComparisonHtml(editor, page);
+    expect(normalized).to.include('<td>cards (tiles-large)</td>');
+    expect(normalized).to.include('<td>Card one</td>');
+    expect(normalized).to.include('<td colspan="2">section-metadata</td>');
+    const { dom } = await buildCompareDom({
+      htmlA: comparison.normalizeComparisonHtml(live, page),
+      htmlB: normalized,
+      closeOnOutsideClick: false,
+    });
+    expect(dom.querySelectorAll('ins, del').length).to.equal(0);
+    // A renamed block still shows as changed
+    const renamed = await buildCompareDom({
+      htmlA: comparison.normalizeComparisonHtml('<table><tbody><tr><td>Cards</td></tr></tbody></table>', page),
+      htmlB: comparison.normalizeComparisonHtml('<table><tbody><tr><td><p>columns</p></td></tr></tbody></table>', page),
+      closeOnOutsideClick: false,
+    });
+    expect(renamed.dom.querySelector('del')?.textContent).to.include('cards');
+    expect(renamed.dom.querySelector('ins')?.textContent).to.include('columns');
+  });
+
+  it('reads an editor block name the way saving does', async () => {
+    const { buildCompareDom } = await import('../../../../blocks/shared/version/compare.js');
+    // Saving keeps only the first text of the name row as the block's class
+    const live = '<table><tbody><tr><td>Cards</td></tr><tr><td>Card one</td></tr></tbody></table>';
+    const editor = '<div class="tableWrapper"><table><tbody><tr><td><p><strong>Cards</strong></p><p>tiles</p></td></tr><tr><td><p>Card one</p></td></tr></tbody></table></div>';
+    const { dom } = await buildCompareDom({
+      htmlA: comparison.normalizeComparisonHtml(live, page),
+      htmlB: comparison.normalizeComparisonHtml(editor, page),
+      closeOnOutsideClick: false,
+    });
+    expect(dom.querySelectorAll('ins, del').length).to.equal(0);
   });
 
   it('loads delivered markdown using the shared API and treats only live 404 as an empty baseline', async () => {
