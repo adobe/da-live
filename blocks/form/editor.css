@@ -55,38 +55,43 @@
   max-width: 560px;
 }
 
-/* The JSON view: the JSON and the fields side by side, each scrolling on its own. The
-   content view keeps the single scroll of the form block. */
-.ew-form-workspace[data-view='json'] {
+/* The split views: the JSON or a preview extension next to the fields, each scrolling on its
+   own. The content view keeps the single scroll of the form block. */
+.ew-form-workspace:not([data-view='content']) {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   height: 100%;
   overflow: hidden;
 }
 
-.ew-form-workspace[data-view='json'] > :is(.ew-form-json-pane, .ew-form-content) {
+.ew-form-workspace:not([data-view='content']) > :is(.ew-form-side-pane, .ew-form-content) {
   min-width: 0;
   height: 100%;
   overflow: auto;
 }
 
-.ew-form-workspace[data-view='json'] > .ew-form-content {
+.ew-form-workspace:not([data-view='content']) > .ew-form-content {
   border-inline-start: 1px solid var(--s2-gray-200);
 }
 
-.ew-form-workspace[data-view='json'] .ew-form-wrapper {
+.ew-form-workspace:not([data-view='content']) .ew-form-wrapper {
   padding-inline: 16px;
+}
+
+/* The extension scrolls inside its own frame. */
+.ew-form-workspace[data-view='extension'] > .ew-form-extension-pane {
+  overflow: hidden;
 }
 
 /* Too narrow for two columns: stack the panes, each still scrolling on its own. */
 @media (width < 800px) {
-  .ew-form-workspace[data-view='json'] {
+  .ew-form-workspace:not([data-view='content']) {
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: repeat(2, minmax(360px, 70%));
     overflow: auto;
   }
 
-  .ew-form-workspace[data-view='json'] > .ew-form-content {
+  .ew-form-workspace:not([data-view='content']) > .ew-form-content {
     border-inline-start: none;
     border-top: 1px solid var(--s2-gray-200);
   }

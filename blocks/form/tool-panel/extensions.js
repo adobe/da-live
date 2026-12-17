@@ -1,4 +1,8 @@
-import { fetchConfiguredExtensions, isLibraryExtension } from '../../shared/extensions/config.js';
+import {
+  fetchConfiguredExtensions,
+  isLibraryExtension,
+  isPreviewExtension,
+} from '../../shared/extensions/config.js';
 import { createExtensionView } from '../../shared/extensions/panel-view.js';
 import { normalizeBranch } from '../../shared/preview-url.js';
 
@@ -36,18 +40,27 @@ export async function connectFormExtension({ iframe, hashState, onClose }) {
 }
 
 /**
- * The configured extensions (`library` sheet plugin rows) as form tool panel views. Library
- * content (blocks, templates, icons, placeholders, assets) is for documents, so the form leaves
- * it out.
+ * The configured extensions (`library` sheet plugin rows) of the form. Library content (blocks,
+ * templates, icons, placeholders, assets) is for documents, so the form leaves it out.
  */
-export async function getExtensionViews({ org, site }) {
+async function getFormExtensions({ org, site }) {
   if (!org || !site) return [];
   try {
     const { extensions } = await fetchConfiguredExtensions(org, site);
-    return extensions
-      .filter((ext) => !isLibraryExtension(ext))
-      .map((ext) => createExtensionView(ext, { section: 'Extensions', connect: connectFormExtension }));
+    return extensions.filter((ext) => !isLibraryExtension(ext));
   } catch {
     return [];
   }
+}
+
+/** The form extensions as tool panel views, except the preview extensions. */
+export async function getExtensionViews(context) {
+  return (await getFormExtensions(context))
+    .filter((ext) => !isPreviewExtension(ext))
+    .map((ext) => createExtensionView(ext, { section: 'Extensions', connect: connectFormExtension }));
+}
+
+/** The extensions with the `preview` experience, which the form shows as views of its own. */
+export async function getPreviewExtensions(context) {
+  return (await getFormExtensions(context)).filter(isPreviewExtension);
 }

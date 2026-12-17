@@ -48,7 +48,7 @@ blocks/form/
   views/
     editor.js / .css      ew-form-fields, field rendering + array rendering
     preview.js / .css     ew-form-preview, read-only JSON preview
-    view-switch.js        ew-form-view-switch, the Content | JSON Preview header control
+    view-switch.js        ew-form-view-switch, the Content | JSON Preview | preview extensions header control
     array-menu.js         ew-form-array-menu, per-item actions
     reorder.js            ew-form-reorder, reorder dialog
   deps/                   prism syntax highlighting
@@ -141,7 +141,7 @@ The outline lists the groups of the model, which are the root and every object a
 
 ### Views
 
-The header's `ew-form-view-switch` toggles between two views of the same editor. **Content** shows the fields alone. **JSON Preview** shows the read-only JSON of the document (`ew-form-preview`) next to the fields, each pane scrolling on its own, stacked below 800px. The fields stay mounted across switches, so the engine, unsaved edits and the scroll position are kept, and switching never saves. The switch is disabled until a document is ready.
+The header's `ew-form-view-switch` toggles between views of the same editor. **Content** shows the fields alone. **JSON Preview** shows the read-only JSON of the document (`ew-form-preview`) next to the fields, each pane scrolling on its own, stacked below 800px. Each `library` row with the `preview` experience adds a view after them, which shows the extension in `ew-panel-extension` in the same pane (see [live-preview.md](live-preview.md)); its id is `extension:<name>`, and a view whose row is gone falls back to Content. The fields stay mounted across switches, so the engine, unsaved edits and the scroll position are kept, and switching never saves. The switch is disabled until a document is ready.
 
 `form.js` registers the `tools` panel section with the shared `da-tool-panel` and the Outline view. Like canvas and the chat, the panel reopens when it was open last time.
 

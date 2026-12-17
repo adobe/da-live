@@ -135,7 +135,8 @@ async function fetchLibraryConfig(org, site) {
   return libraryData.reduce((acc, row) => {
     // Determine if a plugin should be visible based on query param
     const allowed = getIsPluginAllowed(row.ref);
-    if (allowed) {
+    // `preview` rows render structured content next to the form, not in documents.
+    if (allowed && row.experience !== 'preview') {
       const name = row.title.trim().toLowerCase().replaceAll(' ', '-');
       const ootb = DA_PLUGINS[name];
       const branch = sanitizeName(row.ref, false) || ref;

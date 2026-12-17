@@ -14,6 +14,13 @@ export function isLibraryExtension(ext) {
   return LIBRARY_PLUGIN_NAMES.has(ext.name);
 }
 
+/** The `experience` of extensions that only the form shows, as a view next to its fields. */
+export const PREVIEW_EXPERIENCE = 'preview';
+
+export function isPreviewExtension(ext) {
+  return ext.experience === PREVIEW_EXPERIENCE;
+}
+
 function getIsPluginAllowed(plugRef) {
   const pluginRef = plugRef || 'main';
   if (pluginRef === 'main') return true;

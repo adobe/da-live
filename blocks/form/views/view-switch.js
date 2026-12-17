@@ -30,8 +30,9 @@ class ViewSwitch extends LitElement {
 
   render() {
     const current = this._state?.view ?? VIEW.CONTENT;
+    const previews = (this._state?.previews ?? []).map((preview) => ({ ...preview, split: true }));
     return html`<div class="form-view-switch" role="group" aria-label="Editor view">
-      ${VIEWS.map(({ view, label, split }) => html`<button type="button" class="form-view-segment"
+      ${[...VIEWS, ...previews].map(({ view, label, split }) => html`<button type="button" class="form-view-segment"
           ?disabled=${!this._state?.ready}
           aria-pressed=${String(current === view)}
           @click=${() => formEvents.viewRequest.emit(view)}

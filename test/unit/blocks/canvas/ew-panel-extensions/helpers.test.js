@@ -1665,6 +1665,17 @@ describe('getCanvasToolPanelViews', () => {
     expect(views.map((v) => v.id)).to.include('metadata');
   });
 
+  it('leaves preview extensions to the form', async () => {
+    const data = [
+      { title: 'Report', path: 'https://report.example.com/' },
+      { title: 'Kiosk preview', path: 'https://kiosk.example.com/', experience: 'preview' },
+    ];
+    setDaConfigs([{ library: { data } }]);
+    const ids = (await getCanvasToolPanelViews({ org: 'org', site: 'site' })).map((v) => v.id);
+    expect(ids).to.include('report');
+    expect(ids).to.not.include('kiosk-preview');
+  });
+
   it('ignores a custom Preflight configured in the prepare sheet', async () => {
     setDaConfigs([{ prepare: { data: [{ title: 'Preflight', path: 'https://example.com/pf' }] } }]);
     const views = await getCanvasToolPanelViews({ org: 'org', site: 'site' });

@@ -1,6 +1,6 @@
 # Form — Live preview extensions
 
-A live preview of structured content is an ordinary extension. The form ships no preview of its own: it lists the configured extensions in its tools panel and pushes the document data to the ones that ask for it, unsaved edits included. Each extension owns its whole pane: what it renders, its toolbar (channel or device pickers, reload, open in a new tab) and where it reads its own settings.
+A live preview of structured content is an ordinary extension. The form ships no preview of its own: it shows the configured extensions, as a view next to the fields or in its tools panel, and pushes the document data to the ones that ask for it, unsaved edits included. Each extension owns its whole pane: what it renders, its toolbar (channel or device pickers, reload, open in a new tab) and where it reads its own settings.
 
 ---
 
@@ -10,13 +10,13 @@ Extensions are rows of the org or site `library` sheet, managed in **Config > Pl
 
 | Column | Value |
 |---|---|
-| `title` | Name in the tools panel, for example `Kiosk preview` |
+| `title` | Name of the view or of the tools panel entry, for example `Kiosk preview` |
 | `path` | URL of the extension page. A path starting with `/` resolves on the site, `https://<branch>--<site>--<org>.aem.live/<path>` |
 | `icon` | Optional icon URL |
-| `experience` | `inline` (default) shows it in the tools panel; `fullsize-dialog` opens it in a dialog |
+| `experience` | `preview` shows it as a view of the header switch, next to the fields; `inline` (default) shows it in the tools panel; `fullsize-dialog` opens it in a dialog |
 | `ref` | Optional plugin branch; the row only shows with a matching `?ref=` |
 
-The form shows every row except the library content plugins (blocks, templates, icons, placeholders and AEM Assets), which are for documents. The rows appear in the tools panel's **Extensions** section, next to the Outline. An extension that needs canvas actions, such as `sendHTML`, opens in the form too but its canvas actions do nothing there.
+The form shows every row except the library content plugins (blocks, templates, icons, placeholders and AEM Assets), which are for documents. A `preview` row becomes a view of the header switch, after **Content** and **JSON Preview**: the extension fills the pane next to the fields, like the JSON. The other rows appear in the tools panel's **Extensions** section, next to the Outline. Canvas and the classic editor leave `preview` rows out. An extension that needs canvas actions, such as `sendHTML`, opens in the form too but its canvas actions do nothing there.
 
 ## 2. Handshake
 

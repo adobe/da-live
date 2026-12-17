@@ -11,7 +11,11 @@ import { getCanvasBranch } from '../utils/branch.js';
 import { htmlToProse } from '../../edit/utils/helpers.js';
 import { getExtensionsBridge } from '../editor-utils/extensions-bridge.js';
 import { getBlockPositions } from '../editor-utils/blocks.js';
-import { fetchConfiguredExtensions, isLibraryExtension } from '../../shared/extensions/config.js';
+import {
+  fetchConfiguredExtensions,
+  isLibraryExtension,
+  isPreviewExtension,
+} from '../../shared/extensions/config.js';
 import { createExtensionView } from '../../shared/extensions/panel-view.js';
 import {
   getCommentsBridge,
@@ -962,7 +966,9 @@ export async function getCanvasToolPanelViews({ org, site }) {
   const library = sortLibraryExtensions(extensions.filter(
     (ext) => isLibraryExtension(ext) && ext.name !== 'aem-assets',
   ));
-  const thirdParty = extensions.filter((ext) => !isLibraryExtension(ext));
+  // Preview extensions render structured content next to the form, so canvas leaves them out.
+  const thirdParty = extensions.filter((ext) => !isLibraryExtension(ext)
+    && !isPreviewExtension(ext));
 
   return [
     createOutlineView(),

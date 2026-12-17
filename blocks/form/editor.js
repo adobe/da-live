@@ -88,21 +88,61 @@ class Form extends LitElement {
     _assetSources: { state: true },
     _previewOrigin: { state: true },
     _view: { state: true },
+    _previews: { state: true },
   };
 
   constructor() {
     super();
     this._view = VIEW.CONTENT;
+    this._previews = [];
   }
 
   /**
-   * Switches between the fields alone and the fields next to the JSON of the document. The
-   * fields stay mounted, so switching keeps the engine, the unsaved state and the scroll.
-   * @param {string} view One of `VIEW`; ignored until a document is ready.
+   * Switches between the fields alone and the fields next to the JSON of the document or a
+   * preview extension. The fields stay mounted, so switching keeps the engine, the unsaved
+   * state and the scroll.
+   * @param {string} view One of `VIEW` or a preview view id; ignored until a document is ready.
    */
   _setView(view) {
-    if (!Object.values(VIEW).includes(view) || this._context?.status !== 'ready') return;
+    const known = Object.values(VIEW).includes(view) || !!this._findPreview(view);
+    if (!known || this._context?.status !== 'ready') return;
     this._view = view;
+  }
+
+  /** The preview extension shown as `view`, if any. */
+  _findPreview(view) {
+    return this._previews.find((preview) => preview.view === view);
+  }
+
+  /** Counts preview loads, so the result of an older site is ignored. */
+  _previewsKey = null;
+
+  /**
+   * Loads the site's preview extensions, `library` plugin rows with the `preview` experience,
+   * which the header offers as views next to the fields. A view whose extension is gone falls
+   * back to Content.
+   * @param {{ org: string, repo: string }} ctx The editor context.
+   */
+  async _loadPreviews({ org, repo } = {}) {
+    const key = `${org}/${repo}`;
+    if (key === this._previewsKey) return;
+    this._previewsKey = key;
+    let previews = [];
+    try {
+      const { connectFormExtension: connect, getPreviewExtensions } = await import(
+        './tool-panel/extensions.js'
+      );
+      const extensions = await getPreviewExtensions({ org, site: repo });
+      if (extensions.length) await import('../shared/extensions/ew-panel-extension.js');
+      previews = extensions.map((ext) => ({ view: `extension:${ext.name}`, ext, connect }));
+    } catch {
+      previews = [];
+    }
+    if (key !== this._previewsKey) return;
+    this._previews = previews;
+    if (!Object.values(VIEW).includes(this._view) && !this._findPreview(this._view)) {
+      this._view = VIEW.CONTENT;
+    }
   }
 
   // Reactive properties (declared in static properties) must NOT have class-
@@ -214,6 +254,7 @@ class Form extends LitElement {
   updated(changedProperties) {
     if (changedProperties.has('ctx')) {
       this._loadContext();
+      if (this.ctx) this._loadPreviews(this.ctx);
     }
     // The outline in the tools panel lives outside this element's tree.
     if (changedProperties.has('_state')) {
@@ -223,9 +264,13 @@ class Form extends LitElement {
       formEvents.selectionState.emit(this._navigation);
     }
     // An update still pending when the form leaves must not undo the reset of the header.
-    const viewChanged = changedProperties.has('_view') || changedProperties.has('_context');
+    const viewChanged = ['_view', '_context', '_previews'].some((key) => changedProperties.has(key));
     if (viewChanged && this.isConnected) {
-      formEvents.viewState.emit({ view: this._view, ready: this._context?.status === 'ready' });
+      formEvents.viewState.emit({
+        view: this._view,
+        ready: this._context?.status === 'ready',
+        previews: this._previews.map(({ view, ext }) => ({ view, label: ext.title })),
+      });
     }
   }
 
@@ -607,14 +652,23 @@ class Form extends LitElement {
       );
     }
 
-    const showJson = this._view === VIEW.JSON;
+    const preview = this._findPreview(this._view);
+    let side = nothing;
+    if (this._view === VIEW.JSON) {
+      side = html`<section class="ew-form-side-pane ew-form-json-pane" aria-label="JSON preview">
+        <ew-form-preview .state=${this._state}></ew-form-preview>
+      </section>`;
+    } else if (preview) {
+      side = html`<section class="ew-form-side-pane ew-form-extension-pane"
+        aria-label=${preview.ext.title}>
+        <ew-panel-extension .extension=${preview.ext} .connect=${preview.connect}>
+        </ew-panel-extension>
+      </section>`;
+    }
 
     return html`
-      <div class="ew-form-workspace" data-view=${this._view}>
-        ${showJson ? html`
-          <section class="ew-form-json-pane" aria-label="JSON preview">
-            <ew-form-preview .state=${this._state}></ew-form-preview>
-          </section>` : nothing}
+      <div class="ew-form-workspace" data-view=${preview ? 'extension' : this._view}>
+        ${side}
         <div class="ew-form-content">
           <div class="ew-form-wrapper">
             <div class="ew-form-pane">

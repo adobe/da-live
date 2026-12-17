@@ -46,9 +46,7 @@ afterEach(() => {
 // Build an <ew-form-editor> in a "ready" render without touching the network.
 // Setting `ctx` would trigger `_loadContext` (a real `source.*` fetch), so we
 // stub it out and seed the reactive state the renderer reads directly.
-async function mountReady() {
-  const el = makeForm();
-
+async function mountReady(el = makeForm()) {
   const json = validDoc({ name: 'Ada' });
   const engine = createEngine({ schema: demoSchema, document: json });
 
@@ -198,6 +196,36 @@ describe('ew-form-editor', () => {
       expect(form.shadowRoot.querySelector('ew-form-fields')).to.equal(fields);
       expect(form._editor).to.equal(engine);
       expect(notify.called).to.equal(false);
+    });
+
+    it('opens a preview extension next to the fields', async () => {
+      const form = makeForm();
+      // The previews are seeded below, so skip the site's real load.
+      form._previewsKey = 'adobe/demo';
+      const ready = await mountReady(form);
+      const fields = ready.shadowRoot.querySelector('ew-form-fields');
+      const sources = ['https://kiosk.example.com/'];
+      const ext = { name: 'kiosk-preview', title: 'Kiosk preview', sources };
+      const connect = () => () => {};
+      ready._previews = [{ view: 'extension:kiosk-preview', ext, connect }];
+      await ready.updateComplete;
+      const buttons = await mountSwitch();
+      expect(buttons.map((button) => button.textContent.trim()))
+        .to.deep.equal(['Content', 'JSON Preview', 'Kiosk preview']);
+
+      buttons[2].click();
+      await ready.updateComplete;
+      await control.updateComplete;
+      expect(buttons[2].getAttribute('aria-pressed')).to.equal('true');
+      const pane = ready.shadowRoot.querySelector('.ew-form-extension-pane');
+      expect(pane.getAttribute('aria-label')).to.equal('Kiosk preview');
+      const host = pane.querySelector('ew-panel-extension');
+      expect(host.extension).to.equal(ext);
+      expect(host.connect).to.equal(connect);
+      expect(ready.shadowRoot.querySelector('ew-form-fields')).to.equal(fields);
+
+      formEvents.viewRequest.emit('extension:unknown');
+      expect(ready._view).to.equal('extension:kiosk-preview');
     });
 
     it('is disabled until a document is ready and resets when the form leaves', async () => {

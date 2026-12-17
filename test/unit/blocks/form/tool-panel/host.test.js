@@ -3,7 +3,7 @@ import sinon from 'sinon';
 import '../../../setup-nx.js';
 import { setDaConfigs } from '../../../../fixtures/nx/utils/daConfig.js';
 import { toolPanelHost } from '../../../../../blocks/form/tool-panel/host.js';
-import { connectFormExtension } from '../../../../../blocks/form/tool-panel/extensions.js';
+import { connectFormExtension, getPreviewExtensions } from '../../../../../blocks/form/tool-panel/extensions.js';
 
 const library = (rows) => [{ library: { data: rows } }];
 
@@ -32,6 +32,20 @@ describe('toolPanelHost', () => {
     expect(preview).to.include({ label: 'Live preview', section: 'Extensions', experience: 'inline' });
     expect((await preview.load()).localName).to.equal('ew-panel-extension');
     expect(report.loadModal).to.be.a('function');
+  });
+
+  it('leaves preview extensions to the form views', async () => {
+    setDaConfigs(library([
+      { title: 'Report', path: 'https://report.example.com/' },
+      { title: 'Kiosk preview', path: 'https://kiosk.example.com/', experience: 'preview' },
+    ]));
+
+    const views = await toolPanelHost.getViews({ org: 'org', site: 'site' });
+    const previews = await getPreviewExtensions({ org: 'org', site: 'site' });
+
+    expect(views.map((view) => view.id)).to.deep.equal(['outline', 'report']);
+    expect(previews.map((ext) => ext.title)).to.deep.equal(['Kiosk preview']);
+    expect(previews[0].sources).to.deep.equal(['https://kiosk.example.com/']);
   });
 
   it('keeps the outline when there is no site or the config cannot be read', async () => {

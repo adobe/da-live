@@ -60,11 +60,13 @@ export default {
       label: 'Opens in',
       hint: 'How the plugin opens.',
       // The classic editor opens any value containing "dialog" in a dialog; the canvas only knows
-      // fullsize-dialog and window and shows everything else in the side panel.
+      // fullsize-dialog and window and shows everything else in the side panel. The structured
+      // content editor shows preview plugins as a view next to the form instead of in its panel.
       options: [
         { value: 'dialog', label: 'Dialog (classic editor)' },
         { value: 'fullsize-dialog', label: 'Full-size dialog' },
         { value: 'window', label: 'New window' },
+        { value: 'preview', label: 'Preview next to the form (structured content)' },
       ],
       emptyLabel: 'Side panel (default)',
     },
