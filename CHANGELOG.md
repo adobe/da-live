@@ -1,3 +1,31 @@
+## [1.51.1](https://github.com/adobe/da-live/compare/v1.51.0...v1.51.1) (2026-12-17)
+
+
+### Bug Fixes
+
+* share the version history panel across editors and show its error toasts ([#1869](https://github.com/adobe/da-live/issues/1869)) ([4c1ea29](https://github.com/adobe/da-live/commit/4c1ea2903274c1893a3ec7dd347d18c34dd92838))
+
+# [1.51.0](https://github.com/adobe/da-live/compare/v1.50.2...v1.51.0) (2026-12-17)
+
+
+### Features
+
+* **canvas:** add device viewport switching ([#1836](https://github.com/adobe/da-live/issues/1836)) ([d787132](https://github.com/adobe/da-live/commit/d787132094a7b968a9ab84e7d34f7d74132498e6)), closes [#1129](https://github.com/adobe/da-live/issues/1129)
+
+## [1.50.2](https://github.com/adobe/da-live/compare/v1.50.1...v1.50.2) (2026-12-17)
+
+
+### Bug Fixes
+
+* **canvas:** match editor and live list items ([#1902](https://github.com/adobe/da-live/issues/1902)) ([727cbc5](https://github.com/adobe/da-live/commit/727cbc5ef89977a7f24733b47d82b2a656707d6a))
+
+## [1.50.1](https://github.com/adobe/da-live/compare/v1.50.0...v1.50.1) (2026-12-17)
+
+
+### Bug Fixes
+
+* open configuration and permissions apps in read-only or edit mode based on user access ([#1904](https://github.com/adobe/da-live/issues/1904)) ([faf22cd](https://github.com/adobe/da-live/commit/faf22cdf6908f7957fde589e7ab9d5333bc2bab2))
+
 # [1.50.0](https://github.com/adobe/da-live/compare/v1.49.2...v1.50.0) (2026-12-16)
 
 

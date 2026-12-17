@@ -286,6 +286,12 @@ function unwrapDiffViews(root) {
   });
 }
 
+export function getPreviewHTML(view, options) {
+  const editorClone = view.dom.cloneNode(true);
+  unwrapDiffViews(editorClone);
+  return prose2aem(editorClone, true, false, options);
+}
+
 export function getInstrumentedHTML(view, options) {
   const editorClone = view.dom.cloneNode(true);
 
