@@ -789,8 +789,8 @@ describe('getDiffLabels', () => {
     });
   });
 
-  it('Defaults to Local/Upstream when no metadata is set', () => {
-    expect(getDiffLabels()).to.deep.equal({ local: 'Local', upstream: 'Upstream' });
+  it('Defaults to Local/Source when no metadata is set', () => {
+    expect(getDiffLabels()).to.deep.equal({ local: 'Local', upstream: 'Source' });
   });
 
   it('Returns the configured labels', () => {

@@ -137,6 +137,20 @@ describe('embedded existing comparison view', () => {
     expect([...element.shadowRoot.querySelectorAll('.ew-cc-chip')].map((chip) => chip.textContent)).to.deep.equal(['Live', 'Current document']);
   });
 
+  it('keeps formatting modifications in both split panes', async () => {
+    element = document.createElement('ew-canvas-compare');
+    element.embedded = true;
+    element.split = true;
+    element.diffDom = new DOMParser().parseFromString('<p>a <ins class="diffmod"><em>bold</em></ins> <del class="diffmod"><strong>gone</strong></del> z</p>', 'text/html').body;
+    document.body.append(element);
+    await element.updateComplete;
+    const [baseline, candidate] = element.shadowRoot.querySelectorAll('.ew-cc-pane');
+    expect(baseline.textContent).to.equal('a bold gone z');
+    expect(candidate.textContent).to.equal('a bold gone z');
+    expect(baseline.classList.contains('diff-marks')).to.equal(true);
+    expect(candidate.classList.contains('diff-marks')).to.equal(true);
+  });
+
   it('matches the candidate pill to the addition highlight', async () => {
     element = document.createElement('ew-canvas-compare');
     element.embedded = true;
@@ -151,7 +165,9 @@ describe('embedded existing comparison view', () => {
     await element.updateComplete;
     const sheet = new CSSStyleSheet();
     sheet.replaceSync(await (await fetch('/blocks/canvas/ew-comparison/ew-canvas-compare.css')).text());
-    element.shadowRoot.adoptedStyleSheets = [sheet];
+    const marks = new CSSStyleSheet();
+    marks.replaceSync(await (await fetch('/blocks/shared/version/diff-marks.css')).text());
+    element.shadowRoot.adoptedStyleSheets = [marks, sheet];
     const color = (selector) => getComputedStyle(
       element.shadowRoot.querySelector(selector),
     ).backgroundColor;
@@ -291,6 +307,18 @@ describe('standalone workspace comparison', () => {
     html = undefined;
     expect((await controller.open({ candidate: 'preview', baseline: 'live' })).ok).to.equal(true);
     expect(calls).to.have.members(['preview', 'live']);
+  });
+
+  it('reports a link-only change as a content difference', async () => {
+    sources.set(candidatePath, '<p><a href="https://example.com/new">Link</a></p>');
+    sources.set(baselinePath, '<p><a href="https://example.com/old">Link</a></p>');
+    expect(await controller.open({ candidate: candidatePath, baseline: baselinePath }))
+      .to.deep.equal({ ok: true });
+    const surface = mountRoot.querySelector('ew-comparison');
+    expect(surface.diffDom.querySelector('[data-diffmod]')).to.not.equal(null);
+    expect(surface.diffDom.querySelector('a[data-diffmod]').title).to.equal('Link changed');
+    expect(surface.diffDom.classList.contains('diff-marks')).to.equal(true);
+    expect(surface.identical).to.equal(false);
   });
 
   it('compares and labels saved sources with their own URL contexts, without saving the editor', async () => {

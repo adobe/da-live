@@ -302,7 +302,7 @@ export function setDaMetadata(key, value) {
 export function getDiffLabels() {
   return {
     local: getDaMetadata('diff-label-local') || 'Local',
-    upstream: getDaMetadata('diff-label-upstream') || 'Upstream',
+    upstream: getDaMetadata('diff-label-upstream') || 'Source',
   };
 }
 

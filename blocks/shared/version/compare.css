@@ -104,32 +104,6 @@
   border-radius: 0;
 }
 
-.da-compare-body ins.diffins,
-.da-compare-body ins.diffmod {
-  background-color: var(--s2-green-200);
-  color: var(--s2-green-1000);
-  text-decoration: none;
-  padding: 2px 4px;
-  border-radius: 3px;
-  border: 1px solid var(--s2-green-300);
-}
-
-.da-compare-body del.diffdel,
-.da-compare-body del.diffmod {
-  background-color: var(--s2-red-200);
-  color: var(--s2-red-1000);
-  text-decoration: line-through;
-  padding: 2px 4px;
-  border-radius: 3px;
-  border: 1px solid var(--s2-red-300);
-}
-
-.da-compare-body del.diffmod {
-  background-color: var(--s2-orange-200);
-  color: var(--s2-orange-1000);
-  border-color: var(--s2-orange-300);
-}
-
 /* When ins/del wraps block content (tables, table wrappers, paragraphs),
    render as a block with a colored side bar instead of an inline pill. */
 .da-compare-body ins.diffins:has(table),

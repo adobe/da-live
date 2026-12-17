@@ -37,10 +37,11 @@ export function domToHtml(el) {
 }
 
 export async function buildCompareDom({ htmlA, htmlB, onClose, closeOnOutsideClick = true }) {
-  const { htmlDiff } = await import('./htmldiff.js');
+  const { htmlDiff, labelModifications } = await import('./htmldiff.js');
   const dom = document.createElement('div');
-  dom.className = 'ProseMirror';
+  dom.className = 'ProseMirror diff-marks';
   dom.innerHTML = htmlDiff(htmlA, htmlB);
+  labelModifications(dom);
   wrapTablesInWrappers(dom);
 
   if (!closeOnOutsideClick) return { dom, cleanup: () => {} };

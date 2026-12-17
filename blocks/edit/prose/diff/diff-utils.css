@@ -38,6 +38,19 @@ da-loc-added,
   z-index: 1000;
 }
 
+.diff-load-error {
+  position: relative;
+  z-index: 2001;
+  padding: 12px;
+  color: #861b1b;
+  background: #fff3f1;
+  border-left: 4px solid #c33;
+}
+
+.loc-single-container:has(> .diff-load-error) {
+  padding-bottom: 48px;
+}
+
 .loc-tab-nav {
   display: none;
 }
@@ -381,6 +394,13 @@ da-loc-added,
   background-color: #fff3e0;
   color: #ef6c00;
   border-color: #ffcc02;
+}
+
+.diff-tab-pane [data-diffmod] {
+  background-color: #fff3e0;
+  outline: 1px dashed #b45309;
+  outline-offset: 1px;
+  border-radius: 3px;
 }
 
 .diff-tab-pane ins.diffmod {

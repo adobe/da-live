@@ -1,0 +1,54 @@
+/* stylelint-disable selector-class-pattern */
+.diff-marks ins.diffins {
+  background-color: var(--s2-green-200);
+  text-decoration: none;
+  border-radius: 3px;
+}
+
+.diff-marks del.diffdel {
+  background-color: var(--s2-red-200);
+  text-decoration: line-through;
+  border-radius: 3px;
+}
+
+.diff-marks :is(ins, del).diffmod,
+.diff-marks [data-diffmod] {
+  background-color: var(--s2-orange-200);
+  text-decoration: underline dotted;
+  text-underline-offset: 3px;
+  border-radius: 3px;
+}
+
+.diff-marks :is(ins, del):has(> :is(p, div, ul, ol, li, h1, h2, h3, h4, h5, h6, table, pre, blockquote, hr)) {
+  display: block;
+}
+
+.diff-marks ins img {
+  outline: 3px solid var(--s2-green-800);
+  outline-offset: 2px;
+}
+
+.diff-marks del img {
+  outline: 3px solid var(--s2-red-800);
+  outline-offset: 2px;
+  opacity: 0.5;
+}
+
+.diff-marks :is(ins, del, [data-diffmod])::before,
+.diff-marks :is(ins, del, [data-diffmod])::after {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.diff-marks ins.diffins::before { content: ' [added] '; }
+.diff-marks ins.diffins::after { content: ' [end added] '; }
+.diff-marks del.diffdel::before { content: ' [removed] '; }
+.diff-marks del.diffdel::after { content: ' [end removed] '; }
+.diff-marks :is(.diffmod, [data-diffmod]:not(a))::before { content: ' [formatting changed] '; }
+.diff-marks :is(.diffmod, [data-diffmod]:not(a))::after { content: ' [end formatting changed] '; }
+.diff-marks a[data-diffmod]::before { content: ' [link changed] '; }
+.diff-marks a[data-diffmod]::after { content: ' [end link changed] '; }

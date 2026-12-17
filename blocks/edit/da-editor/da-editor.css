@@ -890,6 +890,10 @@ da-diff-deleted, da-diff-added {
   position: relative;
 }
 
+da-diff-base {
+  display: none;
+}
+
 .loc-dialog {
   padding: 10px;
   border-radius: 4px;
@@ -973,7 +977,7 @@ da-diff-deleted, da-diff-added {
 }
 
 .diff-color-overlay.diff-upstream::after {
-  content: var(--diff-label-upstream, 'Upstream');
+  content: var(--diff-label-upstream, 'Source');
   position: absolute;
   bottom: 4px;
   right: 4px;

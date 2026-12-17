@@ -150,17 +150,7 @@ nx-popover {
   margin-bottom: 0;
 }
 
-:is(.ew-cc-body, .ew-cc-pane) ins.diffins,
-:is(.ew-cc-body, .ew-cc-pane) ins.diffmod {
-  background: var(--s2-green-200);
-  padding: var(--s2-spacing-50) var(--s2-spacing-100);
-  text-decoration: none;
-}
-
-:is(.ew-cc-body, .ew-cc-pane) del.diffdel,
-:is(.ew-cc-body, .ew-cc-pane) del.diffmod {
-  background: var(--s2-red-200);
-  text-decoration: none;
+:is(.ew-cc-body, .ew-cc-pane) :is(ins.diffins, del.diffdel, ins.diffmod, del.diffmod) {
   padding: var(--s2-spacing-50) var(--s2-spacing-100);
 }
 
