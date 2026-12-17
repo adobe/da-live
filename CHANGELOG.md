@@ -1,3 +1,45 @@
+# [1.50.0](https://github.com/adobe/da-live/compare/v1.49.2...v1.50.0) (2026-12-16)
+
+
+### Features
+
+* show preview/publish/unpublish events in document history ([#1900](https://github.com/adobe/da-live/issues/1900)) ([b93915f](https://github.com/adobe/da-live/commit/b93915f3551d991b40d473735edbcb95f9ff55c7)), closes [#1899](https://github.com/adobe/da-live/issues/1899)
+
+## [1.49.2](https://github.com/adobe/da-live/compare/v1.49.1...v1.49.2) (2026-12-16)
+
+
+### Bug Fixes
+
+* share one config request between da-live and nx2 ([#1897](https://github.com/adobe/da-live/issues/1897)) ([85b534b](https://github.com/adobe/da-live/commit/85b534b95aa2f36279d5dca944e834c1063fc495))
+
+## [1.49.1](https://github.com/adobe/da-live/compare/v1.49.0...v1.49.1) (2026-12-16)
+
+
+### Performance Improvements
+
+* **form:** read only the schema an existing document names ([#1898](https://github.com/adobe/da-live/issues/1898)) ([58c413c](https://github.com/adobe/da-live/commit/58c413cacd61581c02e55f0143e204409509a642))
+
+# [1.49.0](https://github.com/adobe/da-live/compare/v1.48.0...v1.49.0) (2026-12-15)
+
+
+### Features
+
+* **canvas:** support comments on Helix 6 sites ([#1891](https://github.com/adobe/da-live/issues/1891)) ([699a287](https://github.com/adobe/da-live/commit/699a287fe9ffe89434f535f23aaaf64e62e17fb6))
+
+# [1.48.0](https://github.com/adobe/da-live/compare/v1.47.0...v1.48.0) (2026-12-15)
+
+
+### Features
+
+* **sc:** add Helix 6 asset support for structured content ([#1885](https://github.com/adobe/da-live/issues/1885)) ([5eab8d0](https://github.com/adobe/da-live/commit/5eab8d0dd07f36ecda3e0ddf82f7f5b7088e32aa))
+
+# [1.47.0](https://github.com/adobe/da-live/compare/v1.46.4...v1.47.0) (2026-12-14)
+
+
+### Features
+
+* redesign the asset picker widget ([#1855](https://github.com/adobe/da-live/issues/1855)) ([62b0d24](https://github.com/adobe/da-live/commit/62b0d24cab40e0b2120cb2a367bd988a5be4f2a7))
+
 ## [1.46.4](https://github.com/adobe/da-live/compare/v1.46.3...v1.46.4) (2026-12-14)
 
 

@@ -13,6 +13,10 @@
 }
 
 .editor-root {
+  /* Shared by the asset card and the array item menu, which align to each other. */
+  --form-asset-card-height: 64px;
+  --form-array-trigger-size: 24px;
+
   padding: var(--ew-form-scroll-offset-top, 0) 48px var(--ew-form-padding-bottom, 48px);
 }
 
@@ -181,6 +185,16 @@
 
 .editor-root .form-array-item.menu-open .form-array-item-actions {
   z-index: 5;
+}
+
+/* The error text of a short asset card sits below it, so the menu is centered on the card
+   instead. */
+.editor-root .form-array-item-input-row:has(> ew-form-asset[compact]) {
+  align-items: flex-start;
+}
+
+.editor-root .form-array-item-input-row:has(> ew-form-asset[compact]) > .form-array-item-actions {
+  padding-top: calc((var(--form-asset-card-height) - var(--form-array-trigger-size)) / 2);
 }
 
 .schema-issues-list {
