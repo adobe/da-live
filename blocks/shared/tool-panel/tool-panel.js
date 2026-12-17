@@ -33,7 +33,12 @@ const ICONS = {
  * - `fullsize-dialog` mounts the view in the panel's full size dialog.
  * - `modal` calls the view's own `openModal()`.
  */
-const EXTERNAL_EXPERIENCES = new Set(['window', 'fullsize-dialog', 'modal']);
+const EXTERNAL_EXPERIENCE = Object.freeze({
+  WINDOW: 'window',
+  FULLSIZE_DIALOG: 'fullsize-dialog',
+  MODAL: 'modal',
+});
+const EXTERNAL_EXPERIENCES = new Set(Object.values(EXTERNAL_EXPERIENCE));
 
 const ROOT_RELATIVE_PATH_PATTERN = /^\/(?![/\\\s])/;
 const LOCAL_HTTP_HOSTS = new Set(['localhost', '127.0.0.1']);
@@ -207,12 +212,12 @@ class DaToolPanel extends LitElement {
       return item;
     }
 
-    const opensInTab = view.experience === 'window';
+    const isWindowExperience = view.experience === EXTERNAL_EXPERIENCE.WINDOW;
     return {
       ...item,
       action: true,
-      trailingIcon: opensInTab ? ICONS.openIn : ICONS.fullscreen,
-      ariaLabel: `${view.label} (opens in ${opensInTab ? 'new tab' : 'dialog'})`,
+      trailingIcon: isWindowExperience ? ICONS.openIn : ICONS.fullscreen,
+      ariaLabel: `${view.label} (opens in ${isWindowExperience ? 'new tab' : 'dialog'})`,
     };
   }
 
@@ -551,15 +556,30 @@ class DaToolPanel extends LitElement {
   }
 
   async _openExternally(view) {
-    if (view.experience === 'window') {
-      const url = resolveExternalUrl(view.sources?.[0]);
-      if (url) {
+    switch (view.experience) {
+      case EXTERNAL_EXPERIENCE.WINDOW: {
+        const source = view.sources?.[0];
+        const url = resolveExternalUrl(source);
+        if (!url) {
+          // eslint-disable-next-line no-console
+          console.warn('Skipped external view with invalid URL.', { id: view.id, source });
+          return;
+        }
         window.open(url, EXTERNAL_WINDOW_TARGET, EXTERNAL_WINDOW_FEATURES);
+        return;
       }
-    } else if (view.experience === 'fullsize-dialog') {
-      this._fullsizeDialogViewId = view.id;
-    } else {
-      await view.openModal?.();
+      case EXTERNAL_EXPERIENCE.FULLSIZE_DIALOG:
+        this._fullsizeDialogViewId = view.id;
+        return;
+      case EXTERNAL_EXPERIENCE.MODAL:
+        await view.openModal?.();
+        return;
+      default:
+        // eslint-disable-next-line no-console
+        console.warn('Skipped external view with unsupported experience.', {
+          id: view.id,
+          experience: view.experience,
+        });
     }
   }
 

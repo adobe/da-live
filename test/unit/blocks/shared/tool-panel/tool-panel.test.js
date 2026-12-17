@@ -117,13 +117,16 @@ describe('DaToolPanel — modal experience', () => {
 
 describe('DaToolPanel window experience', () => {
   let openStub;
+  let warnStub;
 
   beforeEach(() => {
     openStub = sinon.stub(window, 'open');
+    warnStub = sinon.stub(console, 'warn');
   });
 
   afterEach(() => {
     openStub.restore();
+    warnStub.restore();
   });
 
   [
@@ -156,6 +159,7 @@ describe('DaToolPanel window experience', () => {
       await panel.showPanel('external');
 
       expect(openStub.calledOnceWithExactly(expected, '_blank', 'noopener,noreferrer')).to.be.true;
+      expect(warnStub.called).to.be.false;
       expect(panel.activeId).to.be.undefined;
     });
   });
@@ -169,12 +173,13 @@ describe('DaToolPanel window experience', () => {
     { label: 'a URL with two leading slashes', sources: ['//evil.example.com/tools/plugin'] },
     { label: 'a URL with a leading backslash', sources: ['/\\evil.example.com/tools/plugin'] },
     { label: 'a URL with a tab after the leading slash', sources: ['/\t/evil.example.com/tools/plugin'] },
+    { label: 'a bare hostname', sources: ['example.com/tools/plugin'] },
     { label: 'an empty source', sources: [''] },
     { label: 'a blank source', sources: ['   '] },
     { label: 'an empty sources list', sources: [] },
     { label: 'absent sources', sources: undefined },
   ].forEach(({ label, sources }) => {
-    it(`ignores ${label} and does not open a tab`, async () => {
+    it(`warns and ignores ${label}`, async () => {
       const view = { id: 'external', label: 'External', experience: 'window' };
       if (sources !== undefined) {
         view.sources = sources;
@@ -184,8 +189,24 @@ describe('DaToolPanel window experience', () => {
       await panel.showPanel('external');
 
       expect(openStub.called).to.be.false;
+      expect(warnStub.calledOnce).to.be.true;
+      expect(warnStub.firstCall.args[1]).to.deep.equal({ id: 'external', source: sources?.[0] });
       expect(panel.activeId).to.be.undefined;
     });
+  });
+
+  it('keeps the active inline panel when an external view has an invalid URL', async () => {
+    const panel = createPanel([
+      { id: 'files', label: 'Files', load: async () => document.createElement('div') },
+      { id: 'external', label: 'External', experience: 'window', sources: ['example.com/tool'] },
+    ]);
+    await panel.showPanel('files');
+
+    await panel.showPanel('external');
+
+    expect(openStub.called).to.be.false;
+    expect(warnStub.calledOnce).to.be.true;
+    expect(panel.activeId).to.equal('files');
   });
 });
 
