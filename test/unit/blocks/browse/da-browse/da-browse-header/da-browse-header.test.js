@@ -11,7 +11,7 @@ describe('da-browse-header', () => {
   let savedFetch;
 
   beforeEach(async () => {
-    // Keep the org config access check offline.
+    // Keep settings access checks offline.
     savedFetch = window.fetch;
     window.fetch = async () => new Response('{}', { status: 200, headers: { 'X-da-actions': '/x=read' } });
     container = document.createElement('div');
@@ -28,7 +28,8 @@ describe('da-browse-header', () => {
     await header.updateComplete;
   });
 
-  afterEach(() => {
+  afterEach(async () => {
+    await header._settingsCheck;
     container.remove();
     window.fetch = savedFetch;
   });
@@ -65,33 +66,37 @@ describe('da-browse-header', () => {
     expect(siteTrigger.title).to.equal('Site Settings');
   });
 
-  it('offers the config editor and permissions only when the user can edit the org config', async () => {
+  it('offers the apps independently based on their read access', async () => {
     header.details = { org: 'org', site: 'site', path: '' };
     await header.updateComplete;
-    await header._orgConfigCheck;
-    header._canEditOrgConfig = true;
+    await header._settingsCheck;
+    header._settingsAccess = { configuration: true, permissions: true };
     await header.updateComplete;
     expect(settingsLabels()).to.deep.equal(['Configuration', 'Permissions', undefined, 'Config Sheet']);
 
-    header._canEditOrgConfig = false;
+    header._settingsAccess = { configuration: true, permissions: false };
+    await header.updateComplete;
+    expect(settingsLabels()).to.deep.equal(['Configuration', undefined, 'Config Sheet']);
+
+    header._settingsAccess = {};
     await header.updateComplete;
     expect(settingsLabels()).to.deep.equal(['Config Sheet']);
   });
 
-  it('checks org config write access when the org changes', async () => {
+  it('offers both apps to an org-config reader when the org changes', async () => {
     window.fetch = async (url) => {
       if (String(url).includes('/ping/')) return new Response('', { status: 200 });
       return new Response(JSON.stringify({ data: [] }), {
         status: 200,
-        headers: { 'X-da-actions': '/hdr-write=read,write' },
+        headers: { 'X-da-actions': '/hdr-read=read' },
       });
     };
-    header.details = { org: 'hdr-write', site: 'site', path: '' };
+    header.details = { org: 'hdr-read', site: 'site', path: '' };
     await header.updateComplete;
     expect(settingsLabels()).to.deep.equal(['Config Sheet']);
-    await header._orgConfigCheck;
+    await header._settingsCheck;
     await header.updateComplete;
-    expect(settingsLabels()).to.include('Permissions');
+    expect(settingsLabels()).to.deep.equal(['Configuration', 'Permissions', undefined, 'Config Sheet']);
   });
 
   it('rechecks site-config access when switching between hlx6 sites in the same org', async () => {
@@ -101,20 +106,46 @@ describe('da-browse-header', () => {
       if (String(url).includes('/ping/')) {
         return new Response('', { headers: { 'x-api-upgrade-available': 'true' } });
       }
-      return new Response(JSON.stringify({ config: [] }), { headers: { 'X-da-actions': String(url).includes('/sites/writable/') ? '/x=read,write' : '/x=read' } });
+      if (String(url).includes('/profile?')) {
+        return new Response(JSON.stringify({ profile: { email: 'user@example.com' } }));
+      }
+      const config = String(url).includes('/sites/writable/')
+        ? { access: { admin: { role: { config_admin: ['user@example.com'] } } } }
+        : { code: {}, content: {}, version: 1 };
+      return new Response(JSON.stringify(config));
     };
     header.details = { org: 'hdr-hlx6-sites', site: 'writable', path: '' };
     await header.updateComplete;
-    await header._orgConfigCheck;
+    await header._settingsCheck;
     await header.updateComplete;
     expect(settingsLabels()).to.include('Permissions');
 
     header.details = { org: 'hdr-hlx6-sites', site: 'readonly', path: '' };
     await header.updateComplete;
-    await header._orgConfigCheck;
+    await header._settingsCheck;
     await header.updateComplete;
     expect(settingsLabels()).not.to.include('Permissions');
-    expect(calls.filter((url) => url.startsWith('https://admin.da.live/config/'))).to.have.lengthOf(0);
+    expect(settingsLabels()).to.include('Configuration');
+    expect(calls).to.not.include('https://admin.da.live/config/hdr-hlx6-sites/writable/');
+    expect(calls).to.not.include('https://admin.da.live/config/hdr-hlx6-sites/readonly/');
+    expect(calls.filter((url) => url.endsWith('/config.json?aggregated=true'))).to.have.lengthOf(2);
+  });
+
+  it('offers both apps to an authenticated API operator without a visible site policy', async () => {
+    window.fetch = async (url) => {
+      if (String(url).includes('/ping/')) {
+        return new Response('', { headers: { 'x-api-upgrade-available': 'true' } });
+      }
+      if (String(url).includes('/profile?')) {
+        return new Response(JSON.stringify({ profile: { email: 'operator@example.com', roles: ['ops'] } }));
+      }
+      return new Response('{}');
+    };
+    header.details = { org: 'hdr-hlx6-operator', site: 'site', path: '' };
+    await header.updateComplete;
+    await header._settingsCheck;
+    await header.updateComplete;
+    expect(settingsLabels()).to.deep.equal(['Configuration', 'Permissions', undefined, 'Config Sheet']);
   });
 
   it('ignores a previous site permission check that finishes after navigation', async () => {
@@ -125,25 +156,28 @@ describe('da-browse-header', () => {
       if (String(url).includes('/ping/')) {
         return new Response('', { headers: { 'x-api-upgrade-available': 'true' } });
       }
+      if (String(url).includes('/profile?')) {
+        return new Response(JSON.stringify({ profile: { email: 'user@example.com' } }));
+      }
       if (String(url).includes('/sites/writable/')) {
         return new Promise((resolve) => {
           resolveWrite = resolve;
           notifyRequested();
         });
       }
-      return new Response(JSON.stringify({ config: [] }), { headers: { 'X-da-actions': '/x=read' } });
+      return new Response(JSON.stringify({ code: {}, content: {}, version: 1 }));
     };
 
     header.details = { org: 'hdr-hlx6-race', site: 'writable', path: '' };
     await header.updateComplete;
     await requested;
-    const firstCheck = header._orgConfigCheck;
+    const firstCheck = header._settingsCheck;
     header.details = { org: 'hdr-hlx6-race', site: 'readonly', path: '' };
     await header.updateComplete;
-    await header._orgConfigCheck;
+    await header._settingsCheck;
     await header.updateComplete;
 
-    resolveWrite(new Response(JSON.stringify({ config: [] }), { headers: { 'X-da-actions': '/x=read,write' } }));
+    resolveWrite(new Response(JSON.stringify({ access: { admin: {} } })));
     await firstCheck;
     await header.updateComplete;
     expect(settingsLabels()).not.to.include('Permissions');

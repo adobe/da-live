@@ -24,7 +24,7 @@ const toResponse = (value) => (value instanceof Response
   ? value
   : new Response(JSON.stringify(value), { status: 200 }));
 
-function mockFetch({ configFor, sitesFor = () => [], putFor = null }) {
+function mockFetch({ configFor, sitesFor = () => [], putFor = null, actions = 'read,write' }) {
   const putCalls = [];
   const pending = [];
   window.fetch = async (url, opts = {}) => {
@@ -42,7 +42,9 @@ function mockFetch({ configFor, sitesFor = () => [], putFor = null }) {
       return toResponse(await sitesFor(org));
     }
     const match = href.match(/\/config\/([^/]+)/);
-    return toResponse(await configFor(match ? match[1] : null));
+    const response = toResponse(await configFor(match ? match[1] : null));
+    if (!response.headers.has('x-da-actions')) response.headers.set('x-da-actions', `/x=${actions}`);
+    return response;
   };
   return {
     putCalls,
@@ -106,10 +108,10 @@ const SITE_S_CONFIG_BODY = {
 };
 
 describe('da-permissions', () => {
-  it('403 -> "You don\'t have admin access to this org."', async () => {
+  it('403 -> explains that read access is required', async () => {
     window.fetch = async () => new Response('', { status: 403 });
     const el = await mount('myorg');
-    expect(el.shadowRoot.textContent).to.contain("You don't have admin access to this org.");
+    expect(el.shadowRoot.textContent).to.contain("You don't have read access to this org's permissions configuration.");
   });
 
   it('500 -> "Could not load permissions (500)."', async () => {
@@ -143,6 +145,160 @@ describe('da-permissions', () => {
     expect(labels).to.include('site2');
     expect(picker.items[0]).to.deep.equal({ value: '', label: 'Org Permissions' });
     expect(!!el.shadowRoot.querySelector('nx-breadcrumb')).to.equal(false);
+  });
+
+  it('renders permissions loaded with numeric direct and inherited comments', async () => {
+    mockFetch({
+      configFor: () => ({
+        permissions: {
+          data: [
+            { path: 'CONFIG', groups: 'org@example.com', actions: 'read', comments: 0 },
+            { path: '/s/CONFIG', groups: 'site@example.com', actions: 'read', comments: 12345 },
+          ],
+        },
+      }),
+    });
+    const el = await mount('myorg', 's');
+    const cards = el.shadowRoot.querySelector('da-permissions-cards');
+    await cards.updateComplete;
+    const row = cards.shadowRoot.querySelector('article[data-path="/s/CONFIG"] .level-row[data-level="read"]');
+    expect(row.querySelector('.direct-pills').items.map(({ label }) => label)).to.deep.equal(['site@example.com']);
+    expect(row.querySelector('.inherited-pills').items.map(({ label }) => label)).to.deep.equal(['org@example.com']);
+    expect(row.querySelector('.direct-pills .permission-comment').getAttribute('aria-label'))
+      .to.equal('Show comment for site@example.com');
+    expect(row.querySelector('.inherited-pills .permission-comment').getAttribute('aria-label'))
+      .to.equal('Show comment for org@example.com');
+  });
+
+  it('opens read-only immediately for an org reader while keeping filtering and site selection usable', async () => {
+    const { putCalls } = mockFetch({
+      configFor: () => CONFIG_BODY,
+      sitesFor: () => [{ name: 'site1' }],
+      actions: 'read',
+    });
+    const el = await mount('reader-org');
+    let cards = el.shadowRoot.querySelector('da-permissions-cards');
+    await cards.updateComplete;
+
+    expect(el.shadowRoot.textContent).to.contain('You have read-only access to this configuration.');
+    expect(cards.editable).to.be.false;
+    expect(cards.shadowRoot.querySelector('.row-add')).to.be.null;
+    expect(cards.shadowRoot.querySelector('.remove-scope')).to.be.null;
+    const pills = cards.shadowRoot.querySelector('.direct-pills');
+    expect(pills.items.every((item) => !item.removable)).to.be.true;
+    expect(el.shadowRoot.querySelector('nx-picker').items.some((item) => item.value === 'site1')).to.be.true;
+
+    const search = el.shadowRoot.querySelector('nx-search');
+    search.value = 'admin@example.com';
+    search.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
+    await el.updateComplete;
+    cards = el.shadowRoot.querySelector('da-permissions-cards');
+    expect(cards.slots).to.have.lengthOf(1);
+    expect(putCalls).to.have.lengthOf(0);
+  });
+
+  it('keeps site-config writers read-only when the org policy is not writable', async () => {
+    const body = structuredClone(CONFIG_BODY);
+    body.permissions.data.push({ path: '/s/CONFIG', groups: 'sitewriter@example.com', actions: 'write' });
+    const { putCalls } = mockFetch({ configFor: () => body, actions: 'read' });
+    const el = await mount('site-writer-org', 's');
+    const cards = el.shadowRoot.querySelector('da-permissions-cards');
+    await cards.updateComplete;
+
+    expect(cards.slots.find((slot) => slot.path === '/s/CONFIG').write).to.include('sitewriter@example.com');
+    expect(cards.editable).to.be.false;
+    expect(cards.canAdd).to.be.false;
+    expect(cards.shadowRoot.querySelector('.add-path')).to.be.null;
+
+    cards.dispatchEvent(new CustomEvent('permissions-add-open', { detail: { path: '/s/CONFIG', level: 'read' } }));
+    cards.dispatchEvent(new CustomEvent('permissions-add-path'));
+    cards.dispatchEvent(new CustomEvent('permissions-remove', { detail: { path: '/s/CONFIG', level: 'write', who: 'sitewriter@example.com' } }));
+    cards.dispatchEvent(new CustomEvent('permissions-remove-scope', { detail: { path: '/s/blog/ + **' } }));
+    cards.dispatchEvent(new CustomEvent('permissions-add', { detail: { path: '/s/CONFIG', level: 'read', value: 'new@example.com' } }));
+    await el._confirmRemoveNow();
+    el._onPathSubmit();
+    let mutated = false;
+    await el._mutate(() => { mutated = true; });
+    await el.updateComplete;
+
+    expect(mutated).to.be.false;
+    expect(el._adding).to.be.null;
+    expect(el._pathDialog).to.be.null;
+    expect(el._confirmRemove).to.be.null;
+    expect(putCalls).to.have.lengthOf(0);
+  });
+
+  it('waits for the write-access check before rendering editable controls', async () => {
+    let resolveAccess;
+    let signalAccess;
+    const requested = new Promise((resolve) => { signalAccess = resolve; });
+    const access = new Promise((resolve) => { resolveAccess = resolve; });
+    let reads = 0;
+    mockFetch({
+      configFor: () => {
+        reads += 1;
+        if (reads === 1) return CONFIG_BODY;
+        signalAccess();
+        return access;
+      },
+    });
+    const el = document.createElement('da-permissions');
+    el.org = 'pending-access-org';
+    document.body.append(el);
+    await requested;
+    await el.updateComplete;
+
+    expect(el._status).to.equal('loading');
+    expect(el._editable).to.be.false;
+    expect(el.shadowRoot.querySelector('da-permissions-cards')).to.be.null;
+
+    resolveAccess(CONFIG_BODY);
+    await waitUntil(() => el._status !== 'loading', el);
+    expect(el.shadowRoot.querySelector('da-permissions-cards').editable).to.be.true;
+  });
+
+  it('does not apply an old org write grant after navigating to a read-only org', async () => {
+    let release;
+    let signalRequested;
+    const requested = new Promise((resolve) => { signalRequested = resolve; });
+    const old = new Promise((resolve) => { release = resolve; });
+    mockFetch({
+      configFor: (org) => {
+        if (org === 'slow-writer-org') {
+          signalRequested();
+          return old;
+        }
+        return new Response(JSON.stringify(CONFIG_BODY), { headers: { 'x-da-actions': '/x=read' } });
+      },
+    });
+    const el = document.createElement('da-permissions');
+    el.org = 'slow-writer-org';
+    document.body.append(el);
+    await requested;
+    el.org = 'reader-org-after-navigation';
+    await el.updateComplete;
+    await waitUntil(() => el._status !== 'loading', el);
+    expect(el._readOnly).to.be.true;
+
+    release(CONFIG_BODY);
+    await new Promise((resolve) => { setTimeout(resolve, 20); });
+    await el.updateComplete;
+    expect(el._readOnly).to.be.true;
+    expect(el.shadowRoot.querySelector('da-permissions-cards').editable).to.be.false;
+  });
+
+  it('keeps confirmed readable rules read-only when the separate access check fails', async () => {
+    let reads = 0;
+    mockFetch({
+      configFor: () => {
+        reads += 1;
+        return reads === 1 ? CONFIG_BODY : new Response('', { status: 500 });
+      },
+    });
+    const el = await mount('failed-access-check-org');
+    expect(el._status).to.equal('ok');
+    expect(el.shadowRoot.querySelector('da-permissions-cards').editable).to.be.false;
+    expect(el.shadowRoot.textContent).to.contain('You have read-only access to this configuration.');
   });
 
   it('site list keeps folders only', async () => {

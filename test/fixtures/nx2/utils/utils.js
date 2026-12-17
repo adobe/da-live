@@ -4,6 +4,19 @@ export const AEM_API = 'https://api.aem.live';
 export const DA_ADMIN = 'https://admin.da.live';
 export const ALLOWED_TOKEN = [DA_ADMIN, HLX_ADMIN, AEM_API];
 
+export function sheet2object(json) {
+  if (!json || typeof json !== 'object') return json;
+  if (json[':type'] === 'multi-sheet') {
+    return (json[':names'] || []).reduce((acc, name) => {
+      const sheet = json[name];
+      acc[sheet?.[':sheetname'] || name] = sheet?.data;
+      return acc;
+    }, {});
+  }
+  if (json[':type'] === 'sheet') return { [json[':sheetname']]: json.data };
+  return json;
+}
+
 export function object2sheet(obj) {
   const names = Object.keys(obj);
   const toSheet = (data) => ({ total: data.length, limit: data.length, offset: 0, data });

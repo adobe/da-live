@@ -337,6 +337,73 @@ describe('da-list render', () => {
     expect(dialog.title).to.contain('Deleting');
   });
 
+  it('Swaps Cancel for a close button only in the preview/publish results dialog', async () => {
+    await fixture({ fullpath: '/o/r' });
+    const getDialog = async () => {
+      await customElements.whenDefined('da-confirm-dialog');
+      const dialog = el.shadowRoot.querySelector('da-confirm-dialog');
+      await dialog.updateComplete;
+      return dialog;
+    };
+    const cancelButton = async () => [...(await getDialog()).shadowRoot.querySelectorAll('button')]
+      .find((btn) => btn.textContent.trim() === 'Cancel');
+    const closeButton = async () => (await getDialog()).shadowRoot.querySelector('button[aria-label="Close"]');
+
+    el._selectedItems = [{ path: '/o/r/x.html', ext: 'html' }];
+    el._confirm = { type: 'publish' };
+    await rerender();
+    expect(await cancelButton()).to.exist;
+    expect(await closeButton()).to.not.exist;
+
+    el._aemActionState = { verb: 'Publish', results: [{ name: 'x', url: 'https://example.com/x' }] };
+    el._confirm = { type: 'results' };
+    await rerender();
+    expect(await cancelButton()).to.not.exist;
+    expect(await closeButton()).to.exist;
+  });
+
+  it('Copies result URLs: a row marks its button, Copy URLs closes the dialog with a toast', async () => {
+    await fixture({ fullpath: '/o/r' });
+    const savedWriteText = navigator.clipboard.writeText;
+    const written = [];
+    navigator.clipboard.writeText = async (text) => { written.push(text); };
+    try {
+      el._aemActionState = {
+        verb: 'Publish',
+        results: [{ name: 'x', url: 'https://example.com/x' }, { name: 'y', url: 'https://example.com/y' }],
+      };
+      el._confirm = { type: 'results' };
+      await rerender();
+
+      const rowBtn = el.shadowRoot.querySelector('button[aria-label="Copy URL for x"]');
+      rowBtn.click();
+      await new Promise((resolve) => { setTimeout(resolve); });
+      expect(written).to.deep.equal(['https://example.com/x']);
+      expect(rowBtn.classList.contains('copied')).to.be.true;
+
+      await customElements.whenDefined('da-confirm-dialog');
+      const dialog = el.shadowRoot.querySelector('da-confirm-dialog');
+      await dialog.updateComplete;
+      const copyAll = [...dialog.shadowRoot.querySelectorAll('button')]
+        .find((btn) => btn.textContent.trim() === 'Copy URLs');
+      window.daTestToasts = [];
+      copyAll.click();
+      await new Promise((resolve) => { setTimeout(resolve); });
+      await rerender();
+      expect(written[1]).to.equal('https://example.com/x\nhttps://example.com/y');
+      expect(el.shadowRoot.querySelector('da-confirm-dialog')).to.not.exist;
+      expect(el._aemActionState).to.be.null;
+      for (let i = 0; i < 50 && !window.daTestToasts?.length; i += 1) {
+        // eslint-disable-next-line no-await-in-loop
+        await new Promise((resolve) => { setTimeout(resolve, 10); });
+      }
+      expect(window.daTestToasts.at(-1).text).to.equal('URLs copied to clipboard.');
+      expect(el._status).to.not.exist;
+    } finally {
+      navigator.clipboard.writeText = savedWriteText;
+    }
+  });
+
   it('Renders the drop area when drag is enabled', async () => {
     await fixture({ fullpath: '/o/r' });
     el._listItems = [];

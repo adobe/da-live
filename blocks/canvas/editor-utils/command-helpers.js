@@ -18,7 +18,7 @@ import {
   splitCell,
   isInTable,
 } from 'da-y-wrapper';
-import { getCommentsBridge, openCommentsPanel } from './comments-bridge.js';
+import { commentsDisabled, composeComment } from './comments-bridge.js';
 import { getSelectionData } from '../comments/helpers/anchor.js';
 
 /* ---- Apply factories ---- */
@@ -290,12 +290,11 @@ export function removeLink(view) {
 /* ---- Comments ---- */
 
 export function requestComment(_) {
-  openCommentsPanel();
-  getCommentsBridge().controller?.requestCompose();
+  return composeComment();
 }
 
 export function canComment(state) {
-  return getSelectionData(state) != null;
+  return !commentsDisabled() && getSelectionData(state) != null;
 }
 
 /* ---- Block-type picker value ---- */

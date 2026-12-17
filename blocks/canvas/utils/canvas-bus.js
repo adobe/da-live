@@ -35,6 +35,7 @@ export const canvasBus = Object.freeze({
   mergeConflictsState: createChannel(),
   editorDocState: createChannel(),
   editorViewState: createChannel({ replay: Boolean }),
+  previewRequest: createChannel(),
   branchState: createChannel({ replay: Boolean }),
   toolbarSurfaceState: createChannel({ replay: Boolean }),
   // Doc selection does not claim focus; an iframe selection does.

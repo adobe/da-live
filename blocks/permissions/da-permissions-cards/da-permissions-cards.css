@@ -107,6 +107,47 @@ nx-pills {
   --nx-pill-max-width: 100%;
 }
 
+.permission-comment {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--s2-gray-800);
+  cursor: pointer;
+}
+
+.permission-comment svg {
+  display: block;
+  width: 14px;
+  height: 14px;
+}
+
+#permission-comment {
+  width: min(320px, calc(100vw - 20px));
+  min-width: 0;
+  max-height: min(320px, calc(100vh - 20px));
+  color: var(--s2-gray-1000);
+  font-size: var(--s2-component-m-regular-font-size);
+  line-height: var(--s2-component-m-regular-line-height);
+  overflow-wrap: anywhere;
+}
+
+#permission-comment-text {
+  margin: 0;
+  white-space: pre-wrap;
+}
+
+.permission-comment:focus-visible {
+  border-radius: 2px;
+  outline: 2px solid var(--s2-blue-1000);
+  outline-offset: 2px;
+}
+
 .level-row[data-level='none'] nx-pills {
   --nx-pill-background: var(--s2-red-200);
   --nx-pill-color: var(--s2-red-1100);

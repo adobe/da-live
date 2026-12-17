@@ -29,7 +29,7 @@ export function renderFileStatus(file) {
 // Where a library list comes from, or why it can't be edited. `lib` is the shell's load state
 // (see stores.js readFile): { status: 'loading' | 'unregistered' | 'external' | 'error' | 'ok',
 // registered, path, missing }. Resolves to { note, block }.
-export function renderLibraryStatus(store, lib, { locked, onSetup }) {
+export function renderLibraryStatus(store, lib, { locked, onSetup, canConfigure = true }) {
   const { title, paths } = store;
   const name = title.toLowerCase();
   switch (lib?.status ?? 'loading') {
@@ -38,7 +38,8 @@ export function renderLibraryStatus(store, lib, { locked, onSetup }) {
     case 'unregistered':
       return block(renderCallout(
         FILES.unregistered(name, setupText(paths)),
-        html`<button type="button" class="nx-form-btn-primary" ?disabled=${locked}
+        html`${!canConfigure ? html`<p>${FILES.setupReadOnly}</p>` : nothing}
+        <button type="button" class="nx-form-btn-primary" ?disabled=${locked}
           @click=${onSetup}>Set up ${name}</button>`,
       ));
     case 'external':
@@ -57,6 +58,7 @@ export function renderLibraryStatus(store, lib, { locked, onSetup }) {
         <div class="config-library-notice-text">
           <p class="config-library-notice-title">${FILES.discoveredTitle(title)}</p>
           <p>${FILES.discovered(lib.path)}</p>
+          ${!canConfigure ? html`<p>${FILES.setupReadOnly}</p>` : nothing}
         </div>
         <button type="button" class="nx-form-btn-primary" ?disabled=${locked}
           @click=${onSetup}>${FILES.register}</button>

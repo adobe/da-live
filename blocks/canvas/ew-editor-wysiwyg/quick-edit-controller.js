@@ -1,5 +1,5 @@
 import { updateDocument, updateState, getEditor } from '../editor-utils/editor-utils.js';
-import { getCommentsBridge, openCommentsPanel } from '../editor-utils/comments-bridge.js';
+import { getCommentsBridge, openCommentsPanel, composeComment } from '../editor-utils/comments-bridge.js';
 import { handleImageReplace } from './utils/image.js';
 import {
   handleCursorMove,
@@ -27,8 +27,7 @@ function scheduleReload(ctx) {
 }
 
 export function handleCommentShortcut() {
-  getCommentsBridge().controller?.requestCompose();
-  openCommentsPanel();
+  return composeComment();
 }
 
 export function handleCommentMarkerClick({ threadId }) {

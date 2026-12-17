@@ -23,11 +23,15 @@ export function renderOrgForm(onSubmit) {
     </div>`;
 }
 
-export function renderHeader({ siteNames, site, onScopeChange }) {
+export function renderHeader({ siteNames, siteErrors = [], site, onScopeChange, onRetrySites }) {
   const items = [
     { value: '', label: 'Org Configs' },
     { divider: true },
-    ...siteNames.map((name) => ({ value: name, label: name })),
+    ...siteNames.map((name) => {
+      const item = { value: name, label: name };
+      if (siteErrors.includes(name)) item.description = SHELL.siteAccessRetry;
+      return item;
+    }),
   ];
   return html`
     <div class="config-header">
@@ -36,7 +40,12 @@ export function renderHeader({ siteNames, site, onScopeChange }) {
         <nx-picker variant="field" size="m" .items=${items} .value=${site ?? ''}
           @change=${onScopeChange}></nx-picker>
       </div>
-    </div>`;
+    </div>
+    ${siteErrors.length ? html`
+      <div class="config-site-access-error config-note" role="status">
+        <p>${SHELL.siteAccessFailed}</p>
+        <button type="button" class="nx-form-btn-secondary" @click=${onRetrySites}>Retry</button>
+      </div>` : nothing}`;
 }
 
 export function renderLoadStatus({ status, httpStatus, scope }) {
@@ -105,9 +114,10 @@ export function renderIntro(panel, { docs, inheritance, readOnly, notes = nothin
 }
 
 // A setup step that replaces the panel until it's done (e.g. the ew-setup app).
-export function renderSetup(setup, { setupUrl, onCheck }) {
+export function renderSetup(setup, { setupUrl, onCheck, locked = false }) {
   return renderCallout(setup.text, html`
-    <a class="nx-form-btn-primary" href=${setupUrl} target="_blank" rel="noopener">${setup.action}</a>
+    ${locked ? html`<p>${SHELL.readOnly}</p>` : html`
+      <a class="nx-form-btn-primary" href=${setupUrl} target="_blank" rel="noopener">${setup.action}</a>`}
     <button type="button" class="nx-form-btn-secondary" @click=${onCheck}>Check again</button>`);
 }
 
@@ -121,14 +131,20 @@ export function renderParts(parts, part, onChange) {
     </div>`;
 }
 
-export function renderSaveBar({ dirty, label, invalid }, { busy, onDiscard, onSave }) {
+export function renderSaveBar({ dirty, label, invalid }, {
+  busy,
+  locked = false,
+  onDiscard,
+  onSave,
+}) {
   if (!dirty) return nothing;
   return html`
     <div class="config-savebar" role="region" aria-label=${SHELL.unsaved}>
       <span class="config-savebar-count">${label}</span>
       <button type="button" class="nx-form-btn-secondary" ?disabled=${busy}
         @click=${onDiscard}>Discard</button>
-      <button type="button" class="nx-form-btn-primary" ?disabled=${busy || invalid}
+      <button type="button" class="nx-form-btn-primary"
+        ?disabled=${busy || locked || invalid}
         @click=${onSave}>${busy ? SHELL.saving : 'Save'}</button>
     </div>`;
 }

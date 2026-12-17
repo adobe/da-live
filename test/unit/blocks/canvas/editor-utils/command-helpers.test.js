@@ -6,7 +6,12 @@ import {
   getLinkInfoInSelection,
   selectionHasLink,
   canComment,
+  requestComment,
 } from '../../../../../blocks/canvas/editor-utils/command-helpers.js';
+import { setCommentsController } from '../../../../../blocks/canvas/editor-utils/comments-bridge.js';
+import { setNx } from '../../../../../scripts/utils.js';
+
+setNx('/test/fixtures/nx', { hostname: 'example.com' });
 
 const schema = getSchema();
 
@@ -79,6 +84,32 @@ describe('canComment', () => {
 
   it('is true for a non-empty text selection', () => {
     expect(canComment(stateWithRange(1, 6))).to.equal(true);
+  });
+
+  it('is false when comments are disabled for the document', () => {
+    setCommentsController({ available: false });
+    try {
+      expect(canComment(stateWithRange(1, 6))).to.equal(false);
+    } finally {
+      setCommentsController(null);
+    }
+  });
+});
+
+describe('requestComment', () => {
+  afterEach(() => setCommentsController(null));
+
+  it('does not start a comment or open the panel when comments are disabled', async () => {
+    let composed = 0;
+    let opened = 0;
+    const onOpen = () => { opened += 1; };
+    document.addEventListener('nx-panel-open', onOpen);
+    setCommentsController({ available: false, requestCompose() { composed += 1; } });
+    await requestComment();
+    await new Promise((resolve) => { setTimeout(resolve, 50); });
+    document.removeEventListener('nx-panel-open', onOpen);
+    expect(composed).to.equal(0);
+    expect(opened).to.equal(0);
   });
 });
 

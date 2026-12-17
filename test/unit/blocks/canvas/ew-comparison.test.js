@@ -187,7 +187,7 @@ describe('embedded existing comparison view', () => {
     expect(tables).to.have.length(2);
     expect(tables.map((table) => [...table.querySelectorAll('tr')].map((row) => row.textContent.trim())))
       .to.deep.equal([
-        ['Cards', 'Omnichannel', 'Inventory', 'Store Ops', 'Employee Dev'],
+        ['cards', 'Omnichannel', 'Inventory', 'Store Ops', 'Employee Dev'],
         ['cards', 'Omnichannel', 'Inventory', 'Store Ops', 'Employee Dev'],
       ]);
     expect(tables.map((table) => table.querySelector('tr:nth-child(n+2) ins, tr:nth-child(n+2) del')))
@@ -213,6 +213,16 @@ describe('standalone workspace comparison', () => {
   let saveDocument;
   let saveCalls;
   let serializeCalls;
+  let sources;
+  let sourceCalls;
+  const candidatePath = '/candidate/site/.snapshots/change/folder/page.html';
+  const baselinePath = '/baseline/site/folder/page.html';
+
+  function operandText(surface, exclude) {
+    const content = surface.diffDom.cloneNode(true);
+    content.querySelectorAll(exclude).forEach((node) => node.remove());
+    return content.textContent;
+  }
 
   beforeEach(() => {
     expect(comparison.installComparison).to.be.a('function');
@@ -222,6 +232,11 @@ describe('standalone workspace comparison', () => {
     saveDocument = async () => ({ ok: true });
     saveCalls = 0;
     serializeCalls = 0;
+    sources = new Map([
+      [candidatePath, '<h1>Snapshot heading</h1><p>Proposed text</p><img src="./media.png">'],
+      [baselinePath, '<h1>Original heading</h1><p>Original text</p><img src="./media.png">'],
+    ]);
+    sourceCalls = [];
     mountRoot = document.createElement('div');
     editor = document.createElement('textarea');
     editor.value = 'Editor state';
@@ -237,6 +252,13 @@ describe('standalone workspace comparison', () => {
       loadContent: async (partition) => {
         calls.push(partition);
         return { html: `<h1>${partition}</h1><p>${partition} content</p>` };
+      },
+      loadSource: async (target) => {
+        sourceCalls.push(target);
+        const content = sources.get(`/${target.org}/${target.site}${target.path}`);
+        if (content instanceof Error) throw content;
+        if (typeof content !== 'string') throw new Error('Source not found (404).');
+        return { html: content };
       },
     });
   });
@@ -269,6 +291,111 @@ describe('standalone workspace comparison', () => {
     html = undefined;
     expect((await controller.open({ candidate: 'preview', baseline: 'live' })).ok).to.equal(true);
     expect(calls).to.have.members(['preview', 'live']);
+  });
+
+  it('compares and labels saved sources with their own URL contexts, without saving the editor', async () => {
+    html = undefined;
+    saveDocument = async () => { throw new Error('Source comparison must not save'); };
+    expect(await controller.open({ candidate: candidatePath, baseline: baselinePath }))
+      .to.deep.equal({ ok: true });
+    expect(sourceCalls).to.deep.equal([
+      { org: 'baseline', site: 'site', path: '/folder/page.html' },
+      { org: 'candidate', site: 'site', path: '/.snapshots/change/folder/page.html' },
+    ]);
+    expect(calls).to.deep.equal([]);
+    expect(saveCalls).to.equal(0);
+    expect(serializeCalls).to.equal(0);
+    const surface = mountRoot.querySelector('ew-comparison');
+    await surface.updateComplete;
+    const view = surface.shadowRoot.querySelector('ew-canvas-compare');
+    await view.updateComplete;
+    expect(view.currentLabel).to.equal(baselinePath);
+    expect(view.label).to.equal(candidatePath);
+    expect(view.canWrite).to.equal(false);
+    expect(operandText(surface, 'del')).to.include('Proposed text');
+    expect(operandText(surface, 'ins')).to.include('Original text');
+    expect(surface.diffDom.innerHTML).to.include('https://main--site--baseline.aem.live/folder/media.png');
+    expect(surface.diffDom.innerHTML).to.include('https://main--site--candidate.aem.live/.snapshots/change/folder/media.png');
+    expect(editor.value).to.equal('Editor state');
+    expect(rail.value).to.equal('Review note');
+  });
+
+  [
+    { candidate: 'document', baseline: baselinePath, partitions: [], saves: 1, serializations: 1 },
+    { candidate: 'preview', baseline: baselinePath, partitions: ['preview'], saves: 1, serializations: 0 },
+    { candidate: candidatePath, baseline: 'live', partitions: ['live'], saves: 0, serializations: 0 },
+  ].forEach(({ candidate, baseline, partitions, saves, serializations }) => {
+    it(`supports mixed source/named operands ${candidate} versus ${baseline}`, async () => {
+      expect(await controller.open({ candidate, baseline })).to.deep.equal({ ok: true });
+      expect(calls).to.deep.equal(partitions);
+      expect(sourceCalls).to.have.length(1);
+      expect(saveCalls).to.equal(saves);
+      expect(serializeCalls).to.equal(serializations);
+    });
+  });
+
+  it('rereads both sources on refresh and does not mark saved-source comparisons stale on editor changes', async () => {
+    await controller.open({ candidate: candidatePath, baseline: baselinePath });
+    canvasBus.editorHtmlState.emit('<p>Unsaved editor edit</p>');
+    const surface = mountRoot.querySelector('ew-comparison');
+    expect(surface.stale).not.to.equal(true);
+    sources.set(candidatePath, '<p>Updated snapshot text</p>');
+    sources.set(baselinePath, '<p>Updated original text</p>');
+    await surface.onRefresh();
+    expect(sourceCalls).to.have.length(4);
+    const refreshed = mountRoot.querySelector('ew-comparison');
+    expect(operandText(refreshed, 'del')).to.include('Updated snapshot text');
+    expect(operandText(refreshed, 'ins')).to.include('Updated original text');
+    expect(saveCalls).to.equal(0);
+  });
+
+  it('shows source permission and missing-document errors instead of treating them as empty baselines', async () => {
+    for (const [path, status] of [[baselinePath, 403], [candidatePath, 404]]) {
+      sources.set(path, new Error(`Could not load source (${status}).`));
+      // eslint-disable-next-line no-await-in-loop
+      expect(await controller.open({ candidate: candidatePath, baseline: baselinePath }))
+        .to.deep.equal({ ok: false, error: `Could not load source (${status}).` });
+      const surface = mountRoot.querySelector('ew-comparison');
+      expect(surface.error).to.include(`${status}`);
+      expect(surface.missingLive).not.to.equal(true);
+      sources.set(path, '<p>Readable source</p>');
+    }
+    expect(saveCalls).to.equal(0);
+  });
+
+  it('rejects invalid source paths in either operand before reading content or saving', async () => {
+    for (const path of ['/org/site', '/org/site/../page', '/org/site/%2e%2e/page', '/org/site/page?x=1', '/org/site/a b']) {
+      // eslint-disable-next-line no-await-in-loop
+      expect(await controller.open({ candidate: path, baseline: baselinePath }))
+        .to.deep.equal({ ok: false, error: 'invalid-comparison' });
+      // eslint-disable-next-line no-await-in-loop
+      expect(await controller.open({ candidate: candidatePath, baseline: path }))
+        .to.deep.equal({ ok: false, error: 'invalid-comparison' });
+    }
+    expect(sourceCalls).to.deep.equal([]);
+    expect(saveCalls).to.equal(0);
+    expect(mountRoot.querySelector('ew-comparison')).to.equal(null);
+  });
+
+  it('discards delayed source comparisons when the host page changes', async () => {
+    controller.destroy();
+    let started;
+    let complete;
+    const loading = new Promise((resolve) => { started = resolve; });
+    const pendingSource = new Promise((resolve) => { complete = resolve; });
+    controller = comparison.installComparison({
+      mountRoot,
+      getContext: () => context,
+      loadSource: () => { started(); return pendingSource; },
+    });
+    const pending = controller.open({ candidate: candidatePath, baseline: baselinePath });
+    await loading;
+    context = { ...page, path: 'next' };
+    controller.contextChanged();
+    complete({ html: '<p>Old source response</p>' });
+    expect(await pending).to.deep.equal({ ok: false, error: 'stale-context' });
+    expect(mountRoot.querySelector('ew-comparison')).to.equal(null);
+    expect(editor.inert).to.equal(false);
   });
 
   ['document', 'preview'].forEach((candidate) => {
@@ -488,6 +615,61 @@ describe('standalone workspace comparison', () => {
 });
 
 describe('comparison content normalization', () => {
+  it('loads HTML source through the authenticated shared API with cache busting and optional HTML suffix', async () => {
+    const requests = [];
+    const api = {
+      source: {
+        get: async (args) => {
+          requests.push(args);
+          return new Response('<main><p>Saved HTML</p></main>');
+        },
+      },
+    };
+    for (const path of ['/.snapshots/change/page.html', '/.snapshots/change/page']) {
+      // eslint-disable-next-line no-await-in-loop
+      expect(await comparison.readSourceContent({ org: 'example', site: 'site', path }, { api }))
+        .to.deep.equal({ html: '<p>Saved HTML</p>' });
+    }
+    expect(requests).to.deep.equal(Array(2).fill({ org: 'example', site: 'site', path: '/.snapshots/change/page.html', cachebust: true }));
+    api.source.get = async () => new Response('', { status: 404 });
+    let error;
+    try {
+      await comparison.readSourceContent({ ...page, path: '/missing.html' }, { api });
+    } catch (caught) { error = caught; }
+    expect(error?.message).to.include('/missing.html (404)');
+  });
+
+  it('converts source blocks into document tables so block changes are compared', async () => {
+    const { buildCompareDom, docToHtml } = await import('../../../../blocks/shared/version/compare.js');
+    const block = (name) => `<body><main><div><div class="${name}"><div><div><p>Card title</p></div></div></div><p>After</p></div></main></body>`;
+    const sourceApi = (html) => ({ source: { get: async () => new Response(html) } });
+    const read = async (html) => {
+      const result = await comparison.readSourceContent(page, { api: sourceApi(html) });
+      return result.html;
+    };
+    const diff = async (a, b) => (await buildCompareDom({
+      htmlA: comparison.normalizeComparisonHtml(a, page),
+      htmlB: comparison.normalizeComparisonHtml(b, page),
+      closeOnOutsideClick: false,
+    })).dom;
+
+    const source = await read(block('cards dark'));
+    expect(source).to.include('<table');
+    expect(source).to.include('cards (dark)');
+
+    const { aem2doc, getSchema, yDocToProsemirror } = await import('da-parser');
+    const { Y } = await import('da-y-wrapper');
+    const ydoc = new Y.Doc();
+    aem2doc(block('cards dark'), ydoc);
+    const schema = getSchema();
+    const documentHtml = docToHtml({ state: { schema, doc: yDocToProsemirror(schema, ydoc) } });
+    expect((await diff(source, documentHtml)).querySelector('ins, del')).to.equal(null);
+
+    const renamed = await diff(source, await read(block('columns')));
+    expect(renamed.querySelector('del')?.textContent).to.include('cards');
+    expect(renamed.querySelector('ins')?.textContent).to.include('columns');
+  });
+
   it('keeps top-level separators when serializing document blocks', async () => {
     const { stripEmptyTopLevelBlocks } = await import('../../../../blocks/shared/version/compare.js');
     const root = new DOMParser().parseFromString('<hr><p> </p><p>Content</p>', 'text/html').body;
@@ -514,14 +696,71 @@ describe('comparison content normalization', () => {
   });
 
   it('collapses single-paragraph table cells so editor rows match live rows', () => {
-    const editorCell = comparison.normalizeComparisonHtml('<div class="tableWrapper"><table><tbody><tr><td><p>Omnichannel</p></td></tr></tbody></table></div>', page);
-    const liveCell = comparison.normalizeComparisonHtml('<table><tbody><tr><td>Omnichannel</td></tr></tbody></table>', page);
+    const editorCell = comparison.normalizeComparisonHtml('<div class="tableWrapper"><table><tbody><tr><td><p>columns</p></td></tr><tr><td><p>Omnichannel</p></td></tr></tbody></table></div>', page);
+    const liveCell = comparison.normalizeComparisonHtml('<table><tbody><tr><td>columns</td></tr><tr><td>Omnichannel</td></tr></tbody></table>', page);
     expect(editorCell).to.include('<td>Omnichannel</td>');
     expect(editorCell).to.equal(liveCell);
     // Multi-paragraph and non-paragraph cells are left untouched
     const multi = comparison.normalizeComparisonHtml('<table><tbody><tr><td><p>A</p><p>B</p></td><td><ul><li>C</li></ul></td></tr></tbody></table>', page);
     expect(multi).to.include('<td><p>A</p><p>B</p></td>');
     expect(multi).to.include('<td><ul><li>C</li></ul></td>');
+  });
+
+  it('matches editor list items with live list items', async () => {
+    const { buildCompareDom } = await import('../../../../blocks/shared/version/compare.js');
+    // Live markdown renders item text directly, with line breaks between the items
+    const live = '<ul>\n<li><strong>4.8/5</strong> from reviews</li>\n<li>Returns</li>\n</ul>\n<ol>\n<li>First</li>\n</ol>';
+    const editor = '<ul><li><p><strong>4.8/5</strong> from reviews</p></li><li><p>Returns</p></li></ul><ol><li><p>First</p></li></ol>';
+    expect(comparison.normalizeComparisonHtml(editor, page)).to.include('<li><strong>4.8/5</strong> from reviews</li>');
+    const { dom } = await buildCompareDom({
+      htmlA: comparison.normalizeComparisonHtml(live, page),
+      htmlB: comparison.normalizeComparisonHtml(editor, page),
+      closeOnOutsideClick: false,
+    });
+    expect(dom.querySelectorAll('ins, del').length).to.equal(0);
+    // Multi-paragraph items and items with nested lists are left untouched
+    const multi = comparison.normalizeComparisonHtml('<ul><li><p>A</p><p>B</p></li><li><p>C</p><ul><li>D</li></ul></li></ul>', page);
+    expect(multi).to.include('<li><p>A</p><p>B</p></li>');
+    expect(multi).to.include('<li><p>C</p><ul><li>D</li></ul></li>');
+  });
+
+  it('matches editor block names and site URLs in text with live', async () => {
+    const { buildCompareDom } = await import('../../../../blocks/shared/version/compare.js');
+    // Live markdown title-cases block names and the markdown converter turns .aem.page into
+    // .aem.live everywhere; the editor keeps the class names and the text as authored
+    const live = '<p><a href="https://main--site--example.aem.page/other">https://main--site--example.aem.live/other</a></p><table><tbody><tr><td>Cards (tiles large)</td></tr><tr><td>Card one</td></tr></tbody></table><table><tbody><tr><td colspan="2">Section Metadata</td></tr><tr><td>Style</td><td>See https://main--site--example.aem.live/style</td></tr></tbody></table>';
+    const editor = '<p><a href="https://main--site--example.aem.page/other">https://main--site--example.aem.page/other</a></p><div class="tableWrapper"><table><tbody><tr><td><p>cards (tiles-large)</p></td></tr><tr><td><p>Card one</p></td></tr></tbody></table></div><div class="tableWrapper"><table><tbody><tr><td colspan="2"><p>section-metadata</p></td></tr><tr><td><p>Style</p></td><td><p>See https://main--site--example.hlx.page/style</p></td></tr></tbody></table></div>';
+    const normalized = comparison.normalizeComparisonHtml(editor, page);
+    expect(normalized).to.include('<td>cards (tiles-large)</td>');
+    expect(normalized).to.include('<td>Card one</td>');
+    expect(normalized).to.include('<td colspan="2">section-metadata</td>');
+    const { dom } = await buildCompareDom({
+      htmlA: comparison.normalizeComparisonHtml(live, page),
+      htmlB: normalized,
+      closeOnOutsideClick: false,
+    });
+    expect(dom.querySelectorAll('ins, del').length).to.equal(0);
+    // A renamed block still shows as changed
+    const renamed = await buildCompareDom({
+      htmlA: comparison.normalizeComparisonHtml('<table><tbody><tr><td>Cards</td></tr></tbody></table>', page),
+      htmlB: comparison.normalizeComparisonHtml('<table><tbody><tr><td><p>columns</p></td></tr></tbody></table>', page),
+      closeOnOutsideClick: false,
+    });
+    expect(renamed.dom.querySelector('del')?.textContent).to.include('cards');
+    expect(renamed.dom.querySelector('ins')?.textContent).to.include('columns');
+  });
+
+  it('reads an editor block name the way saving does', async () => {
+    const { buildCompareDom } = await import('../../../../blocks/shared/version/compare.js');
+    // Saving keeps only the first text of the name row as the block's class
+    const live = '<table><tbody><tr><td>Cards</td></tr><tr><td>Card one</td></tr></tbody></table>';
+    const editor = '<div class="tableWrapper"><table><tbody><tr><td><p><strong>Cards</strong></p><p>tiles</p></td></tr><tr><td><p>Card one</p></td></tr></tbody></table></div>';
+    const { dom } = await buildCompareDom({
+      htmlA: comparison.normalizeComparisonHtml(live, page),
+      htmlB: comparison.normalizeComparisonHtml(editor, page),
+      closeOnOutsideClick: false,
+    });
+    expect(dom.querySelectorAll('ins, del').length).to.equal(0);
   });
 
   it('loads delivered markdown using the shared API and treats only live 404 as an empty baseline', async () => {

@@ -1,9 +1,10 @@
 /* eslint-disable no-underscore-dangle */
 import { expect } from '@esm-bundle/chai';
-import { stub } from 'sinon';
-import { setNx, getNx2Api } from '../../../../../../scripts/utils.js';
+import { stub, useFakeTimers } from 'sinon';
+import { setNx, getNx2, getNx2Api } from '../../../../../../scripts/utils.js';
 
 setNx('/test/fixtures/nx', { hostname: 'example.com' });
+const { getSiteLimiter } = await import(`${getNx2()}/utils/rate-limit.js`);
 
 const { default: DaList } = await import('../../../../../../blocks/browse/da-browse/da-list/da-list.js');
 const { MAX_PREFLIGHT_COUNT } = await import('../../../../../../blocks/browse/da-browse/da-list-base/da-list-base.js');
@@ -732,6 +733,201 @@ describe('DaList helpers', () => {
     });
   });
 
+  describe('getList on a busy Helix 6 site', () => {
+    let savedFetch;
+    let listResponse;
+    beforeEach(() => {
+      savedFetch = window.fetch;
+      listResponse = () => new Response('', { status: 429, headers: { 'retry-after': '60' } });
+      window.fetch = async (url) => {
+        if (url.includes('/ping/')) {
+          return new Response('', { headers: { 'x-api-upgrade-available': 'true' } });
+        }
+        return listResponse();
+      };
+    });
+    afterEach(() => {
+      window.fetch = savedFetch;
+      localStorage.removeItem('hlx6-upgrade');
+    });
+
+    it('Shows site busy with the seconds left on a 429 and pauses the site', async () => {
+      const el = makeList();
+      el.fullpath = '/busyorg/busy429';
+      const items = await el.getList();
+      expect(items).to.deep.equal([]);
+      expect(el._emptyMessage).to.match(/^Site busy, trying again in \d+ s$/);
+      const limit = await getSiteLimiter({ org: 'busyorg', site: 'busy429' });
+      expect(limit.pausedFor()).to.be.above(50000);
+      el.disconnectedCallback();
+    });
+
+    it('Shows site busy on a TypeError', async () => {
+      listResponse = () => { throw new TypeError('Failed to fetch'); };
+      const el = makeList();
+      el.fullpath = '/busyorg/busytype';
+      await el.getList();
+      expect(el._emptyMessage).to.match(/^Site busy, trying again in \d+ s$/);
+      el.disconnectedCallback();
+    });
+
+    it('Lists again when the pause ends', async () => {
+      const limit = await getSiteLimiter({ org: 'busyorg', site: 'busyend' });
+      limit.pause(100);
+      listResponse = () => new Response(JSON.stringify([{ name: 'a.html', 'content-type': 'text/html' }]), { status: 200 });
+      const el = makeList();
+      el.fullpath = '/busyorg/busyend';
+      await el.getList();
+      expect(el._emptyMessage).to.match(/^Site busy, trying again in \d+ s$/);
+      await new Promise((resolve) => { setTimeout(resolve, 400); });
+      expect(el._listItems.map((item) => item.path)).to.deep.equal(['/busyorg/busyend/a.html']);
+    });
+
+    it('Applies the sort when it lists again after the pause', async () => {
+      const limit = await getSiteLimiter({ org: 'busyorg', site: 'busysort' });
+      limit.pause(100);
+      listResponse = () => new Response(JSON.stringify([{ name: 'a.html', 'content-type': 'text/html' }]), { status: 200 });
+      const el = makeList();
+      el.fullpath = '/busyorg/busysort';
+      el.sort = true;
+      el.sortPreference = { property: 'name', direction: 'ascending' };
+      const sorts = [];
+      el.setSort = async (property, direction) => { sorts.push(`${property} ${direction}`); };
+      await el.getList();
+      await new Promise((resolve) => { setTimeout(resolve, 400); });
+      expect(sorts).to.deep.equal(['name ascending']);
+    });
+
+    it('Ignores a 429 for a folder the author has left', async () => {
+      let respond;
+      let start;
+      const started = new Promise((resolve) => { start = resolve; });
+      listResponse = () => new Promise((resolve) => {
+        respond = resolve;
+        start();
+      });
+      const el = makeList();
+      el.fullpath = '/busyorg/busyleft';
+      const listing = el.getList();
+      await started;
+      el.fullpath = '/busyorg/busyleft/other';
+      respond(new Response('', { status: 429, headers: { 'retry-after': '60' } }));
+      await listing;
+      expect(el._busyTimer).to.equal(undefined);
+      expect(el._emptyMessage).to.equal('Empty');
+    });
+
+    it('Does not count a pause it did not cause', async () => {
+      const limit = await getSiteLimiter({ org: 'busyorg', site: 'busywait' });
+      limit.pause(100);
+      const el = makeList();
+      el.fullpath = '/busyorg/busywait';
+      el._busy = { path: '/busyorg/busywait', tries: 2 };
+      await el.getList();
+      expect(el._emptyMessage).to.match(/^Site busy, trying again in \d+ s$/);
+      el.disconnectedCallback();
+    });
+
+    it('Starts counting again in another folder', async () => {
+      const el = makeList();
+      el.fullpath = '/busyorg/busyfresh';
+      el._busy = { path: '/busyorg/other', tries: 2 };
+      await el.getList();
+      expect(el._emptyMessage).to.match(/^Site busy, trying again in \d+ s$/);
+      el.disconnectedCallback();
+    });
+
+    it('Stops trying again after three busy answers', async () => {
+      const el = makeList();
+      el.fullpath = '/busyorg/busyrepeat';
+      el._busy = { path: '/busyorg/busyrepeat', tries: 2 };
+      await el.getList();
+      expect(el._emptyMessage).to.equal('Site busy, try again later');
+      expect(el._busyTimer).to.equal(undefined);
+    });
+
+    it('Still says Not permitted on a 403', async () => {
+      listResponse = () => new Response('', { status: 403 });
+      const el = makeList();
+      el.fullpath = '/busyorg/busy403';
+      await el.getList();
+      expect(el._emptyMessage).to.equal('Not permitted');
+    });
+  });
+
+  describe('handleDelete count', () => {
+    let previousCrawl;
+    let savedFetch;
+    beforeEach(() => {
+      previousCrawl = globalThis.__crawlMock;
+      savedFetch = window.fetch;
+      window.fetch = async () => new Response('', { headers: { 'x-api-upgrade-available': 'true' } });
+    });
+    afterEach(() => {
+      globalThis.__crawlMock = previousCrawl;
+      window.fetch = savedFetch;
+      localStorage.removeItem('hlx6-upgrade');
+    });
+
+    it('Keeps the count of a folder it is not permitted to list', async () => {
+      globalThis.__crawlMock = () => ({
+        results: Promise.resolve([{ path: '/busyorg/busydel/folder/a.html' }]),
+        getListErrors: () => [{ path: '/busyorg/busydel/folder/private', status: 403 }],
+      });
+      const el = makeList();
+      el.fullpath = '/busyorg/busydel';
+      el._selectedItems = [{ name: 'folder', path: '/busyorg/busydel/folder' }];
+      el.checkCanUnpublish = async () => {};
+      await el.handleDelete();
+      expect(el._deleteCount).to.equal(1);
+      expect(el._deleteCountIncomplete).to.equal(false);
+    });
+
+    it('Notes an incomplete count when folders could not be listed', async () => {
+      let crawlConf;
+      globalThis.__crawlMock = (conf) => {
+        crawlConf = conf;
+        return {
+          results: Promise.resolve([{ path: '/busyorg/busydel/folder/a.html' }]),
+          getListErrors: () => [{ path: '/busyorg/busydel/folder/sub', status: 429 }],
+        };
+      };
+      const el = makeList();
+      el.fullpath = '/busyorg/busydel';
+      el._selectedItems = [{ name: 'folder', path: '/busyorg/busydel/folder' }];
+      el.checkCanUnpublish = async () => {};
+      await el.handleDelete();
+      expect(crawlConf.path).to.deep.equal(['/busyorg/busydel/folder']);
+      let waited;
+      const listed = { ok: true, items: [] };
+      await crawlConf.limit(async () => listed, { signal: new AbortController().signal, cost: 2 });
+      const before = Date.now();
+      const timed = async () => {
+        waited = Date.now() - before;
+        return listed;
+      };
+      await crawlConf.limit(timed, { signal: new AbortController().signal, cost: 2 });
+      expect(waited).to.be.at.least(350);
+      expect(el._deleteCount).to.equal(1);
+      expect(el._deleteCountIncomplete).to.equal(true);
+    });
+
+    it('Says the count takes longer while it waits for a pause it did not start', async () => {
+      const limit = await getSiteLimiter({ org: 'busyorg', site: 'busywait' });
+      limit.pause(100);
+      globalThis.__crawlMock = (conf) => ({
+        results: conf.limit(async () => ({ ok: true, items: [] }), {}).then(() => []),
+        getListErrors: () => [],
+      });
+      const el = makeList();
+      el.fullpath = '/busyorg/busywait';
+      el._selectedItems = [{ name: 'folder', path: '/busyorg/busywait/folder' }];
+      el.checkCanUnpublish = async () => {};
+      await el.handleDelete();
+      expect(el._deleteCountBusy).to.equal(true);
+    });
+  });
+
   describe('loadMore', () => {
     let savedFetch;
     beforeEach(() => { savedFetch = window.fetch; });
@@ -802,11 +998,165 @@ describe('DaList helpers', () => {
     });
   });
 
+  describe('loadMore on a busy Helix 6 site', () => {
+    let savedFetch;
+    let clock;
+    let listResponse;
+    let requests;
+    const tooMany = () => new Response('', { status: 429, headers: { 'retry-after': '60' } });
+    const nextPage = () => new Response(
+      JSON.stringify([{ name: 'b.html', 'content-type': 'text/html' }]),
+      { status: 200, headers: { 'da-continuation-token': 'tok-2' } },
+    );
+    const makeBusyList = (site) => {
+      const el = makeList();
+      el.fullpath = `/busyorg/${site}`;
+      el._isHlx6 = true;
+      el._listItems = [{ path: `/busyorg/${site}/a.html` }];
+      el._listItemPaths = new Set([`/busyorg/${site}/a.html`]);
+      el._continuationToken = 'tok';
+      el._allPagesLoaded = false;
+      return el;
+    };
+    const tickUntilDone = async (loading) => {
+      let result;
+      loading.then((value) => { result = value; });
+      while (!result) {
+        // eslint-disable-next-line no-await-in-loop
+        await clock.tickAsync(10000);
+      }
+      return result;
+    };
+    beforeEach(() => {
+      savedFetch = window.fetch;
+      clock = useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+      requests = [];
+      window.fetch = async (url, opts) => {
+        if (url.includes('/ping/')) {
+          return new Response('', { headers: { 'x-api-upgrade-available': 'true' } });
+        }
+        requests.push(opts?.headers?.['da-continuation-token']);
+        return listResponse(requests.length);
+      };
+    });
+    afterEach(() => {
+      clock.restore();
+      window.fetch = savedFetch;
+      localStorage.removeItem('hlx6-upgrade');
+    });
+
+    it('Waits out a 429 on a later page and loads it with the same token', async () => {
+      listResponse = (call) => (call === 1 ? tooMany() : nextPage());
+      const el = makeBusyList('busypage');
+      const start = Date.now();
+      const result = await tickUntilDone(el.loadMore());
+      expect(Date.now() - start).to.be.at.least(60000);
+      expect(requests).to.deep.equal(['tok', 'tok']);
+      expect(result.added).to.equal(1);
+      expect(el._listItems.map((item) => item.path))
+        .to.deep.equal(['/busyorg/busypage/a.html', '/busyorg/busypage/b.html']);
+      expect(el._continuationToken).to.equal('tok-2');
+    });
+
+    it('Keeps its token while the site stays busy', async () => {
+      listResponse = () => tooMany();
+      const el = makeBusyList('busystay');
+      expect(await tickUntilDone(el.loadMore())).to.deep.equal({ added: 0, token: 'tok' });
+      expect(requests).to.deep.equal(['tok', 'tok', 'tok']);
+      expect(el._continuationToken).to.equal('tok');
+      expect(el._emptyMessage).to.equal('Empty');
+    });
+
+    it('Keeps its token when every try fails to fetch', async () => {
+      listResponse = () => { throw new TypeError('Failed to fetch'); };
+      const el = makeBusyList('busyfetch');
+      expect(await tickUntilDone(el.loadMore())).to.deep.equal({ added: 0, token: 'tok' });
+      expect(requests).to.deep.equal(['tok', 'tok', 'tok']);
+      expect(el._continuationToken).to.equal('tok');
+    });
+
+    it('Stops waiting for the pause when the folder changes', async () => {
+      const limit = await getSiteLimiter({ org: 'busyorg', site: 'busyaway' });
+      limit.pause(60000);
+      listResponse = () => new Response('[]', { status: 200 });
+      const el = makeBusyList('busyaway');
+      const loading = el.loadMore();
+      el.fullpath = '/busyorg2/away';
+      await el.getList();
+      expect(await loading).to.deep.equal({ added: 0, token: null });
+      expect(requests).to.deep.equal([undefined]);
+      expect(el._isLoadingMore).to.equal(false);
+    });
+
+    it('Ignores a page that comes back after the folder changed', async () => {
+      let respond;
+      let start;
+      const started = new Promise((resolve) => { start = resolve; });
+      listResponse = () => new Promise((resolve) => {
+        respond = resolve;
+        start();
+      });
+      const el = makeBusyList('busylate');
+      const loading = el.loadMore();
+      await started;
+      el.fullpath = '/busyorg2/late';
+      listResponse = () => new Response('[]', { status: 200 });
+      await el.getList();
+      respond(nextPage());
+      expect(await loading).to.deep.equal({ added: 0, token: null });
+      expect(el._listItems.map((item) => item.path)).to.deep.equal(['/busyorg/busylate/a.html']);
+      expect(el._continuationToken).to.equal(null);
+    });
+  });
+
   describe('handleDelete', () => {
+    let origFetch;
+    let urls;
+    beforeEach(() => {
+      origFetch = window.fetch;
+      urls = [];
+      window.fetch = async (url) => {
+        urls.push(String(url));
+        if (String(url).includes('/ping/del-org/offline-site')) throw new TypeError('Failed to fetch');
+        const upgraded = String(url).includes('/ping/del-org/hlx6-site');
+        return new Response('[]', { status: 200, headers: upgraded ? { 'x-api-upgrade-available': 'true' } : {} });
+      };
+    });
+    afterEach(() => { window.fetch = origFetch; });
+
     it('Sets _confirm to "delete"', () => {
       const el = makeList();
       el.handleDelete();
       expect(el._confirm).to.deep.equal({ type: 'delete' });
+    });
+
+    it('Refuses to delete a Helix 6 site and says why', async () => {
+      const el = makeList();
+      el.fullpath = '/del-org';
+      el._selectedItems = [{ name: 'hlx6-site', path: '/del-org/hlx6-site' }];
+      await el.handleDelete();
+      expect(el._confirm).to.not.be.ok;
+      expect(el._status.type).to.equal('error');
+      expect(el._status.description).to.include('hlx6-site');
+      expect(urls.filter((url) => !url.includes('/ping/'))).to.deep.equal([]);
+    });
+
+    it('Opens the delete confirm for a legacy site', async () => {
+      const el = makeList();
+      el.fullpath = '/del-org';
+      el._selectedItems = [{ name: 'legacy-site', path: '/del-org/legacy-site' }];
+      await el.handleDelete();
+      expect(el._confirm).to.deep.equal({ type: 'delete' });
+      expect(el._status).to.not.be.ok;
+    });
+
+    it('Opens the delete confirm when the Helix 6 check fails', async () => {
+      const el = makeList();
+      el.fullpath = '/del-org';
+      el._selectedItems = [{ name: 'offline-site', path: '/del-org/offline-site' }];
+      await el.handleDelete();
+      expect(el._confirm).to.deep.equal({ type: 'delete' });
+      expect(el._status).to.not.be.ok;
     });
   });
 
@@ -1650,6 +2000,18 @@ describe('DaList delete confirmation', () => {
     document.querySelectorAll('da-list').forEach((n) => n.remove());
   });
 
+  it('incomplete count: blocks the delete and says why', async () => {
+    const el = await mountWithSelection([folderItem('busy')], { deleteCount: 2 });
+    el._deleteCountIncomplete = true;
+    el.requestUpdate();
+    await el.updateComplete;
+    const dialog = getDialog(el);
+    expect(dialog.title).to.equal("Couldn't count the items to delete");
+    expect(getDisabled(el)).to.equal(true);
+    expect(getYesInput(el)).to.equal(null);
+    expect(dialog.textContent).to.include("Site busy, so some folders couldn't be listed.");
+  });
+
   it('below threshold, no unpublish: no YES input, button enabled, lead question shown alongside the checkbox', async () => {
     const el = await mountWithSelection([fileItem('a'), fileItem('b')]);
     const dialog = getDialog(el);
@@ -1709,19 +2071,46 @@ describe('DaList delete confirmation', () => {
     expect(getHeading(el)).to.equal('Are you sure you want to unpublish?');
   });
 
-  it('auto-uppercases lowercase typed into the YES input', async () => {
+  it('shows inline feedback for invalid confirmation and clears it when corrected', async () => {
     const el = await mountWithSelection([fileItem()], { unpublish: true });
     const input = getYesInput(el);
+    const error = getDialog(el).querySelector('#confirm-error');
+
+    expect(error.textContent).to.equal('');
+    expect(input.getAttribute('aria-invalid')).to.equal('false');
+    expect(getDisabled(el)).to.equal(true);
 
     typeInto(input, 'yes');
     await el.updateComplete;
+    expect(input.value).to.equal('yes');
+    expect(getDisabled(el)).to.equal(true);
+    expect(input.getAttribute('aria-invalid')).to.equal('true');
+    expect(input.getAttribute('aria-describedby')).to.equal(error.id);
+    expect(error.textContent).to.equal('Type YES in uppercase.');
+    expect(input.closest('.nx-field-error')).to.not.equal(null);
 
-    expect(input.value).to.equal('YES');
-    expect(el._confirmText).to.equal('YES');
+    typeInto(input, 'YE');
+    await el.updateComplete;
+    expect(getDisabled(el)).to.equal(true);
+    expect(input.getAttribute('aria-invalid')).to.equal('false');
+    expect(input.hasAttribute('aria-describedby')).to.equal(false);
+    expect(error.textContent).to.equal('');
+
+    typeInto(input, 'YES');
+    await el.updateComplete;
     expect(getDisabled(el)).to.equal(false);
+    expect(input.getAttribute('aria-invalid')).to.equal('false');
+    expect(input.hasAttribute('aria-describedby')).to.equal(false);
+    expect(error.textContent).to.equal('');
+
+    typeInto(input, '');
+    await el.updateComplete;
+    expect(getDisabled(el)).to.equal(true);
+    expect(input.getAttribute('aria-invalid')).to.equal('false');
+    expect(error.textContent).to.equal('');
   });
 
-  it('auto-uppercases for the delete-only big-selection gate too', async () => {
+  it('requires exact uppercase YES for the delete-only big-selection gate too', async () => {
     const items = Array.from({ length: 10 }, (_, i) => fileItem(`a${i}`));
     const el = await mountWithSelection(items);
     const input = getYesInput(el);
@@ -1729,9 +2118,10 @@ describe('DaList delete confirmation', () => {
     typeInto(input, 'yes');
     await el.updateComplete;
 
-    expect(input.value).to.equal('YES');
-    expect(el._confirmText).to.equal('YES');
-    expect(getDisabled(el)).to.equal(false);
+    expect(input.value).to.equal('yes');
+    expect(el._confirmText).to.equal('yes');
+    expect(getDisabled(el)).to.equal(true);
+    expect(input.getAttribute('aria-invalid')).to.equal('true');
   });
 
   it('does not rewrite already-uppercase value (caret-stable guard)', async () => {

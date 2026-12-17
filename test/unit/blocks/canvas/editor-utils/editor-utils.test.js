@@ -15,23 +15,50 @@ setNx('/test/fixtures/nx', { hostname: 'example.com' });
 
 let getPreviewOrigin;
 let fetchWysiwygBranch;
+let fetchWysiwygCookie;
 let parseSections;
 let updateDocument;
 let getEditor;
 let mirror;
 let getInstrumentedHTML;
+let getPreviewHTML;
 let mediaBusImage;
 
 before(async () => {
   const mod = await import('../../../../../blocks/canvas/editor-utils/editor-utils.js');
   getPreviewOrigin = mod.getPreviewOrigin;
   fetchWysiwygBranch = mod.fetchWysiwygBranch;
+  fetchWysiwygCookie = mod.fetchWysiwygCookie;
   parseSections = mod.parseSections;
   updateDocument = mod.updateDocument;
   getEditor = mod.getEditor;
   mirror = mod.dispatchMirror;
   getInstrumentedHTML = mod.getInstrumentedHTML;
+  getPreviewHTML = mod.getPreviewHTML;
   ({ default: mediaBusImage } = await import('../../../../../blocks/canvas/ew-editor-doc/prose-plugins/mediaBusImage.js'));
+});
+
+describe('getPreviewHTML', () => {
+  it('keeps hero images separate from foreground content without editor instrumentation', () => {
+    const dom = document.createElement('div');
+    dom.className = 'ProseMirror';
+    dom.contentEditable = 'true';
+    dom.innerHTML = `<div class="tableWrapper"><table>
+      <tr><td>Hero</td></tr>
+      <tr><td><p><img src="/hero.png" alt="Hero"></p>
+        <blockquote><h1>Current heading</h1></blockquote>
+        <p><a href="/visit">Visit</a></p></td></tr>
+    </table></div>`;
+    const original = dom.outerHTML;
+    const result = new DOMParser().parseFromString(getPreviewHTML({ dom }), 'text/html');
+    const cell = result.querySelector('.hero > div > div');
+
+    expect(cell.querySelector(':scope > p:first-child > picture > img').alt).to.equal('Hero');
+    expect(cell.querySelector(':scope > p + blockquote > h1').textContent).to.equal('Current heading');
+    expect(cell.querySelector(':scope > blockquote + p > a').textContent).to.equal('Visit');
+    expect(result.querySelector('[contenteditable], [data-prose-index], [data-block-index], .ProseMirror, .tableWrapper')).to.be.null;
+    expect(dom.outerHTML).to.equal(original);
+  });
 });
 
 describe('getInstrumentedHTML media bus images', () => {
@@ -65,6 +92,13 @@ describe('getInstrumentedHTML media bus images', () => {
 });
 
 describe('getPreviewOrigin', () => {
+  it('requires valid organization and site identifiers', () => {
+    ['a\\b', 'a/b', '.', '..', '%2f', '%5c', '%2e', '%252f', 'a.b', 'a?b', 'a#b', ' a', 'a\n'].forEach((value) => {
+      expect(() => getPreviewOrigin(value, 'site')).to.throw('Invalid site context');
+      expect(() => getPreviewOrigin('org', value)).to.throw('Invalid site context');
+    });
+  });
+
   it('uses main branch by default', () => {
     const origin = getPreviewOrigin('myorg', 'myrepo');
     expect(origin).to.include('main--myrepo--myorg');
@@ -83,6 +117,56 @@ describe('getPreviewOrigin', () => {
   it('uses main when branch is explicitly main', () => {
     const origin = getPreviewOrigin('myorg', 'myrepo', 'main');
     expect(origin).to.include('main--myrepo--myorg');
+  });
+});
+
+describe('fetchWysiwygCookie', () => {
+  let fetchStub;
+
+  beforeEach(() => {
+    fetchStub = sinon.stub(window, 'fetch').resolves(new Response('', { status: 200 }));
+  });
+
+  afterEach(() => sinon.restore());
+
+  it('uses the selected preview service and matching content context', async () => {
+    await fetchWysiwygCookie({ org: 'my-org', repo: 'my-site', branch: 'Feat/My_Branch', token: 'test-token' });
+    expect(fetchStub.args.map(([url]) => url)).to.deep.equal([
+      'https://feat-my-branch--my-site--my-org.stage-preview.da.live/gimme_cookie',
+      'https://content.da.live/my-org/my-site/.gimme_cookie',
+    ]);
+    fetchStub.args.forEach(([, opts]) => {
+      expect(opts.headers.Authorization).to.equal('Bearer test-token');
+      expect(opts.credentials).to.equal('include');
+      expect(opts.redirect).to.equal('error');
+    });
+  });
+
+  it('does not request cookies for invalid contexts', async () => {
+    for (const value of ['a\\b', 'a/b', '.', '..', '%2f', '%5c', '%2e', '%252f', 'a.b', 'a?b', 'a#b']) {
+      for (const ctx of [{ org: value, repo: 'site' }, { org: 'org', repo: value }]) {
+        let error;
+        try {
+          await fetchWysiwygCookie({ ...ctx, token: 'test-token' });
+        } catch (e) {
+          error = e;
+        }
+        expect(error?.message).to.equal('Invalid site context');
+      }
+    }
+    expect(fetchStub.called).to.be.false;
+  });
+
+  it('does not request a content cookie when the preview request fails', async () => {
+    fetchStub.resolves(new Response('', { status: 403 }));
+    let error;
+    try {
+      await fetchWysiwygCookie({ org: 'org', repo: 'site', token: 'test-token' });
+    } catch (e) {
+      error = e;
+    }
+    expect(error?.message).to.equal('gimme_cookie preview failed: status 403');
+    expect(fetchStub.callCount).to.equal(1);
   });
 });
 
