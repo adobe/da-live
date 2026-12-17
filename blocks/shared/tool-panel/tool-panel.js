@@ -35,6 +35,12 @@ const ICONS = {
  */
 const EXTERNAL_EXPERIENCES = new Set(['window', 'fullsize-dialog', 'modal']);
 
+const ROOT_RELATIVE_PATH_PATTERN = /^\/(?![/\\\s])/;
+const LOCAL_HTTP_HOSTS = new Set(['localhost', '127.0.0.1']);
+
+const EXTERNAL_WINDOW_TARGET = '_blank';
+const EXTERNAL_WINDOW_FEATURES = 'noopener,noreferrer';
+
 const opensOutsidePanel = (view) => EXTERNAL_EXPERIENCES.has(view.experience);
 
 const canPin = (view) => !!view && !opensOutsidePanel(view);
@@ -42,6 +48,32 @@ const canPin = (view) => !!view && !opensOutsidePanel(view);
 const labelOf = (view) => view.getLabel?.() ?? view.label;
 
 const isShown = (view) => !view.isHidden?.();
+
+function resolveExternalUrl(source) {
+  if (typeof source !== 'string') {
+    return undefined;
+  }
+
+  const trimmed = source.trim();
+  if (!trimmed) {
+    return undefined;
+  }
+
+  if (ROOT_RELATIVE_PATH_PATTERN.test(trimmed)) {
+    return trimmed;
+  }
+
+  let parsed;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return undefined;
+  }
+
+  const isHttps = parsed.protocol === 'https:';
+  const isLocalHttp = parsed.protocol === 'http:' && LOCAL_HTTP_HOSTS.has(parsed.hostname);
+  return isHttps || isLocalHttp ? parsed.href : undefined;
+}
 
 class DaToolPanel extends LitElement {
   static properties = {
@@ -520,8 +552,10 @@ class DaToolPanel extends LitElement {
 
   async _openExternally(view) {
     if (view.experience === 'window') {
-      const url = new URL(view.sources[0], window.location.href).href;
-      window.open(url, '_blank', 'noopener,noreferrer');
+      const url = resolveExternalUrl(view.sources?.[0]);
+      if (url) {
+        window.open(url, EXTERNAL_WINDOW_TARGET, EXTERNAL_WINDOW_FEATURES);
+      }
     } else if (view.experience === 'fullsize-dialog') {
       this._fullsizeDialogViewId = view.id;
     } else {
