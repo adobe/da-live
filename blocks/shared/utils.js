@@ -1,6 +1,16 @@
 import { DA_ORIGIN, CON_ORIGIN, DA_ETC_ORIGIN, getLivePreviewUrl, AEM_ORIGIN } from './constants.js';
 import { getNx, getNx2, getNx2Api } from '../../scripts/utils.js';
 
+export {
+  canReadOrgConfig,
+  canEditOrgConfig,
+  canReadSiteConfig,
+  canEditSiteConfig,
+  canReadAccessPolicy,
+  canEditAccessPolicy,
+  canAdministerAccessPolicy,
+} from './config-access.js';
+
 const DA_ORIGINS = ['https://da.live', 'https://da.page', 'https://admin.da.live', 'https://admin.da.page', 'https://stage-admin.da.live', 'https://content.da.live', 'http://localhost:8787'];
 const AEM_API_ORIGIN = 'https://api.aem.live';
 const AEM_ORIGINS = ['https://admin.hlx.page', 'https://admin.aem.live', AEM_API_ORIGIN];
@@ -515,21 +525,6 @@ export const fetchConfigBusOptions = (() => {
     return inFlight[path];
   };
 })();
-
-/** Checks legacy org-config or hlx6 site-config write access for the Permissions action. */
-export async function canEditOrgConfig(org, site) {
-  try {
-    const hlx6 = site && await getNx2Api().then(({ isHlx6 }) => isHlx6(org, site));
-    const configs = fetchDaConfigs({ org, site: hlx6 ? site : undefined });
-    const config = await configs[hlx6 ? 1 : 0];
-    if (config?.error && config.status !== 404) return false;
-    return !!getConfigPermissions(config)?.includes('write');
-  } catch (error) {
-    // eslint-disable-next-line no-console
-    console.warn('Could not check config permissions', error);
-    return false;
-  }
-}
 
 export const getSidekickConfig = (() => {
   const configCache = {};
