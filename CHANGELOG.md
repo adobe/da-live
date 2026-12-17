@@ -1,3 +1,10 @@
+## [1.50.1](https://github.com/adobe/da-live/compare/v1.50.0...v1.50.1) (2026-12-17)
+
+
+### Bug Fixes
+
+* open configuration and permissions apps in read-only or edit mode based on user access ([#1904](https://github.com/adobe/da-live/issues/1904)) ([faf22cd](https://github.com/adobe/da-live/commit/faf22cdf6908f7957fde589e7ab9d5333bc2bab2))
+
 # [1.50.0](https://github.com/adobe/da-live/compare/v1.49.2...v1.50.0) (2026-12-16)
 
 
