@@ -63,7 +63,9 @@ aside.panel[data-position='before'] nx-chat {
   gap: 4px;
 }
 
-/* Each toggle hides while its panel is open, since the panel has its own close. */
+/* Each toggle hides while its panel is open, since the panel has its own close.
+   The tools toggle also hides until a form loads, as the tools panel stays closed. */
+html:has(ew-form-editor:not([editing])) .form-tools-toggle,
 html:has(aside.panel[data-position='before']:not([hidden])) .form-chat-toggle,
 html:has(aside.panel[data-position='after']:not([hidden])) .form-tools-toggle {
   display: none;

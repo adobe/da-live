@@ -31,6 +31,7 @@ blocks/form/
     constants.js          source labels and the cancelled selection result
   tool-panel/
     host.js               toolPanelHost, the form's delegate for the shared tool panel
+    show-while-editing.js keeps the tools panel closed until a form is open
     outline/
       outline-view.js     createOutlineView, the form's Outline view of the tools panel
       outline.js / .css   ew-form-outline, the groups of the document in the tools panel
@@ -46,6 +47,7 @@ blocks/form/
   views/
     editor.js / .css      ew-form-fields, field rendering + array rendering
     preview.js / .css     ew-form-preview, read-only JSON preview
+    schema-picker.js / .css  ew-form-schema-picker, picks the schema of a new document
     array-menu.js         ew-form-array-menu, per-item actions
     reorder.js            ew-form-reorder, reorder dialog
   deps/                   prism syntax highlighting
