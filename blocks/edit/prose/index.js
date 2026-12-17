@@ -100,11 +100,23 @@ export async function createConnection(path) {
     if (synced && collabAuthLost) setCollabAuthLost(false);
   });
 
+  // Collab gave up on auth: block local edits (they could never be saved), and surface the
+  // sign-in banner if the user was signed in.
+  const stopOnAuthFailure = async () => {
+    setCollabAuthLost(true);
+    if (!lastSentToken) return;
+    try {
+      const { showAuthBanner } = await import('../../shared/da-auth-banner/da-auth-banner.js');
+      showAuthBanner();
+    } catch { /* ignore */ }
+  };
+
   provider.on('connection-close', async (event) => {
     // 4403 = authenticated but forbidden: a refreshed token is still forbidden,
     // and IMS hands out a new token on every refresh, so retrying would loop.
     if (event?.code === 4403) {
       provider.shouldConnect = false;
+      await stopOnAuthFailure();
       return;
     }
     if (event?.code === 4401) {
@@ -115,13 +127,7 @@ export async function createConnection(path) {
       if (!fresh || fresh === lastSentToken) {
         // No new token to try — retrying would loop on the same 4401. Stop
         // the reconnect loop, and surface the modal if the user was signed in.
-        setCollabAuthLost(true);
-        if (lastSentToken) {
-          try {
-            const { showAuthBanner } = await import('../../shared/da-auth-banner/da-auth-banner.js');
-            showAuthBanner();
-          } catch { /* ignore */ }
-        }
+        await stopOnAuthFailure();
         return;
       }
       provider.protocols = ['yjs', fresh];

@@ -869,7 +869,7 @@ describe('prose/index initProse default export', () => {
     expect(window.view.someProp('editable')(window.view)).to.be.false;
   });
 
-  it('Blocks local edits once collab gives up on auth, and allows them again after a re-sync', async () => {
+  [4401, 4403].forEach((code) => it(`Blocks local edits once collab gives up on auth (${code}), and allows them again after a re-sync`, async () => {
     const restoreWebSocket = stubWebSocket();
     window.localStorage.setItem('nx-ims', 'true');
     const savedIMS = window.adobeIMS;
@@ -879,12 +879,14 @@ describe('prose/index initProse default export', () => {
       signIn: () => {},
       isSignedInUser: () => false,
     };
+    // One document per case: providers for the same room share their doc within the page.
+    const path = `https://admin.da.live/source/o/r/auth-${code}.html`;
     let connection;
     try {
       // Earlier tests' delayed plugins reconfigure the global window.view when they resolve; let
       // them drain first so they cannot land on this test's view.
       await wait(100);
-      connection = await createConnection('https://admin.da.live/source/o/r/p.html');
+      connection = await createConnection(path);
       const { wsProvider, ydoc } = connection;
       Object.defineProperty(fakeContent, 'proseEl', {
         configurable: true,
@@ -894,7 +896,7 @@ describe('prose/index initProse default export', () => {
         },
         get() { return this._proseEl; },
       });
-      await initProse({ path: 'https://admin.da.live/source/o/r/p.html', permissions: ['read', 'write'], doc: null, daContent: fakeContent, wsPromise: Promise.resolve({ wsProvider, ydoc }) });
+      await initProse({ path, permissions: ['read', 'write'], doc: null, daContent: fakeContent, wsPromise: Promise.resolve({ wsProvider, ydoc }) });
       await wait(80); // this view's own delayed plugins
       const { view } = window;
       const type = () => view.dispatch(view.state.tr.insertText('x', 1));
@@ -903,9 +905,10 @@ describe('prose/index initProse default export', () => {
       const beforeLoss = view.state.doc.textContent;
       expect(beforeLoss).to.equal('x');
 
-      // Signed out elsewhere: imslib has no token, so collab gives up.
-      window.adobeIMS.getAccessToken = () => null;
-      wsProvider.emit('connection-close', [{ code: 4401, reason: 'auth' }, wsProvider]);
+      // 4401: signed out elsewhere, so imslib has no token and collab gives up.
+      // 4403: forbidden is terminal, so collab gives up at once.
+      if (code === 4401) window.adobeIMS.getAccessToken = () => null;
+      wsProvider.emit('connection-close', [{ code, reason: 'auth' }, wsProvider]);
       await wait(80);
 
       expect(view.editable).to.be.false;
@@ -926,7 +929,7 @@ describe('prose/index initProse default export', () => {
       window.localStorage.removeItem('nx-ims');
       restoreWebSocket();
     }
-  });
+  }));
 
   it('Sets an Anonymous user when adobeIMS is not signed in', async () => {
     const ydoc = new Y.Doc();
