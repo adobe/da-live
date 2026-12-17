@@ -11,10 +11,45 @@ export function removeEditorArtifacts(editor) {
   editor.querySelectorAll(EDITOR_ARTIFACTS).forEach((el) => el.remove());
 }
 
+function replaceIconsInTextNode(textNode, doc) {
+  const text = textNode.nodeValue;
+  if (!text.includes(':')) {
+    return;
+  }
+
+  let lastIndex = 0;
+  let fragment;
+
+  for (const match of text.matchAll(iconRegex)) {
+    if (!fragment) {
+      fragment = doc.createDocumentFragment();
+    }
+    if (match.index > lastIndex) {
+      fragment.append(doc.createTextNode(text.slice(lastIndex, match.index)));
+    }
+    const span = doc.createElement('span');
+    span.classList.add('icon', `icon-${match[1]}`);
+    fragment.append(span);
+    lastIndex = match.index + match[0].length;
+  }
+
+  if (!fragment) {
+    return;
+  }
+
+  if (lastIndex < text.length) {
+    fragment.append(doc.createTextNode(text.slice(lastIndex)));
+  }
+  textNode.replaceWith(fragment);
+}
+
 export function parseIcons(editor) {
-  const html = editor.innerHTML.replace(
-    iconRegex,
-    (_, iconName) => `<span class="icon icon-${iconName}"></span>`,
-  );
-  if (html !== editor.innerHTML) editor.innerHTML = html;
+  const doc = editor.ownerDocument || document;
+  const walker = doc.createTreeWalker(editor, NodeFilter.SHOW_TEXT);
+  let node = walker.nextNode();
+  while (node) {
+    const next = walker.nextNode();
+    replaceIconsInTextNode(node, doc);
+    node = next;
+  }
 }

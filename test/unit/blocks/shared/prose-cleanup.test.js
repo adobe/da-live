@@ -30,4 +30,38 @@ describe('prose-cleanup', () => {
     parseIcons(editor);
     expect(editor.firstChild).to.equal(p);
   });
+
+  it('does not rewrite :icon: tokens inside element attributes', () => {
+    const editor = document.createElement('div');
+    const p = document.createElement('p');
+    const link = document.createElement('a');
+    link.setAttribute('href', 'https://example.com');
+    link.setAttribute('title', ':foo-bar:');
+    link.setAttribute('data-label', 'prefix :arrow-down: suffix');
+    link.textContent = 'Click :check: here';
+    p.append(link);
+    editor.append(p);
+
+    parseIcons(editor);
+
+    const resultLink = editor.querySelector('a');
+    expect(resultLink.getAttribute('title')).to.equal(':foo-bar:');
+    expect(resultLink.getAttribute('data-label')).to.equal('prefix :arrow-down: suffix');
+    expect(resultLink.querySelector('span.icon.icon-check')).to.exist;
+    expect(resultLink.textContent).to.equal('Click  here');
+  });
+
+  it('does not parse HTML-like text alongside :icon: tokens as markup', () => {
+    const editor = document.createElement('div');
+    const p = document.createElement('p');
+    const payload = '<img src="x" onerror="alert(1)">';
+    p.textContent = `${payload} :check:`;
+    editor.append(p);
+
+    parseIcons(editor);
+
+    expect(editor.querySelector('img')).to.not.exist;
+    expect(editor.querySelector('span.icon.icon-check')).to.exist;
+    expect(p.textContent).to.equal(`${payload} `);
+  });
 });
