@@ -1,5 +1,5 @@
 import { getNx, sanitizeName } from '../../../scripts/utils.js';
-import { PREVIEW_EXPERIENCE } from './surfaces.js';
+import { SC_PREVIEW } from './experiences.js';
 
 const { fetchDaConfigs } = await import(`${getNx()}/utils/daConfig.js`);
 
@@ -16,7 +16,7 @@ export function isLibraryExtension(ext) {
 }
 
 export function isPreviewExtension(ext) {
-  return ext.experience === PREVIEW_EXPERIENCE;
+  return ext.experience === SC_PREVIEW;
 }
 
 function getIsPluginAllowed(plugRef) {
@@ -62,7 +62,6 @@ export async function fetchConfiguredExtensions(org, site) {
       title: row.title.trim(),
       sources: calculateSources(org, site, row.path),
       experience: row.experience || 'inline',
-      surface: row.surface || '',
       format: row.format || '',
       icon: row.icon || '',
       ootb: OOTB_PLUGINS.has(name),

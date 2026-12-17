@@ -117,7 +117,7 @@ describe('plugins panel', () => {
 
   it('offers the opening modes the editors understand', () => {
     const opensIn = plugins.columns.find((c) => c.key === 'experience');
-    expect(opensIn.options.map((o) => o.value)).to.deep.equal(['dialog', 'fullsize-dialog', 'window', 'preview']);
+    expect(opensIn.options.map((o) => o.value)).to.deep.equal(['dialog', 'fullsize-dialog', 'window', 'sc-preview', 'sc-toolbar']);
   });
 
   it('validates title, comma-separated paths, icon and ref, and reserves library names', () => {
@@ -126,14 +126,6 @@ describe('plugins panel', () => {
     expect(validatePlugin({ title: 'A', path: '/a.html, https://b.com/b.html' })).to.deep.equal({});
     expect(validatePlugin({ title: 'A', path: '/a, b' })).to.have.keys('path');
     expect(validatePlugin({ title: 'A', path: '/a', icon: 'i.svg', ref: 'u a' })).to.have.keys('icon', 'ref');
-  });
-
-  it('accepts canvas, form, both or all as the surface', () => {
-    const base = { title: 'A', path: '/a' };
-    ['', 'canvas', 'Form', 'canvas, form', 'all'].forEach((surface) => {
-      expect(validatePlugin({ ...base, surface }), surface).to.deep.equal({});
-    });
-    expect(validatePlugin({ ...base, surface: 'canvas, sheet' })).to.have.keys('surface');
   });
 
   it('only lists plugin rows of the library sheet', () => {

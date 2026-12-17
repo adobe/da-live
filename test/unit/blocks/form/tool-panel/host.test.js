@@ -17,31 +17,27 @@ describe('toolPanelHost', () => {
     expect((await outline.load()).localName).to.equal('ew-form-outline');
   });
 
-  it('adds the extensions for the form, but not the document library', async () => {
+  it('adds only the sc-toolbar extensions, not the document plugins', async () => {
     setDaConfigs(library([
-      { title: 'Blocks', path: '/docs/library/blocks.json', surface: 'all' },
-      { title: 'Templates', path: '/docs/library/templates.json' },
-      { title: 'Live preview', path: 'https://preview.example.com/app', experience: 'inline', surface: 'form' },
-      { title: 'Report', path: 'https://report.example.com/', experience: 'fullsize-dialog', surface: 'Canvas, Form' },
-      { title: 'Tagger', path: 'https://tagger.example.com/', surface: 'all' },
+      { title: 'Blocks', path: '/docs/library/blocks.json' },
+      { title: 'Validator', path: 'https://validator.example.com/app', experience: 'sc-toolbar' },
+      { title: 'Report', path: 'https://report.example.com/', experience: 'fullsize-dialog' },
       { title: 'Commerce', path: 'https://commerce.example.com/' },
-      { title: 'Variations', path: 'https://variations.example.com/', surface: 'canvas' },
     ]));
 
     const views = await toolPanelHost.getViews({ org: 'org', site: 'site' });
 
-    expect(views.map((view) => view.id)).to.deep.equal(['outline', 'live-preview', 'report', 'tagger']);
-    const [, preview, report] = views;
-    expect(preview).to.include({ label: 'Live preview', section: 'Extensions', experience: 'inline' });
-    expect((await preview.load()).localName).to.equal('ew-panel-extension');
-    expect(report.loadModal).to.be.a('function');
+    expect(views.map((view) => view.id)).to.deep.equal(['outline', 'validator']);
+    const [, validator] = views;
+    expect(validator).to.include({ label: 'Validator', section: 'Extensions', experience: 'sc-toolbar' });
+    expect((await validator.load()).localName).to.equal('ew-panel-extension');
   });
 
   it('leaves preview extensions to the form views', async () => {
     setDaConfigs(library([
-      { title: 'Report', path: 'https://report.example.com/', surface: 'form' },
-      { title: 'Kiosk preview', path: 'https://kiosk.example.com/', experience: 'preview', surface: 'form' },
-      { title: 'Other preview', path: 'https://other.example.com/', experience: 'preview' },
+      { title: 'Report', path: 'https://report.example.com/', experience: 'sc-toolbar' },
+      { title: 'Kiosk preview', path: 'https://kiosk.example.com/', experience: 'sc-preview' },
+      { title: 'Old preview', path: 'https://other.example.com/', experience: 'preview' },
     ]));
 
     const views = await toolPanelHost.getViews({ org: 'org', site: 'site' });

@@ -1665,17 +1665,16 @@ describe('getCanvasToolPanelViews', () => {
     expect(views.map((v) => v.id)).to.include('metadata');
   });
 
-  it('shows the plugins for canvas, and those without a surface', async () => {
+  it('leaves the structured content form plugins out', async () => {
     const data = [
       { title: 'Report', path: 'https://report.example.com/' },
-      { title: 'Tagger', path: 'https://tagger.example.com/', surface: 'canvas, form' },
-      { title: 'Everywhere', path: 'https://all.example.com/', surface: 'all' },
-      { title: 'Form tool', path: 'https://form.example.com/', surface: 'form' },
-      { title: 'Kiosk preview', path: 'https://kiosk.example.com/', experience: 'preview', surface: 'all' },
+      { title: 'Tagger', path: 'https://tagger.example.com/', experience: 'fullsize-dialog' },
+      { title: 'Form tool', path: 'https://form.example.com/', experience: 'sc-toolbar' },
+      { title: 'Kiosk preview', path: 'https://kiosk.example.com/', experience: 'sc-preview' },
     ];
     setDaConfigs([{ library: { data } }]);
     const ids = (await getCanvasToolPanelViews({ org: 'org', site: 'site' })).map((v) => v.id);
-    expect(ids).to.include.members(['report', 'tagger', 'everywhere']);
+    expect(ids).to.include.members(['report', 'tagger']);
     expect(ids).to.not.include.members(['form-tool', 'kiosk-preview']);
   });
 

@@ -23,7 +23,7 @@ describe('da-library/helpers getLibraryList', () => {
     window.history.replaceState({}, '', initialUrl);
   });
 
-  it('Shows the plugins for canvas, and those without a surface', async () => {
+  it('Leaves the structured content form plugins out', async () => {
     // The configs are cached per site, so this test uses a site of its own.
     window.history.replaceState({}, '', '#/reforg/previewsite/index');
     window.fetch = async (url) => {
@@ -32,9 +32,9 @@ describe('da-library/helpers getLibraryList', () => {
       }
       const data = [
         { title: 'Report', path: 'https://report.example.com/' },
-        { title: 'Tagger', path: 'https://tagger.example.com/', surface: 'canvas, form' },
-        { title: 'Form tool', path: 'https://form.example.com/', surface: 'form' },
-        { title: 'Kiosk preview', path: 'https://kiosk.example.com/', experience: 'preview', surface: 'all' },
+        { title: 'Tagger', path: 'https://tagger.example.com/', experience: 'dialog' },
+        { title: 'Form tool', path: 'https://form.example.com/', experience: 'sc-toolbar' },
+        { title: 'Kiosk preview', path: 'https://kiosk.example.com/', experience: 'sc-preview' },
       ];
       const body = { ':type': 'multi-sheet', ':names': ['library'], library: { data } };
       return new Response(JSON.stringify(body), { status: 200 });

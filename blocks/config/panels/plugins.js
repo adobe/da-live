@@ -1,13 +1,13 @@
-// Plugin rows of the `library` sheet, read by the canvas, classic and form editors as their
-// `editors` column says (blocks/shared/extensions/surfaces.js): org + site rows, matched by name,
-// site wins. The built-in library entries in the same sheet belong to the Library
-// tab and are left alone.
+// Plugin rows of the `library` sheet, read by the canvas, classic and form editors: org + site
+// rows, matched by name, site wins. The `sc-*` experiences are for the structured content form
+// only (blocks/shared/extensions/experiences.js). The built-in library entries in the same sheet
+// belong to the Library tab and are left alone.
 
 import {
   all, validator, required, isPath, icon, ref,
 } from '../editors/validators.js';
 import { VALIDATION } from '../messages.js';
-import { ALL_SURFACES, SURFACES, parseSurfaces } from '../../shared/extensions/surfaces.js';
+import { SC_PREVIEW, SC_TOOLBAR } from '../../shared/extensions/experiences.js';
 
 // The canvas names each row from its title, so "My Tool" and "my tool" are the same plugin.
 const nameOf = (row) => (row.title ?? '').trim().toLowerCase().replaceAll(' ', '-');
@@ -26,9 +26,6 @@ export const validateRow = validator({
   ),
   icon,
   ref: ref('uat'),
-  surface: (value) => parseSurfaces(value)
-    .some((surface) => surface !== ALL_SURFACES && !SURFACES.includes(surface))
-    && VALIDATION.plugins.surface,
 });
 
 export default {
@@ -66,22 +63,15 @@ export default {
       hint: 'How the plugin opens.',
       // The classic editor opens any value containing "dialog" in a dialog; the canvas only knows
       // fullsize-dialog and window and shows everything else in the side panel. The structured
-      // content editor shows preview plugins as a view next to the form instead of in its
-      // panel; the document editors leave them out.
+      // content form shows only the sc-* experiences, which the document editors leave out.
       options: [
         { value: 'dialog', label: 'Dialog (classic editor)' },
         { value: 'fullsize-dialog', label: 'Full-size dialog' },
         { value: 'window', label: 'New window' },
-        { value: 'preview', label: 'Preview next to the form (structured content)' },
+        { value: SC_PREVIEW, label: 'Structured content: preview next to the form' },
+        { value: SC_TOOLBAR, label: 'Structured content: tools panel' },
       ],
       emptyLabel: 'Side panel (default)',
-    },
-    {
-      key: 'surface',
-      label: 'Surface',
-      hint: 'Where the plugin shows: canvas, form, or both separated by a comma, or all. Empty shows '
-        + 'it in the document editors only, canvas and classic.',
-      placeholder: 'canvas, form',
     },
     {
       key: 'ref',

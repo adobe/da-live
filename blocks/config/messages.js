@@ -126,7 +126,6 @@ export const VALIDATION = {
     reserved: 'This name is reserved for a Library panel.',
     url: 'Enter the plugin URL.',
     urls: 'Enter URLs or site paths, separated by commas.',
-    surface: 'Enter canvas, form, or both separated by a comma, or all.',
   },
   prepare: { urlOrBuiltIn: (builtIns) => `Enter the plugin URL, or use a built-in title: ${builtIns.join(', ')}.` },
   library: {

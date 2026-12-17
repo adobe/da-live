@@ -1,9 +1,5 @@
-import {
-  fetchConfiguredExtensions,
-  isLibraryExtension,
-  isPreviewExtension,
-} from '../../shared/extensions/config.js';
-import { isForSurface } from '../../shared/extensions/surfaces.js';
+import { fetchConfiguredExtensions, isPreviewExtension } from '../../shared/extensions/config.js';
+import { isFormExperience } from '../../shared/extensions/experiences.js';
 import { createExtensionView } from '../../shared/extensions/panel-view.js';
 import { normalizeBranch } from '../../shared/preview-url.js';
 
@@ -41,27 +37,27 @@ export async function connectFormExtension({ iframe, hashState, onClose }) {
 }
 
 /**
- * The configured extensions (`library` sheet plugin rows) of the form. Library content (blocks,
- * templates, icons, placeholders, assets) is for documents, so the form leaves it out.
+ * The configured extensions (`library` sheet plugin rows) of the form: only the rows with an
+ * `sc-*` experience, so the document plugins and library content stay out of it.
  */
 async function getFormExtensions({ org, site }) {
   if (!org || !site) return [];
   try {
     const { extensions } = await fetchConfiguredExtensions(org, site);
-    return extensions.filter((ext) => !isLibraryExtension(ext) && isForSurface(ext, 'form'));
+    return extensions.filter(isFormExperience);
   } catch {
     return [];
   }
 }
 
-/** The form extensions as tool panel views, except the preview extensions. */
+/** The `sc-toolbar` extensions, as tool panel views. */
 export async function getExtensionViews(context) {
   return (await getFormExtensions(context))
     .filter((ext) => !isPreviewExtension(ext))
     .map((ext) => createExtensionView(ext, { section: 'Extensions', connect: connectFormExtension }));
 }
 
-/** The extensions with the `preview` experience, which the form shows as views of its own. */
+/** The `sc-preview` extensions, which the form shows as views of its own. */
 export async function getPreviewExtensions(context) {
   return (await getFormExtensions(context)).filter(isPreviewExtension);
 }

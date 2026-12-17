@@ -9,7 +9,7 @@ import { openAssets } from '../../da-assets/da-assets.js';
 import { fetchKeyAutocompleteData } from '../../prose/plugins/slashMenu/keyAutocomplete.js';
 import { getNx2Api, sanitizeName } from '../../../../scripts/utils.js';
 import { getBlocks } from './index.js';
-import { isForSurface } from '../../../shared/extensions/surfaces.js';
+import { isFormExperience } from '../../../shared/extensions/experiences.js';
 
 export const OOTB_PLUGINS = ['blocks', 'templates', 'icons', 'placeholders'];
 
@@ -136,7 +136,7 @@ async function fetchLibraryConfig(org, site) {
   return libraryData.reduce((acc, row) => {
     // Determine if a plugin should be visible based on query param
     const allowed = getIsPluginAllowed(row.ref);
-    if (allowed && isForSurface(row, 'canvas')) {
+    if (allowed && !isFormExperience(row)) {
       const name = row.title.trim().toLowerCase().replaceAll(' ', '-');
       const ootb = DA_PLUGINS[name];
       const branch = sanitizeName(row.ref, false) || ref;
