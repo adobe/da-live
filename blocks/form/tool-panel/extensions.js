@@ -9,18 +9,30 @@ function getSiteBranch() {
   return normalizeBranch(ref && ref !== 'local' ? ref : 'main');
 }
 
-/** Wires a form extension iframe to the shared extension channel. */
+/**
+ * Wires a form extension iframe to the shared extension channel, plus `liveData`: the form's
+ * document data, pushed on every edit.
+ */
 export async function connectFormExtension({ iframe, hashState, onClose }) {
   const { org, site } = hashState;
   if (!org || !site || !iframe.contentWindow) return () => { };
-  const { createExtensionChannel } = await import('../../shared/extensions/channel.js');
+  const [{ createExtensionChannel }, { createLiveData }] = await Promise.all([
+    import('../../shared/extensions/channel.js'),
+    import('./live-data.js'),
+  ]);
+  const liveData = createLiveData({ path: hashState.path });
   const { destroy } = await createExtensionChannel({
     iframe,
     hashState,
     getBranch: getSiteBranch,
+    capabilities: { liveData: 1 },
+    onMessage: liveData.onMessage,
     onClose,
   });
-  return destroy;
+  return () => {
+    liveData.destroy();
+    destroy();
+  };
 }
 
 /**

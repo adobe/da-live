@@ -62,7 +62,7 @@ describe('connectFormExtension', () => {
     expect(port).to.be.instanceOf(MessagePort);
     expect(message.ready).to.equal(true);
     expect(message.context).to.include({ org: 'org', site: 'site', path: '/forms/roast', branch: 'main' });
-    expect(message.capabilities).to.deep.equal({ chatTurnCompleted: 1 });
+    expect(message.capabilities).to.deep.equal({ liveData: 1, chatTurnCompleted: 1 });
     destroy();
   });
 
