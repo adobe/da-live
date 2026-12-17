@@ -1,4 +1,6 @@
-import { DA_ORIGIN, CON_ORIGIN, DA_ETC_ORIGIN, getLivePreviewUrl, AEM_ORIGIN } from './constants.js';
+import {
+  DA_ORIGIN, CON_ORIGIN, DA_ETC_ORIGIN, DA_INBOX_ORIGIN, getLivePreviewUrl, AEM_ORIGIN,
+} from './constants.js';
 import { getNx, getNx2, getNx2Api } from '../../scripts/utils.js';
 
 export {
@@ -15,7 +17,7 @@ const DA_ORIGINS = ['https://da.live', 'https://da.page', 'https://admin.da.live
 const AEM_API_ORIGIN = 'https://api.aem.live';
 const AEM_ORIGINS = ['https://admin.hlx.page', 'https://admin.aem.live', AEM_API_ORIGIN];
 const ETC_ORIGINS = ['https://stage-content.da.live', 'https://helix-snapshot-scheduler-ci.adobeaem.workers.dev', 'https://helix-snapshot-scheduler-prod.adobeaem.workers.dev'];
-const ALLOWED_TOKEN = [...DA_ORIGINS, ...AEM_ORIGINS, ...ETC_ORIGINS];
+const ALLOWED_TOKEN = [...DA_ORIGINS, ...AEM_ORIGINS, ...ETC_ORIGINS, DA_INBOX_ORIGIN];
 
 let imsDetails;
 let authMonitorAttached = false;
