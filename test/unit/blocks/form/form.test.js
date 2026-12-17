@@ -222,8 +222,8 @@ describe('ew-form-editor', () => {
       const fields = ready.shadowRoot.querySelector('ew-form-fields');
       const buttons = await mountSwitch();
       expect(buttons.map((button) => button.textContent.trim()))
-        .to.deep.equal(['Content', 'JSON Preview', 'Preview']);
-      expect(buttons[2].title).to.equal('Kiosk preview');
+        .to.deep.equal(['Content', 'JSON Preview', 'Kiosk preview']);
+      expect(buttons[2].title).to.equal('Preview in Kiosk preview');
 
       buttons[2].click();
       await ready.updateComplete;
@@ -291,7 +291,7 @@ describe('ew-form-editor', () => {
       await control.updateComplete;
       expect(ready.shadowRoot.querySelector('.ew-form-preview-probes')).to.not.exist;
       expect([...control.querySelectorAll('button')].map((b) => b.textContent.trim()))
-        .to.deep.equal(['Content', 'JSON Preview', 'Preview']);
+        .to.deep.equal(['Content', 'JSON Preview', 'Kiosk preview']);
     });
 
     it('disables Preview, with the reason, when no app shows the schema', async () => {

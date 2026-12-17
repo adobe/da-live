@@ -166,7 +166,7 @@ class ViewSwitch extends LitElement {
     }
     if (previews.length === 1) {
       const [app] = previews;
-      return this._renderSegment({ ...app, label: 'Preview', split: true, title: app.label });
+      return this._renderSegment({ ...app, split: true, title: `Preview in ${app.label}` });
     }
     const { trigger, menu } = this._ids;
     const onPreview = previews.some((app) => app.view === current);
