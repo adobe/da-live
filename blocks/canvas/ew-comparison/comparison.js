@@ -17,6 +17,25 @@ function sourceComparisonContext(path) {
   return { org, site, path: `/${segments.join('/')}` };
 }
 
+function toClassName(text) {
+  return text.toLowerCase().replace(/[^0-9a-z]+/g, '-').replace(/^-+|-+$/g, '');
+}
+
+// The first text node down the first children, as da-parser's getText reads a block name
+function firstText(node) {
+  let child = node;
+  while (child && child.nodeType !== Node.TEXT_NODE) child = child.firstChild;
+  return child?.textContent || '';
+}
+
+// Block name in the form the editor shows it: class name, then variants in parentheses
+function toBlockName(text) {
+  const idx = text.lastIndexOf('(');
+  const name = toClassName(idx >= 0 ? text.slice(0, idx) : text);
+  const variants = idx >= 0 ? text.slice(idx + 1).split(',').map(toClassName).filter(Boolean) : [];
+  return variants.length ? `${name} (${variants.join(', ')})` : name;
+}
+
 function isComparisonOptions(options) {
   return (['document', 'preview'].includes(options?.candidate)
     || sourceComparisonContext(options?.candidate))
@@ -65,13 +84,36 @@ export function normalizeComparisonHtml(html, context) {
   [...dom.body.querySelectorAll('*')].reverse().forEach((el) => {
     if (!CONTENT_TAGS.has(el.localName)) el.replaceWith(...el.childNodes);
   });
-  // Collapse table cells whose only content is a single paragraph. Live markdown renders
-  // cell text directly (<td>Omnichannel</td>) while the editor wraps it in a block node
-  // (<td><p>Omnichannel</p></td>); without this the unmatched <p> tags make htmldiff mark
-  // every row as removed and re-added instead of matched.
-  dom.querySelectorAll('td > p:only-child, th > p:only-child').forEach((p) => {
+  // Collapse table cells and list items whose only content is a single paragraph. Live
+  // markdown renders their text directly (<td>Omnichannel</td>, <li>Omnichannel</li>) while
+  // the editor wraps it in a block node (<td><p>Omnichannel</p></td>); without this the
+  // unmatched <p> tags make htmldiff mark every row or item as removed and re-added instead
+  // of matched.
+  dom.querySelectorAll('td > p:only-child, th > p:only-child, li > p:only-child').forEach((p) => {
     p.replaceWith(...p.childNodes);
   });
+  // Live markdown also puts line breaks between list items, which the editor doesn't; drop
+  // whitespace-only text directly inside lists so htmldiff doesn't mark it as removed.
+  dom.querySelectorAll('ul, ol').forEach((list) => {
+    [...list.childNodes].forEach((node) => {
+      if (node.nodeType === Node.TEXT_NODE && !node.textContent.trim()) node.remove();
+    });
+  });
+  // Live markdown title-cases block names (Section Metadata, Cards (tiles large)) while the
+  // editor keeps the class names (section-metadata, cards (tiles-large)); compare the class form.
+  // Saving keeps only the first text of the name row, so markup and later text don't publish.
+  dom.querySelectorAll('table').forEach((table) => {
+    if (table.parentElement.closest('table')) return;
+    const [cell, ...rest] = table.querySelector('tr')?.children || [];
+    const name = cell && !rest.length ? firstText(cell).trim() : '';
+    if (name) cell.textContent = toBlockName(name);
+  });
+  // The markdown converter turns .hlx.page, .hlx.live and .aem.page into .aem.live in all live
+  // text, link text included; do the same to both sides so the editor's text matches.
+  const walker = dom.createTreeWalker(dom.body, NodeFilter.SHOW_TEXT);
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    node.textContent = node.textContent.replace(/\.(?:hlx\.(?:page|live)|aem\.page)/g, '.aem.live');
+  }
   const base = `https://main--${context.site}--${context.org}.aem.live/${context.path.replace(/^\//, '').replace(/\.html$/, '')}`;
   dom.body.querySelectorAll('*').forEach((el) => {
     [...el.attributes].forEach(({ name, value }) => {
