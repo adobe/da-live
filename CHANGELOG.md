@@ -1,3 +1,10 @@
+## [1.50.2](https://github.com/adobe/da-live/compare/v1.50.1...v1.50.2) (2026-12-17)
+
+
+### Bug Fixes
+
+* **canvas:** match editor and live list items ([#1902](https://github.com/adobe/da-live/issues/1902)) ([727cbc5](https://github.com/adobe/da-live/commit/727cbc5ef89977a7f24733b47d82b2a656707d6a))
+
 ## [1.50.1](https://github.com/adobe/da-live/compare/v1.50.0...v1.50.1) (2026-12-17)
 
 
