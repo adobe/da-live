@@ -394,6 +394,7 @@ class Form extends LitElement {
         previews: apps.map(toView),
         preview: selected ? toView(selected) : null,
         checking: probes.length > 0,
+        configured: this._previews.length > 0,
       });
     }
   }

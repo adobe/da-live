@@ -151,12 +151,18 @@ class ViewSwitch extends LitElement {
   }
 
   _renderPreview() {
-    const { previews = [], preview, checking, view: current } = this._state ?? {};
+    const { previews = [], preview, checking, configured, view: current } = this._state ?? {};
     if (!previews.length) {
-      if (!checking || !this._state?.ready) return nothing;
-      return html`<button type="button" class="form-view-segment" disabled aria-busy="true"
-        title="Checking which preview apps show this document">
-        <span class="form-view-spinner" aria-hidden="true"></span>Preview</button>`;
+      if (!this._state?.ready) return nothing;
+      if (checking) {
+        return html`<button type="button" class="form-view-segment" disabled aria-busy="true"
+          title="Checking which preview apps show this document">
+          <span class="form-view-spinner" aria-hidden="true"></span>Preview</button>`;
+      }
+      if (!configured) return nothing;
+      // Not `disabled`, so the reason still shows on hover and reaches keyboard users.
+      return html`<button type="button" class="form-view-segment" aria-disabled="true"
+        title="No preview available for this document">${SPLIT_ICON}Preview</button>`;
     }
     if (previews.length === 1) {
       const [app] = previews;

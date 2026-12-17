@@ -294,8 +294,22 @@ describe('ew-form-editor', () => {
         .to.deep.equal(['Content', 'JSON Preview', 'Preview']);
     });
 
-    it('hides Preview when no app shows the schema', async () => {
-      await mountWithApps([kiosk], { 'kiosk-preview': 'unsupported' });
+    it('disables Preview, with the reason, when no app shows the schema', async () => {
+      const ready = await mountWithApps([kiosk], { 'kiosk-preview': 'unsupported' });
+      const buttons = await mountSwitch();
+      expect(buttons.map((button) => button.textContent.trim()))
+        .to.deep.equal(['Content', 'JSON Preview', 'Preview']);
+      const preview = buttons[2];
+      expect(preview.getAttribute('aria-disabled')).to.equal('true');
+      expect(preview.disabled).to.equal(false);
+      expect(preview.title).to.equal('No preview available for this document');
+      preview.click();
+      await ready.updateComplete;
+      expect(ready._view).to.equal(VIEW.CONTENT);
+    });
+
+    it('shows no Preview on a site without preview apps', async () => {
+      await mountWithApps([]);
       const buttons = await mountSwitch();
       expect(buttons.map((button) => button.textContent.trim()))
         .to.deep.equal(['Content', 'JSON Preview']);

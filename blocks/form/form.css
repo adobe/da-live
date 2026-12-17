@@ -114,12 +114,12 @@ aside.panel[data-position='before'] nx-chat {
   outline-offset: 2px;
 }
 
-.form-view-segment:disabled {
+.form-view-segment:is(:disabled, [aria-disabled='true']) {
   opacity: 0.5;
   cursor: not-allowed;
 }
 
-.form-view-segment:hover:not(:disabled) {
+.form-view-segment:hover:not(:disabled, [aria-disabled='true']) {
   background: var(--s2-gray-200);
 }
 
