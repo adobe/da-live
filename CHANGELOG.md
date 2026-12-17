@@ -1,3 +1,10 @@
+## [1.51.1](https://github.com/adobe/da-live/compare/v1.51.0...v1.51.1) (2026-12-17)
+
+
+### Bug Fixes
+
+* share the version history panel across editors and show its error toasts ([#1869](https://github.com/adobe/da-live/issues/1869)) ([4c1ea29](https://github.com/adobe/da-live/commit/4c1ea2903274c1893a3ec7dd347d18c34dd92838))
+
 # [1.51.0](https://github.com/adobe/da-live/compare/v1.50.2...v1.51.0) (2026-12-17)
 
 
