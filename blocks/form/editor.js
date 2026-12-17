@@ -1,4 +1,4 @@
-import { LitElement, html, nothing } from 'da-lit';
+import { LitElement, html, nothing, repeat } from 'da-lit';
 
 import { createEngine } from '../../deps/da-sc-sdk/dist/index.js';
 import { getNx2 } from '../../scripts/utils.js';
@@ -8,6 +8,9 @@ import { checkHelix6 } from './utils/da-api.js';
 import { syncDeliveryUrlMetas } from './utils/delivery-metas.js';
 import { attachPersistence, htmlSerializer, serializeJson } from './utils/persistence.js';
 import { loadPreviewOrigin } from './utils/preview.js';
+import {
+  PROBE_TIMEOUT, SUPPORT, choosePreviewApps, loadPreviewChoice, savePreviewChoice, supportKey,
+} from './utils/preview-apps.js';
 import { SPLIT, loadSplit, saveSplit, splitAfterKey, splitAtPointer } from './utils/split.js';
 import { detailsFromContext } from './utils/source.js';
 import { addRecentFile } from '../shared/recent-files.js';
@@ -90,6 +93,7 @@ class Form extends LitElement {
     _previewOrigin: { state: true },
     _view: { state: true },
     _previews: { state: true },
+    _support: { state: true },
     _split: { state: true },
   };
 
@@ -97,6 +101,7 @@ class Form extends LitElement {
     super();
     this._view = VIEW.CONTENT;
     this._previews = [];
+    this._support = {};
     this._split = loadSplit();
   }
 
@@ -107,9 +112,65 @@ class Form extends LitElement {
    * @param {string} view One of `VIEW` or a preview view id; ignored until a document is ready.
    */
   _setView(view) {
-    const known = Object.values(VIEW).includes(view) || !!this._findPreview(view);
-    if (!known || this._context?.status !== 'ready') return;
+    if (this._context?.status !== 'ready') return;
+    if (!Object.values(VIEW).includes(view)) {
+      const app = this._previewApps().apps.find((preview) => preview.view === view);
+      if (!app) return;
+      savePreviewChoice(this._previewScope(), app.ext.name);
+    }
     this._view = view;
+  }
+
+  /** Where the author's pick of a preview app is remembered: per org, site and schema. */
+  _previewScope() {
+    return { org: this.ctx?.org, site: this.ctx?.repo, schemaName: this._context?.schemaName };
+  }
+
+  /** The preview apps of the document, see `choosePreviewApps`. */
+  _previewApps() {
+    const { schemaName } = this._context ?? {};
+    if (this._context?.status !== 'ready' || !schemaName) {
+      return { apps: [], probes: [], selected: null };
+    }
+    return choosePreviewApps({
+      previews: this._previews,
+      support: this._support,
+      schemaName,
+      current: this._view,
+      remembered: loadPreviewChoice(this._previewScope()),
+    });
+  }
+
+  /** Records whether an app shows a schema; `willUpdate` leaves an app that does not. */
+  _recordSupport(name, schemaName, status) {
+    const key = supportKey(name, schemaName);
+    if (!schemaName || this._support[key]) return;
+    this._support = { ...this._support, [key]: status };
+  }
+
+  /**
+   * Connects a preview app and listens to its answer for the document's schema. Without an
+   * answer within `PROBE_TIMEOUT`, the app is kept.
+   */
+  _connectPreview(ext, connect) {
+    return async (opts) => {
+      const schemaName = this._context?.schemaName;
+      const timer = setTimeout(() => {
+        this._recordSupport(ext.name, schemaName, SUPPORT.SUPPORTED);
+      }, PROBE_TIMEOUT);
+      const destroy = await connect({
+        ...opts,
+        onPreviewSupport: ({ supported, schemaName: answered }) => {
+          clearTimeout(timer);
+          const status = supported ? SUPPORT.SUPPORTED : SUPPORT.UNSUPPORTED;
+          this._recordSupport(ext.name, answered ?? schemaName, status);
+        },
+      });
+      return () => {
+        clearTimeout(timer);
+        destroy();
+      };
+    };
   }
 
   /**
@@ -173,7 +234,11 @@ class Form extends LitElement {
       );
       const extensions = await getPreviewExtensions({ org, site: repo });
       if (extensions.length) await import('../shared/extensions/ew-panel-extension.js');
-      previews = extensions.map((ext) => ({ view: `extension:${ext.name}`, ext, connect }));
+      previews = extensions.map((ext) => ({
+        view: `extension:${ext.name}`,
+        ext,
+        connect: this._connectPreview(ext, connect),
+      }));
     } catch {
       previews = [];
     }
@@ -285,6 +350,21 @@ class Form extends LitElement {
   }
 
   /**
+   * Leaves a preview app that does not show the document's schema, for example after
+   * navigating to a document of another schema.
+   * @param {Map<string, unknown>} changedProperties The properties that changed.
+   */
+  willUpdate(changedProperties) {
+    const watched = ['_context', '_support', '_previews'];
+    if (!watched.some((key) => changedProperties.has(key))) return;
+    if (!this._findPreview(this._view) || this._context?.status !== 'ready') return;
+    const { apps, selected } = this._previewApps();
+    if (!apps.some((preview) => preview.view === this._view)) {
+      this._view = selected?.view ?? VIEW.CONTENT;
+    }
+  }
+
+  /**
    * Loads the document whenever the editor context changes and broadcasts the state and
    * selection to the outline.
    * @param {Map<string, unknown>} changedProperties The properties that changed, with their
@@ -303,12 +383,17 @@ class Form extends LitElement {
       formEvents.selectionState.emit(this._navigation);
     }
     // An update still pending when the form leaves must not undo the reset of the header.
-    const viewChanged = ['_view', '_context', '_previews'].some((key) => changedProperties.has(key));
+    const viewChanged = ['_view', '_context', '_previews', '_support']
+      .some((key) => changedProperties.has(key));
     if (viewChanged && this.isConnected) {
+      const { apps, probes, selected } = this._previewApps();
+      const toView = ({ view, ext }) => ({ view, label: ext.title });
       formEvents.viewState.emit({
         view: this._view,
         ready: this._context?.status === 'ready',
-        previews: this._previews.map(({ view, ext }) => ({ view, label: ext.title })),
+        previews: apps.map(toView),
+        preview: selected ? toView(selected) : null,
+        checking: probes.length > 0,
       });
     }
   }
@@ -711,6 +796,7 @@ class Form extends LitElement {
     return html`
       <div class="ew-form-workspace" data-view=${preview ? 'extension' : this._view}
         style=${side === nothing ? '' : `--ew-form-split: ${this._split}%`}>
+        ${this._renderProbes()}
         ${side}
         ${side === nothing ? nothing : html`<div class="ew-form-split-handle" role="separator"
           tabindex="0" aria-orientation="vertical" aria-label=${`Resize ${sideLabel}`}
@@ -735,6 +821,21 @@ class Form extends LitElement {
         </div>
       </div>
     `;
+  }
+
+  /**
+   * Loads the preview apps that have not answered for the document's schema yet, out of
+   * sight, so the header offers only the apps that show the document. Each probe leaves once
+   * its app answers or times out.
+   */
+  _renderProbes() {
+    const { probes } = this._previewApps();
+    if (!probes.length) return nothing;
+    return html`<div class="ew-form-preview-probes" aria-hidden="true" inert>
+      ${repeat(probes, (probe) => probe.view, (probe) => html`
+        <ew-panel-extension .extension=${probe.ext} .connect=${probe.connect}>
+        </ew-panel-extension>`)}
+    </div>`;
   }
 
   /**

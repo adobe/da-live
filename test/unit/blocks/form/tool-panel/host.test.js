@@ -3,7 +3,7 @@ import sinon from 'sinon';
 import '../../../setup-nx.js';
 import { setDaConfigs } from '../../../../fixtures/nx/utils/daConfig.js';
 import { toolPanelHost } from '../../../../../blocks/form/tool-panel/host.js';
-import { connectFormExtension, getPreviewExtensions } from '../../../../../blocks/form/tool-panel/extensions.js';
+import { connectFormExtension, getPreviewExtensions, toPreviewSupport } from '../../../../../blocks/form/tool-panel/extensions.js';
 
 const library = (rows) => [{ library: { data: rows } }];
 
@@ -80,6 +80,28 @@ describe('connectFormExtension', () => {
     destroy();
   });
 
+  it('offers previewSupport to preview apps', async () => {
+    const clock = sinon.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const iframe = { src: 'https://preview.example.com/app', contentWindow: { postMessage: sinon.spy() } };
+    const onPreviewSupport = sinon.spy();
+
+    const destroy = await connectFormExtension({
+      iframe,
+      hashState: { org: 'org', site: 'site', path: 'forms/roast' },
+      onClose() {},
+      onPreviewSupport,
+    });
+    clock.tick(750);
+
+    const [message, , [port]] = iframe.contentWindow.postMessage.firstCall.args;
+    expect(message.capabilities).to.include({ liveData: 1, previewSupport: 1 });
+    clock.restore();
+    port.postMessage({ action: 'previewSupport', supported: false, schemaName: 'adventure' });
+    await new Promise((resolve) => { setTimeout(resolve, 20); });
+    expect(onPreviewSupport.calledWith({ supported: false, schemaName: 'adventure' })).to.equal(true);
+    destroy();
+  });
+
   it('does nothing without a document context', async () => {
     const iframe = { src: 'https://preview.example.com/app', contentWindow: { postMessage: sinon.spy() } };
     const destroy = await connectFormExtension({ iframe, hashState: {}, onClose() {} });
@@ -87,5 +109,16 @@ describe('connectFormExtension', () => {
     expect(destroy).to.be.a('function');
     destroy();
     expect(iframe.contentWindow.postMessage.called).to.equal(false);
+  });
+});
+
+describe('toPreviewSupport', () => {
+  it('reads the answer of a preview app', () => {
+    expect(toPreviewSupport({ action: 'previewSupport', supported: false, schemaName: 'adventure' }))
+      .to.deep.equal({ supported: false, schemaName: 'adventure' });
+    expect(toPreviewSupport({ action: 'previewSupport', supported: true }))
+      .to.deep.equal({ supported: true, schemaName: undefined });
+    expect(toPreviewSupport({ action: 'previewSupport', supported: 'yes' })).to.equal(null);
+    expect(toPreviewSupport({ action: 'subscribeLiveData' })).to.equal(null);
   });
 });

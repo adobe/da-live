@@ -123,6 +123,146 @@ aside.panel[data-position='before'] nx-chat {
   background: var(--s2-gray-200);
 }
 
+/* Several preview apps: the app button and the menu of apps read as one segment. */
+.form-view-split {
+  display: inline-flex;
+  align-items: center;
+  border-radius: var(--s2-corner-radius-400, 6px);
+}
+
+.form-view-split:has([aria-pressed='true']) {
+  background: var(--s2-gray-25);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 15%);
+}
+
+.form-view-split > .form-view-segment[aria-pressed='true'] {
+  box-shadow: none;
+}
+
+.form-view-split > .form-view-segment:first-child {
+  border-start-end-radius: 0;
+  border-end-end-radius: 0;
+}
+
+.form-view-menu-trigger {
+  padding-inline: 4px;
+  border-start-start-radius: 0;
+  border-end-start-radius: 0;
+  box-shadow: inset 1px 0 var(--s2-gray-300);
+}
+
+.form-view-menu-trigger[aria-expanded='true'] {
+  background: var(--s2-gray-200);
+}
+
+.form-view-spinner {
+  width: 10px;
+  height: 10px;
+  border: 1.5px solid currentcolor;
+  border-block-start-color: transparent;
+  border-radius: 50%;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .form-view-spinner {
+    animation: form-view-spin 0.8s linear infinite;
+  }
+}
+
+@keyframes form-view-spin {
+  to { rotate: 1turn; }
+}
+
+/* The menu of preview apps, below its trigger, flipping when it would overflow. Without
+   anchor positioning, the view switch places it from script. */
+.form-view-menu {
+  margin: 0;
+  padding: 4px;
+  min-width: 180px;
+  border: 1px solid var(--s2-gray-200);
+  border-radius: var(--s2-corner-radius-500, 8px);
+  background: var(--s2-gray-25);
+  box-shadow: 0 4px 16px rgb(0 0 0 / 16%);
+  color: var(--s2-gray-800);
+  font-size: var(--s2-body-size-xs, 12px);
+}
+
+@supports (position-area: block-end) {
+  .form-view-menu {
+    inset: auto;
+    margin-block-start: 4px;
+    position-area: block-end span-inline-start;
+    position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline;
+  }
+}
+
+@supports not (position-area: block-end) {
+  .form-view-menu {
+    position: fixed;
+    inset: auto;
+  }
+}
+
+.form-view-menu [role='menuitemradio'] {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-height: 28px;
+  padding: 0 10px 0 6px;
+  border: none;
+  border-radius: var(--s2-corner-radius-300, 4px);
+  font: inherit;
+  color: inherit;
+  text-align: start;
+  white-space: nowrap;
+  background: transparent;
+  cursor: pointer;
+}
+
+.form-view-menu [role='menuitemradio']::before {
+  content: '';
+  flex: none;
+  inline-size: 16px;
+  text-align: center;
+}
+
+.form-view-menu [role='menuitemradio'][aria-checked='true']::before {
+  content: '✓' / '';
+}
+
+.form-view-menu [role='menuitemradio'][aria-checked='true'] {
+  font-weight: 700;
+}
+
+.form-view-menu [role='menuitemradio']:is(:hover, :focus) {
+  background: var(--s2-gray-100);
+  outline: none;
+}
+
+.form-view-menu [role='menuitemradio']:focus-visible {
+  outline: 2px solid var(--s2-blue-900);
+  outline-offset: -2px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .form-view-menu {
+    opacity: 0;
+    transition: opacity, display, overlay;
+    transition-duration: 0.12s;
+    transition-behavior: allow-discrete;
+  }
+
+  .form-view-menu:popover-open {
+    opacity: 1;
+    transition-duration: 0.08s;
+
+    @starting-style {
+      opacity: 0;
+    }
+  }
+}
+
 /* Each toggle hides while its panel is open, since the panel has its own close. */
 html:has(aside.panel[data-position='before']:not([hidden])) .form-chat-toggle,
 html:has(aside.panel[data-position='after']:not([hidden])) .form-tools-toggle {

@@ -16,7 +16,7 @@ Extensions are rows of the org or site `library` sheet, managed in **Config > Pl
 | `experience` | `sc-live-preview` shows it as a view of the header switch, next to the fields; `sc-toolbar` shows it in the tools panel |
 | `ref` | Optional plugin branch; the row only shows with a matching `?ref=` |
 
-The form shows only the rows with an `sc-*` experience, and the document editors (canvas and classic) never show them, so existing plugins stay where they are. An `sc-live-preview` row becomes a view of the header switch, after **Content** and **JSON Preview**: the extension fills the pane next to the fields, like the JSON. An `sc-toolbar` row appears in the tools panel's **Extensions** section, next to the Outline. Canvas actions, such as `sendHTML`, do nothing in the form.
+The form shows only the rows with an `sc-*` experience, and the document editors (canvas and classic) never show them, so existing plugins stay where they are. An `sc-live-preview` row is a preview app: the header's **Preview** view, after **Content** and **JSON Preview**, opens it in the pane next to the fields, like the JSON. Each app decides which schemas it shows (see [Several preview apps](#4-several-preview-apps)): with one app that shows the document, **Preview** is a plain button; with several, it is a split button whose menu picks the app; with none, it is hidden. An `sc-toolbar` row appears in the tools panel's **Extensions** section, next to the Outline. Canvas actions, such as `sendHTML`, do nothing in the form.
 
 ## 2. Handshake
 
@@ -28,7 +28,7 @@ The host is `connectFormExtension` in [`tool-panel/extensions.js`](../tool-panel
   context: { org, site, repo, ref, branch, path: '/forms/roast', view, hash },
   project: { /* same as context */ },
   token,                                   // the user's IMS access token
-  capabilities: { liveData: 1, chatTurnCompleted: 1 },
+  capabilities: { liveData: 1, chatTurnCompleted: 1 }, // preview apps also get previewSupport: 1
 }
 ```
 
@@ -64,7 +64,21 @@ if (capabilities?.liveData === 1 && typeof actions.subscribeLiveData === 'functi
 
 An extension can also implement the contract itself: listen for the `ready` message with a port, then post `subscribeLiveData` on it. Accept the `ready` message only from `https://da.live` (and your own preview hosts); it carries the user's token.
 
-## 4. Building a preview extension
+## 4. Several preview apps
+
+The library table has no schema column: each preview app knows which schemas it shows, from its own settings, and tells the form. Apps that get `capabilities.previewSupport === 1` answer once they know the document's schema, usually after the first `liveData`:
+
+| Direction | Message | Meaning |
+|---|---|---|
+| extension → host | `{ action: 'previewSupport', schemaName, supported }` | Whether the app shows documents of `schemaName` (`supported` is a boolean) |
+
+- To learn the answers, the form loads the apps that have not answered for the document's schema in hidden frames, out of sight, and drops each frame once it answers. Answers last for the page session, per app and schema, so moving between documents of the same schema probes nothing.
+- An app that does not answer within 8 seconds is kept, so apps without the reply still show. Until then the header shows a busy, disabled **Preview**.
+- An app that answers `false` leaves the menu; if it was on screen, the form switches to the next app that shows the document, or to **Content**.
+- The menu remembers the author's pick per org, site and schema (in `localStorage`); **Preview** opens it next time.
+- Implemented in [`utils/preview-apps.js`](../utils/preview-apps.js), `Form._connectPreview` in [`editor.js`](../editor.js) and the header's [`views/view-switch.js`](../views/view-switch.js).
+
+## 5. Building a preview extension
 
 - Render with the same code the site uses for the content, so the preview matches production.
 - Keep the last good render when data is incomplete or invalid; the user is mid-edit.

@@ -122,6 +122,18 @@
   overflow: hidden;
 }
 
+/* Preview apps loaded only to learn whether they show the document: out of the layout and
+   out of sight, but still running so they can answer. */
+.ew-form-preview-probes {
+  position: fixed;
+  inset: 0 auto auto 0;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  pointer-events: none;
+}
+
 /* Too narrow for two columns: stack the panes, each still scrolling on its own. */
 @media (width < 800px) {
   .ew-form-workspace:not([data-view='content']) {
