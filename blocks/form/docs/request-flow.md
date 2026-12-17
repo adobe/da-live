@@ -20,24 +20,35 @@ decorate(block)                                  ← form.js (EW workspace wrapp
        ├─ hashChange emits → set `ctx`            sync
        ├─ updated(changed) sees `ctx`             sync
        └─ _loadContext()
-            ├─ _details = detailsFromContext(ctx); bail if none
+            ├─ checkHelix6({ owner, repo })      ← every load (cached per site)
+            ├─ _details = detailsFromContext(ctx, { hlx6 }); bail if none
+            │    (`.json` on Helix 6, `.html` otherwise; a named extension is replaced)
             ├─ status = 'loading' → render nothing (no spinner, no message)
             ├─ loadFormContext({ details })      ← network
-            │    ├─ loadSchemas({ owner, repo })     ← DA list + N source GETs
-            │    └─ fetchSourceHtml({ sourceUrl })    ← single GET
+            │    ├─ openSiteSchemas({ owner, repo })  ← DA list of the schema folder
+            │    ├─ fetchSourceHtml({ sourceUrl })    ← single GET, with the list
+            │    │  (fetchSourceText({ path }) for a `.json` document)
+            │    └─ after the document:
+            │         ├─ existing → loadSchemaByName(schemaName) ← single GET
+            │         └─ new or empty → loadSchemas()            ← N source GETs
             ├─ Route by status:
             │    ├─ 'blocked'        → inline message
             │    ├─ 'select-schema'  → schema picker
-            │    ├─ 'no-schemas'     → "Create a schema" CTA
-            │    ├─ 'outdated-schemas' → "Create a schema" CTA (older schemas only)
+            │    ├─ 'no-schemas'     → "No schemas available" message
+            │    ├─ 'outdated-schemas' → "No supported schemas available" message
             │    └─ 'ready'          → _start({ schema, json })
+            ├─ _loadAssetContext(version)        ← for 'ready' and 'select-schema'
+            │    ├─ loadPreviewOrigin({ owner, repo })
+            │    │    ├─ livePreviewLogin(owner, repo, 'main', getPreviewOrigin)
+            │    │    └─ contentLogin(owner, repo) (Helix 5 only, skipped on Helix 6)
+            │    └─ loadAssetSetup({ details, isCurrent })
             └─ _start({ schema, json })
                  ├─ createEngine({ schema, document, onChange })   ← synchronous
                  │    (engine compiles schema, builds model, validates;
                  │     onChange suppressed during init. See
                  │     [SDK lifecycle.md §1](https://github.com/adobe-rnd/da-sc-sdk/blob/main/docs/lifecycle.md#1-createengine-lifecycle)
                  │     for the full call flow.)
-                 └─ attachPersistence(engine, { path })             ← single-flight save layer
+                 └─ attachPersistence(engine, { path, serialize })  ← single-flight save layer
        → render editor + preview, publish state on formEvents
 ```
 
@@ -45,17 +56,33 @@ decorate(block)                                  ← form.js (EW workspace wrapp
 
 | Condition                         | Resulting status            | UI                     |
 | --------------------------------- | --------------------------- | ---------------------- |
-| `details` is not an HTML resource | `blocked: not-document`     | "Unsupported resource" |
+| No `details` (incomplete context) | `blocked: not-document` | "Unsupported resource" |
 | Source GET fails 401/403          | `blocked: no-access`        | "No access"            |
 | Source GET fails 404              | `blocked: not-document`     | "Unsupported resource" |
 | Source GET fails other            | `blocked: load-failed`      | "Couldn't open"        |
+| Schemas fail to load              | `blocked: load-failed`      | "Couldn't open"        |
 | HTML is empty AND schemas exist   | `select-schema`             | Schema picker          |
-| HTML is empty AND no schemas      | `no-schemas`                | "Create a schema" CTA  |
-| HTML is empty AND only outdated schemas (Helix 6) | `outdated-schemas` | "Create a schema" CTA |
+| HTML is empty AND no schemas      | `no-schemas`                | "No schemas available" message  |
+| HTML is empty AND only outdated schemas (Helix 6) | `outdated-schemas` | "No supported schemas available" message |
 | HTML is not structured content    | `blocked: not-form-content` | "Unsupported resource" |
 | HTML has unknown `schemaName`     | `blocked: missing-schema`   | "Schema not found"     |
 | HTML's schema is outdated (Helix 6) | `blocked: outdated-schema` | "Schema not supported" |
 | Otherwise                         | `ready`                     | Editor                 |
+
+A `.json` document (Helix 6) is read as is, without an HTML conversion:
+
+| Condition                                  | Resulting status            | UI                     |
+| ------------------------------------------ | --------------------------- | ---------------------- |
+| Source GET fails 401/403                   | `blocked: no-access`        | "No access"            |
+| Source GET fails other than 404            | `blocked: load-failed`      | "Couldn't open"        |
+| Schemas fail to load                       | `blocked: load-failed`      | "Couldn't open"        |
+| No `.da/forms/schemas` folder (404 list)   | Same as no schemas          | As for HTML            |
+| 404, empty text or `{}` (new document)     | `select-schema` / `no-schemas` / `outdated-schemas` | As for HTML |
+| Invalid JSON or no `metadata.schemaName`   | `blocked: not-form-content` | "Unsupported resource" |
+| Unknown or outdated `schemaName`           | `blocked: missing-schema` / `outdated-schema` | As for HTML |
+| Otherwise                                  | `ready`                     | Editor                 |
+
+An existing document reads only the schema it names; only a new or empty document reads all the schemas of the site, for the picker. The schema list is cached per site, so a schema created after the first load shows after a reload. Each schema read is cached per site too, except a failed one: opening another document of the same schema, or the picker later, reads that schema no more.
 
 **What's lazy.** `views/editor.js` dynamically imports `array-menu`, `reorder` and the nx2 dialog in `firstUpdated`, which Lit calls after the first render. While the status is `loading`, the editor renders nothing.
 
@@ -126,14 +153,14 @@ shell._onChange()
             └─ inFlight = true
                  └─ do {
                       pending = false
-                      const { html, error } = convertJsonToHtml({
-                        json: engine.getState().document,
-                      })
-                        ├─ prune(data)               ← strips empty/null
-                        └─ json2html({ ...json, data: pruned })
+                      const { body, error } = serialize(engine.getState())
+                        ├─ htmlSerializer: convertJsonToHtml({ json: document, model })
+                        │    (leaves out empty data values)
+                        └─ serializeJson (`.json`): JSON.stringify({ metadata, data })
+                             (no HTML; leaves out the same empty data values)
                       if error: return              ← do-while exits cleanly
                       try {
-                        await save({ path, html })  ← source.save({ body }) (nx2 api)
+                        await save({ path, body })  ← saveSource → source.save({ body }) (nx2 api)
                           └─ daFetch (auth + retry handled in the nx2 api)
                       } catch {
                         return                       ← do-while exits cleanly
@@ -189,7 +216,7 @@ context.status === 'select-schema'
                  └─ _start({ schema, json })   ← same entry as §1's _start
 ```
 
-Result: an empty doc loaded with the picked schema, defaults already materialized by the engine, ready to type. The materialization rule lives in the SDK — see [SDK architecture.md §10](https://github.com/adobe-rnd/da-sc-sdk/blob/main/docs/architecture.md).
+Nothing is saved until the first edit, which creates the document (a `.json` one on Helix 6). Result: an empty doc loaded with the picked schema, defaults already materialized by the engine, ready to type. The materialization rule lives in the SDK — see [SDK architecture.md §10](https://github.com/adobe-rnd/da-sc-sdk/blob/main/docs/architecture.md).
 
 ---
 
@@ -218,6 +245,34 @@ this._onChange = () => {
 ```
 
 That's the entire seam. The shell's reactive Lit property `_state` triggers re-render; `notify()` runs single-flight save (§4). No `requestUpdate`, no events, no manual diffing — every mutation reaches both UI and persistence through this one callback. The engine has no save-status concept of its own; that lives entirely in the form block's `persistence.js`.
+
+---
+
+## 9. Asset selection and preview (Helix 6)
+
+```txt
+Local image upload (ew-form-asset → sources.js → upload.js)
+  └─ uploadFile({ details, file })
+       ├─ check SUPPORTED_IMAGE_TYPES and refuseOversizedImage (4.5 MB on Helix 6)
+       ├─ source.uploadMedia(path, { body: file })
+       └─ return { href: './media_<hash>.<ext>', name }
+            └─ ew-form-asset resolves `${previewOrigin}/media_<hash>.<ext>`
+
+AEM Assets image without link mode on Helix 6 (ew-form-asset → sources.js → ingest.js → upload.js)
+  └─ selectAemAsset({ repositoryConfig, imagesOnly: true })
+       └─ ingestImage({ details, selection })
+            ├─ fetch(selection.href) and validate response MIME type
+            ├─ build File with matching extension and run uploadFile(...)
+            ├─ on fetch, MIME, or upload failure: return { error } (never save raw AEM URL)
+            └─ return { href: './media_<hash>.<ext>', name: selection.name, alt: selection.alt }
+
+Link mode, file fields, or Helix 5
+  └─ selectAemAsset(...) → return resolved AEM URL directly
+```
+
+When a document reloads, `ew-form-asset` leaves `previewHref` undefined for `./media_<hash>.<ext>` until `loadPreviewOrigin({ owner, repo })` completes login against `getPreviewOrigin(owner, repo)`. Once `previewOrigin` settles, the field renders `${previewOrigin}/media_<hash>.<ext>`.
+
+For delivery on `.aem.page`, `.aem.live`, or custom domains, consumers resolve `./media_<hash>.<ext>` against the site origin. They request optimized EDS renditions with `?width=...&format=webply&optimize=medium` or `createOptimizedPicture`.
 
 ---
 

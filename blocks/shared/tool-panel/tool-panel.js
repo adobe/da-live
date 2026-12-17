@@ -41,6 +41,8 @@ const canPin = (view) => !!view && !opensOutsidePanel(view);
 
 const labelOf = (view) => view.getLabel?.() ?? view.label;
 
+const isShown = (view) => !view.isHidden?.();
+
 class DaToolPanel extends LitElement {
   static properties = {
     views: { attribute: false },
@@ -126,8 +128,17 @@ class DaToolPanel extends LitElement {
     this._labelUnsubscribers = [];
   }
 
+  get _shownViews() {
+    return (this.views ?? []).filter(isShown);
+  }
+
   _viewById(id) {
     return this.views?.find((view) => view.id === id);
+  }
+
+  get _activeViewHidden() {
+    const view = this._viewById(this.activeId);
+    return !!view && !isShown(view);
   }
 
   get _fullsizeDialogView() {
@@ -137,7 +148,7 @@ class DaToolPanel extends LitElement {
   get _pinnedViews() {
     return this._pinnedIds
       .map((id) => this._viewById(id))
-      .filter(canPin);
+      .filter((view) => canPin(view) && isShown(view));
   }
 
   _setPinnedIds(ids) {
@@ -148,7 +159,7 @@ class DaToolPanel extends LitElement {
   _pickerItemsFromViews() {
     const items = [];
     let lastSection;
-    for (const view of this.views ?? []) {
+    for (const view of this._shownViews) {
       if (view.section && view.section !== lastSection) {
         items.push({ section: view.section });
         lastSection = view.section;
@@ -316,6 +327,8 @@ class DaToolPanel extends LitElement {
     if (changed.has('views')) {
       this._bindViewLabels();
       await this._onViewsChange();
+    } else if (this._activeViewHidden) {
+      await this._onViewsChange();
     }
     if (changed.has('activeId')) {
       this._onActiveIdChange();
@@ -340,13 +353,14 @@ class DaToolPanel extends LitElement {
     const requestedView = this.pendingView;
     this.pendingView = undefined;
 
-    if (!this.views?.length) {
+    const shown = this._shownViews;
+    if (!shown.length) {
       this._resetViews();
       return;
     }
 
     this._pruneLoadedViews();
-    const ids = new Set(this.views.map((view) => view.id));
+    const ids = new Set(shown.map((view) => view.id));
     if (this._fullsizeDialogViewId && !ids.has(this._fullsizeDialogViewId)) {
       this._closeDialog();
     }
@@ -359,7 +373,7 @@ class DaToolPanel extends LitElement {
           site: this.site,
           availableIds: ids,
         });
-      await this.showPanel(initial ?? this._pinnedViews[0]?.id ?? this.views[0].id);
+      await this.showPanel(initial ?? this._pinnedViews[0]?.id ?? shown[0].id);
     } else if (!this._loaded[this.activeId]) {
       await this.showPanel(this.activeId);
       this._syncContent();
@@ -469,7 +483,7 @@ class DaToolPanel extends LitElement {
 
   async showPanel(name, { modal = false } = {}) {
     const view = this._viewById(name);
-    if (!view) {
+    if (!view || !isShown(view)) {
       return;
     }
 

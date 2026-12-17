@@ -4,7 +4,7 @@ import { getNx, getNx2 } from '../../../scripts/utils.js';
 import getSheet from '../../shared/sheet.js';
 import { chatAvailability } from '../../shared/chat-panel.js';
 import { canvasBus } from '../utils/canvas-bus.js';
-import { getCommentsBridge, toggleComments, getCommentsVisible } from '../editor-utils/comments-bridge.js';
+import { getCommentsBridge, toggleComments, getCommentsVisible, commentsDisabled } from '../editor-utils/comments-bridge.js';
 
 const { loadStyle } = await import(`${getNx()}/utils/utils.js`);
 const { PANEL_EVENT, getSectionAtPosition } = await import(`${getNx()}/utils/panel.js`);
@@ -20,6 +20,7 @@ const ICONS = {
   gridCompare: '/img/icons/s2-icon-gridcompare-20-n.svg',
   lock: '/img/icons/s2-icon-lock-20-n.svg',
   comment: '/img/icons/s2-icon-chat-20-n.svg',
+  preview: '/img/icons/s2-icon-devicedesktopmobile-20-n.svg',
 };
 
 const EDITOR_VIEWS = /** @type {const} */ (['layout', 'content', 'split']);
@@ -36,6 +37,9 @@ class EWCanvasHeader extends LitElement {
     _chatDisabled: { state: true },
     _commentsVisible: { state: true },
     _commentCount: { state: true },
+    previewActive: { type: Boolean },
+    previewBusy: { type: Boolean },
+    _commentsDisabled: { state: true },
   };
 
   constructor() {
@@ -68,6 +72,18 @@ class EWCanvasHeader extends LitElement {
     this._unbindComments?.();
   }
 
+  _renderPreview() {
+    if (this.editorView !== 'layout') return nothing;
+    return html`
+      <button type="button" class="nx-action-btn-icon ${this.previewActive ? 'is-active' : ''}"
+        data-action="preview" aria-label="Device preview" title="Device preview"
+        aria-pressed=${Boolean(this.previewActive)} ?disabled=${this.previewBusy}
+        @click=${() => canvasBus.previewRequest.emit()}>
+        ${this._renderIcon('preview')}
+      </button>
+    `;
+  }
+
   _bindComments() {
     this._unbindComments?.();
     const syncVisible = () => { this._commentsVisible = getCommentsVisible(); };
@@ -76,6 +92,7 @@ class EWCanvasHeader extends LitElement {
     };
     syncVisible();
     syncCount();
+    this._commentsDisabled = commentsDisabled();
     const { controller } = getCommentsBridge();
     if (!controller?.on) {
       this._unbindComments = null;
@@ -96,10 +113,12 @@ class EWCanvasHeader extends LitElement {
   }
 
   _undo() {
+    if (this.previewActive) return;
     canvasBus.undoRequest.emit();
   }
 
   _redo() {
+    if (this.previewActive) return;
     canvasBus.redoRequest.emit();
   }
 
@@ -133,7 +152,7 @@ class EWCanvasHeader extends LitElement {
           </button>
           `}
           ${this.canWrite ? html`
-          <button type="button" class="nx-action-btn-icon" part="btn" data-action="undo" aria-label="Undo" ?disabled=${!this.undoAvailable} @click=${this._undo}>
+          <button type="button" class="nx-action-btn-icon" part="btn" data-action="undo" aria-label="Undo" ?disabled=${this.previewActive || !this.undoAvailable} @click=${this._undo}>
             ${this._renderIcon('undo')}
           </button>
           <button
@@ -142,7 +161,7 @@ class EWCanvasHeader extends LitElement {
             part="btn"
             data-action="redo"
             aria-label="Redo"
-            ?disabled=${!this.redoAvailable}
+            ?disabled=${this.previewActive || !this.redoAvailable}
             @click=${this._redo}
           >
             ${this._renderIcon('redo')}
@@ -180,7 +199,8 @@ class EWCanvasHeader extends LitElement {
         </div>
 
         <div class="group group-end" part="group-end">
-          <button
+          ${this._renderPreview()}
+          ${this._commentsDisabled ? nothing : html`<button
             type="button"
             class="nx-action-btn-icon comments-toggle ${this._commentsVisible ? 'is-active' : ''}"
             part="btn comments-toggle"
@@ -191,7 +211,7 @@ class EWCanvasHeader extends LitElement {
           >
             ${this._renderIcon('comment')}
             ${this._commentCount > 0 && !this._commentsVisible ? html`<span class="comment-count-chip" aria-hidden="true">${this._commentCount}</span>` : nothing}
-          </button>
+          </button>`}
           <button type="button" class="nx-action-btn-icon" part="btn toggle-after" data-action="open-panel-after" aria-label="Open after panel" @click=${() => this._openPanel('after')}>
             ${this._renderIcon('splitRight')}
           </button>

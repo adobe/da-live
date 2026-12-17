@@ -461,6 +461,11 @@ describe('Ew panel library _insertTemplate', () => {
       });
       const expected = paths.map((path, index) => {
         if (contentRoot && path.startsWith('/')) return `${contentRoot}${path}`;
+        if (contentRoot && index === 1) {
+          const [, org, site] = new URL(contentRoot).pathname.split('/');
+          if (!context && org === 'org' && site === 'site') return path;
+          return `https://main--${site}--${org}.aem.page/${path.slice(2)}`;
+        }
         const base = index === 1 && rootMedia ? `${new URL(publicDocument).origin}/` : publicDocument;
         return new URL(path, base).href;
       });

@@ -25,6 +25,38 @@ export function formatUser(user) {
   return user.isAgentic ? `${user.email} (agent)` : user.email;
 }
 
+// Admin log route/method pairs that change a page's published state.
+const LOG_ACTIONS = {
+  'preview:POST': 'Previewed',
+  'preview:DELETE': 'Unpreviewed',
+  'live:POST': 'Published',
+  'live:DELETE': 'Unpublished',
+};
+
+// Web path the admin log uses for a DA doc path: /org/site/a/index.html -> /a/
+export function toAemPath(path) {
+  const [, , , ...parts] = path.split('/');
+  return `/${parts.join('/')}`.replace(/\.html$/, '').replace(/(^|\/)index$/, '$1');
+}
+
+// Turn admin log entries into audit entries (user + time + action) for this doc.
+// They have no url/versionId, so formatVersions treats them as audit entries.
+export function formatLogEvents(entries, path) {
+  const aemPath = toAemPath(path);
+  return entries.reduce((acc, entry) => {
+    const action = LOG_ACTIONS[`${entry.route}:${entry.method}`];
+    // shortcut: only matches string paths; bulk entries with object paths are skipped.
+    const paths = Array.isArray(entry.paths) ? entry.paths : [entry.path];
+    if (!action || entry.status >= 400 || !paths.includes(aemPath)) return acc;
+    acc.push({
+      timestamp: new Date(entry.timestamp).getTime(),
+      users: entry.user ? [{ email: entry.user }] : [],
+      action,
+    });
+    return acc;
+  }, []);
+}
+
 export function formatVersions(json) {
   const entries = json.map((entry) => (
     isHlx6Entry(entry) ? normalizeHlx6Entry(entry) : entry));

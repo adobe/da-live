@@ -1,6 +1,6 @@
 import { LitElement, html, nothing } from 'da-lit';
 import { getEditorConfigs, fetchDaConfigs } from '../../shared/utils.js';
-import { getNx, sanitizePathParts, getNxEWFlags } from '../../../scripts/utils.js';
+import { getNx, getNx2, sanitizePathParts, getNxEWFlags } from '../../../scripts/utils.js';
 import { getChatPanelContent, chatAvailability, chatTurnCompleted } from '../../shared/chat-panel.js';
 import { getBrowseSettings, updateBrowseSettings } from '../shared/settings.js';
 import { getConfiguredEditor } from '../../shared/da-file-item/edit-path.js';
@@ -10,6 +10,7 @@ import './da-new/da-new.js';
 import './da-list/da-list.js';
 import './da-browse-header/da-browse-header.js';
 import { toggleToolsPanel, closeToolsPanel, registerToolsPanel, watchToolsPanel } from './search/panel.js';
+import { describeUnread } from './shared/search.js';
 
 const { loadStyle } = await import(`${getNx()}/utils/utils.js`);
 const { CHAT_EVENT } = await import(`${getNx()}/utils/chat.js`);
@@ -18,7 +19,10 @@ const { PANEL_EVENT, wasPanelOpen, registerPanelSection } = await import(`${getN
 const SORT_PROPS = ['name', 'lastModified'];
 const SORT_DIRECTIONS = ['ascending', 'descending'];
 
-const style = await loadStyle(import.meta.url);
+const [style, buttons] = await Promise.all([
+  loadStyle(import.meta.url),
+  loadStyle(`${getNx2()}/styles/buttons.css`),
+]);
 
 function openChatPanel() {
   document.dispatchEvent(new CustomEvent(PANEL_EVENT.OPEN, { detail: { section: 'chat' } }));
@@ -106,7 +110,7 @@ export default class DaBrowse extends LitElement {
 
   connectedCallback() {
     super.connectedCallback();
-    this.shadowRoot.adoptedStyleSheets = [style];
+    this.shadowRoot.adoptedStyleSheets = [style, buttons];
     this._handleShortcuts = this.handleShortcuts.bind(this);
     document.addEventListener('keydown', this._handleShortcuts);
     this.mountSearch();
@@ -265,6 +269,7 @@ export default class DaBrowse extends LitElement {
     if (props.has('details') && this.details) {
       const prevDetails = props.get('details');
       const orgChanged = prevDetails?.org !== this.details.org;
+      const siteChanged = orgChanged || prevDetails?.site !== this.details.site;
       if (prevDetails?.fullpath !== this.details.fullpath) {
         this._permissions = undefined;
         this._clearBrowseSelection();
@@ -274,14 +279,14 @@ export default class DaBrowse extends LitElement {
 
       // EW flag lives at site level — re-check whenever org or site changes,
       // and do this before getEditor so the default editor reflects EW state
-      if (orgChanged || prevDetails?.site !== this.details.site) {
+      if (siteChanged) {
         const { org, site } = this.details;
         const { isEWEnabled } = await getNxEWFlags();
         this._ewEnabled = await isEWEnabled({ org, site });
       }
 
-      // Only re-fetch editor configs if the org changes
-      this.editor = await this.getEditor(orgChanged);
+      // Re-fetch editor configs when the org or site changes: site rules live in the site config.
+      this.editor = await this.getEditor(siteChanged);
     }
 
     super.update(props);
@@ -449,7 +454,8 @@ export default class DaBrowse extends LitElement {
       engine.caseSensitive = this._search.matchCase;
       engine.addEventListener('updated', ({ detail }) => {
         if (this._searchEngine === engine && this._searchRequest === request) {
-          this._search = { ...this._search, items: detail.items };
+          const { items, pausedFor, unread } = detail;
+          this._search = { ...this._search, items, pausedFor, unread };
         }
       });
       this._searchEngine = engine;
@@ -559,6 +565,36 @@ export default class DaBrowse extends LitElement {
     document.dispatchEvent(new CustomEvent(PANEL_EVENT.OPEN, { detail }));
   }
 
+  async resumeSearch() {
+    const engine = this._searchEngine;
+    const request = this._searchRequest;
+    const isCurrent = () => this._searchEngine === engine && this._searchRequest === request;
+    this._search = { ...this._search, loading: true };
+    try {
+      await engine.resume();
+    } catch (error) {
+      if (isCurrent()) this._search = { ...this._search, error: `Search failed: ${error.message}` };
+    } finally {
+      if (isCurrent()) this._search = { ...this._search, loading: false };
+    }
+  }
+
+  renderSearchNotice() {
+    const { pausedFor, unread, loading, replacement } = this._search;
+    if (pausedFor > 0 && (loading || replacement?.loading)) {
+      const task = replacement?.loading ? 'replacing' : 'search';
+      return html`<p class="da-search-notice" role="status">
+        Site busy, ${task} continues in ${Math.ceil(pausedFor / 1000)} s.
+      </p>`;
+    }
+    if (!unread || loading) return nothing;
+    const reason = unread.busy ? ' because the site was busy' : '';
+    return html`<div class="da-search-notice" role="status">
+      <p>Results are incomplete: couldn't read ${describeUnread(unread)}${reason}.</p>
+      <button type="button" class="nx-btn-outline" @click=${this.resumeSearch}>Try again</button>
+    </div>`;
+  }
+
   renderSearchResults() {
     return html`
       <div role="grid" aria-label="Search results">
@@ -654,6 +690,7 @@ export default class DaBrowse extends LitElement {
       </da-browse-header>
       <div class="da-browse-content">
         ${search.error ? html`<p role="alert">${search.error}</p>` : nothing}
+        ${this._searchEngine ? this.renderSearchNotice() : nothing}
         ${this._searchEngine ? this.renderSearchResults() : nothing}
         <div role="grid" aria-label="Browse files" ?hidden=${!!this._searchEngine}>
           ${this.renderList()}

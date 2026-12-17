@@ -19,3 +19,16 @@ da-browse-header {
   width: 100%;
   margin-inline: auto;
 }
+
+.da-search-notice {
+  display: flex;
+  align-items: center;
+  gap: var(--s2-spacing-200);
+  margin: var(--s2-spacing-100) 0;
+  font-size: var(--s2-body-size-s);
+  color: var(--s2-gray-800);
+
+  p {
+    margin: 0;
+  }
+}

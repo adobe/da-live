@@ -48,3 +48,27 @@ describe('ew-form-array-menu remove gating', () => {
     expect(removeButton(el).disabled).to.equal(true);
   });
 });
+
+describe('ew-form-array-menu remove confirmation', () => {
+  const clickRemove = async (el) => {
+    removeButton(el).click();
+    await settle(el);
+  };
+
+  it('closes the dropdown when the confirmation opens', async () => {
+    const el = await mountMenu({ itemCount: 2 });
+    const toggles = [];
+    el.addEventListener('array-menu-toggle', (e) => toggles.push(e.detail.pointer));
+    await clickRemove(el);
+    expect(toggles).to.deep.equal(['/data/items/0']);
+    expect(el.shadowRoot.querySelector('.remove-dialog')).to.exist;
+  });
+
+  it('returns focus to the menu trigger when the confirmation closes', async () => {
+    const el = await mountMenu({ itemCount: 2 });
+    await clickRemove(el);
+    el.shadowRoot.querySelector('.remove-dialog button[slot="actions"]').click();
+    await settle(el);
+    expect(el.shadowRoot.activeElement).to.equal(el.shadowRoot.querySelector('.menu-trigger'));
+  });
+});

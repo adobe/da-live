@@ -1,7 +1,7 @@
 import { LitElement, html, nothing } from 'da-lit';
 import { sanitizeName, EMPTY_DOC } from '../../../shared/utils.js';
-import { getNx, getNx2, getNx2Api } from '../../../../scripts/utils.js';
-import getEditPath from '../../../shared/da-file-item/edit-path.js';
+import { getNx, getNx2, getNx2Api, sanitizePathParts } from '../../../../scripts/utils.js';
+import getEditPath, { EDITOR, toEditorName } from '../../../shared/da-file-item/edit-path.js';
 import '../../../shared/da-confirm-dialog/da-confirm-dialog.js';
 import '../../../shared/da-link-dialog/da-link-dialog.js';
 import '../../../shared/da-name-dialog/da-name-dialog.js';
@@ -35,11 +35,39 @@ export default class DaNew extends LitElement {
     _loading: { state: true },
     _pendingUpload: { state: true },
     _uploadError: { state: true },
+    _canCreateStructuredContent: { state: true },
   };
 
   connectedCallback() {
     super.connectedCallback();
     this.shadowRoot.adoptedStyleSheets = [BUTTONS, STYLE];
+  }
+
+  updated(changed) {
+    if (changed.has('editor') || changed.has('fullpath')) this._syncStructuredContentOption();
+  }
+
+  /**
+   * Sets whether the New menu offers Structured content.
+   * Structured content (`.json`) is offered where the form editor edits it. Until all sites
+   * are on Helix 6, only Helix 6 sites store it as `.json`.
+   */
+  async _syncStructuredContentOption() {
+    const check = Symbol('structured-content');
+    this._structuredContentCheck = check;
+    const [org, site] = sanitizePathParts(this.fullpath ?? '');
+    if (!org || !site || toEditorName(this.editor) !== EDITOR.FORM) {
+      this._canCreateStructuredContent = false;
+      return;
+    }
+    let canCreate = false;
+    try {
+      const { isHlx6 } = await getNx2Api();
+      canCreate = Boolean(await isHlx6(org, site));
+    } catch {
+      // Without the site type, structured content is not offered.
+    }
+    if (this._structuredContentCheck === check) this._canCreateStructuredContent = canCreate;
   }
 
   sendNewItem(item) {
@@ -72,6 +100,10 @@ export default class DaNew extends LitElement {
         const { source } = await getNx2Api();
         await source.createFolder(path);
         this.sendNewItem({ name: finalName, path });
+      } else if (this._createType === 'structured-content') {
+        // The form editor creates the document on its first edit, after a schema is picked.
+        const path = `${this.fullpath}/${finalName}.json`;
+        window.location = getEditPath({ path, ext: 'json', editor: this.editor });
       } else {
         const ext = this._createType === 'document' ? 'html' : 'json';
         const path = `${this.fullpath}/${finalName}.${ext}`;
@@ -166,7 +198,12 @@ export default class DaNew extends LitElement {
   }
 
   get _createDialogTitle() {
-    const titles = { folder: 'New folder', document: 'New page', sheet: 'New sheet' };
+    const titles = {
+      folder: 'New folder',
+      document: 'New page',
+      sheet: 'New sheet',
+      'structured-content': 'New structured content',
+    };
     return titles[this._createType] ?? 'New';
   }
 
@@ -178,6 +215,9 @@ export default class DaNew extends LitElement {
         { id: 'folder', label: 'Folder', icon: 'folder' },
         { id: 'document', label: 'Page', icon: 'filehtml' },
         { id: 'sheet', label: 'Sheet', icon: 'data' },
+        ...(this._canCreateStructuredContent
+    ? [{ id: 'structured-content', label: 'Structured content', icon: 'filetext' }]
+    : []),
         { id: 'media', label: 'Media', icon: 'image' },
         { id: 'link', label: 'Link', icon: 'link' },
       ]} @select=${this.handleNewType}>
@@ -207,7 +247,7 @@ export default class DaNew extends LitElement {
     </da-link-dialog>
     <da-name-dialog
       dialog-title="${this._createDialogTitle}"
-      name-placeholder="${this._createType} name"
+      name-placeholder="${this._createType?.replace('-', ' ')} name"
       saveLabel="Create"
       ?open=${this._createDialogOpen}
       ?saving=${this._loading}

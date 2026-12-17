@@ -467,6 +467,55 @@ da-file-item.is-expanded::after {
   margin: 0 0 12px;
 }
 
+/* Results dialog */
+da-confirm-dialog:has(.da-results-list) {
+  --nx-dialog-max-height: 600px;
+}
+
+.da-results-list {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+
+  li {
+    display: flex;
+    align-items: center;
+    gap: var(--s2-spacing-100);
+    min-height: 40px;
+    box-sizing: border-box;
+  }
+
+  li + li {
+    border-top: 1px solid var(--s2-gray-100);
+  }
+
+  a {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
+
+.da-results-copy {
+  .icon-checkmark {
+    display: none;
+  }
+
+  &.copied {
+    .icon-paste {
+      display: none;
+    }
+
+    .icon-checkmark {
+      display: block;
+    }
+  }
+}
+
 .da-list-note-excluded {
   display: inline-block;
   text-transform: lowercase;

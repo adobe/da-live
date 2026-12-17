@@ -36,6 +36,8 @@ const validDetails = {
   fullpath: '/adobe/demo/page.html',
   sourceUrl: 'https://content.example/page.html',
   name: 'page',
+  extension: '.html',
+  hlx6: false,
 };
 
 // ─── Pure detectors ────────────────────────────────────────────────────────
@@ -112,13 +114,32 @@ const htmlOk = (html) => async () => ({ html });
 const htmlFail = (status) => async () => ({ error: `HTTP ${status}`, status });
 const htmlNoStatus = () => async () => ({ error: 'network down' });
 
-// Helper: build a stubbed fetchSchemas. Like `loadSchemas`, it returns the schemas keyed by
-// schemaName and the names of the outdated schemas.
-const schemasOk = (schemas = {}, outdated = []) => async () => ({
+// Helper: build a stubbed openSchemas. Like `openSiteSchemas`, `all` returns the schemas keyed
+// by schemaName and the names of the outdated schemas, and `byName` returns the named schema. The
+// stub records which of them the context calls.
+const siteSchemasStub = (siteSchemas) => {
+  const calls = { all: 0, byName: [] };
+  const open = () => ({
+    all: async () => {
+      calls.all += 1;
+      return siteSchemas;
+    },
+    byName: async (name) => {
+      calls.byName.push(name);
+      if (siteSchemas.error) return { error: siteSchemas.error };
+      if (siteSchemas.outdated.has(name)) return { outdated: true };
+      const schema = siteSchemas.schemas[name];
+      return schema ? { schema } : {};
+    },
+  });
+  open.calls = calls;
+  return open;
+};
+const schemasOk = (schemas = {}, outdated = []) => siteSchemasStub({
   schemas,
   outdated: new Set(outdated),
 });
-const schemasFailed = () => async () => ({
+const schemasFailed = () => siteSchemasStub({
   schemas: {},
   outdated: new Set(),
   error: 'Could not check the site.',
@@ -126,16 +147,17 @@ const schemasFailed = () => async () => ({
 
 describe('loadFormContext', () => {
   describe('not a document (non-html path)', () => {
-    it('blocks with not-document when fullpath does not end in .html', async () => {
+    it('blocks with not-document without details, without loading schemas', async () => {
+      const openSchemas = schemasOk({ project: '<schema-html/>' });
       const result = await loadFormContext({
-        details: { ...validDetails, fullpath: '/adobe/demo/folder', sourceUrl: '' },
+        details: undefined,
         fetchHtml: htmlOk(''), // never called
-        fetchSchemas: schemasOk({ project: '<schema-html/>' }),
+        openSchemas,
       });
       expect(result.status).to.equal('blocked');
       expect(result.blocker.type).to.equal('not-document');
-      // Still surfaces the loaded schemas in withBase for the UI.
-      expect(result.schemas).to.deep.equal({ project: '<schema-html/>' });
+      expect(result.schemas).to.deep.equal({});
+      expect(openSchemas.calls).to.deep.equal({ all: 0, byName: [] });
     });
   });
 
@@ -144,7 +166,7 @@ describe('loadFormContext', () => {
       const result = await loadFormContext({
         details: validDetails,
         fetchHtml: htmlFail(401),
-        fetchSchemas: schemasOk(),
+        openSchemas: schemasOk(),
       });
       expect(result.status).to.equal('blocked');
       expect(result.blocker.type).to.equal('no-access');
@@ -154,7 +176,7 @@ describe('loadFormContext', () => {
       const result = await loadFormContext({
         details: validDetails,
         fetchHtml: htmlFail(403),
-        fetchSchemas: schemasOk(),
+        openSchemas: schemasOk(),
       });
       expect(result.blocker.type).to.equal('no-access');
     });
@@ -163,7 +185,7 @@ describe('loadFormContext', () => {
       const result = await loadFormContext({
         details: validDetails,
         fetchHtml: htmlFail(404),
-        fetchSchemas: schemasOk(),
+        openSchemas: schemasOk(),
       });
       expect(result.blocker.type).to.equal('not-document');
     });
@@ -172,7 +194,7 @@ describe('loadFormContext', () => {
       const result = await loadFormContext({
         details: validDetails,
         fetchHtml: htmlFail(500),
-        fetchSchemas: schemasOk(),
+        openSchemas: schemasOk(),
       });
       expect(result.blocker.type).to.equal('load-failed');
       expect(result.blocker.status).to.equal(500);
@@ -182,7 +204,7 @@ describe('loadFormContext', () => {
       const empty = await loadFormContext({
         details: validDetails,
         fetchHtml: htmlOk(emptyDocHtml),
-        fetchSchemas: schemasFailed(),
+        openSchemas: schemasFailed(),
       });
       expect(empty.status).to.equal('blocked');
       expect(empty.blocker).to.deep.equal({ type: 'load-failed' });
@@ -190,7 +212,7 @@ describe('loadFormContext', () => {
       const existing = await loadFormContext({
         details: validDetails,
         fetchHtml: htmlOk(scHtml()),
-        fetchSchemas: schemasFailed(),
+        openSchemas: schemasFailed(),
       });
       expect(existing.status).to.equal('blocked');
       expect(existing.blocker).to.deep.equal({ type: 'load-failed' });
@@ -200,7 +222,7 @@ describe('loadFormContext', () => {
       const result = await loadFormContext({
         details: validDetails,
         fetchHtml: htmlFail(403),
-        fetchSchemas: schemasFailed(),
+        openSchemas: schemasFailed(),
       });
       expect(result.blocker.type).to.equal('no-access');
     });
@@ -209,7 +231,7 @@ describe('loadFormContext', () => {
       const result = await loadFormContext({
         details: validDetails,
         fetchHtml: htmlNoStatus(),
-        fetchSchemas: schemasOk(),
+        openSchemas: schemasOk(),
       });
       expect(result.blocker.type).to.equal('load-failed');
       expect(result.blocker.status).to.equal(undefined);
@@ -221,7 +243,7 @@ describe('loadFormContext', () => {
       const result = await loadFormContext({
         details: validDetails,
         fetchHtml: htmlOk(emptyDocHtml),
-        fetchSchemas: schemasOk({ project: '<schema-html/>' }),
+        openSchemas: schemasOk({ project: '<schema-html/>' }),
       });
       expect(result.status).to.equal('select-schema');
       expect(Object.keys(result.schemas)).to.deep.equal(['project']);
@@ -231,7 +253,7 @@ describe('loadFormContext', () => {
       const result = await loadFormContext({
         details: validDetails,
         fetchHtml: htmlOk(emptyDocHtml),
-        fetchSchemas: schemasOk({ project: '<schema-html/>' }, ['old']),
+        openSchemas: schemasOk({ project: '<schema-html/>' }, ['old']),
       });
       expect(result.status).to.equal('select-schema');
       expect(Object.keys(result.schemas)).to.deep.equal(['project']);
@@ -241,7 +263,7 @@ describe('loadFormContext', () => {
       const result = await loadFormContext({
         details: validDetails,
         fetchHtml: htmlOk(emptyDocHtml),
-        fetchSchemas: schemasOk({}, ['old']),
+        openSchemas: schemasOk({}, ['old']),
       });
       expect(result.status).to.equal('outdated-schemas');
       expect(result.schemas).to.deep.equal({});
@@ -251,7 +273,7 @@ describe('loadFormContext', () => {
       const result = await loadFormContext({
         details: validDetails,
         fetchHtml: htmlOk(emptyDocHtml),
-        fetchSchemas: schemasOk({}),
+        openSchemas: schemasOk({}),
       });
       expect(result.status).to.equal('no-schemas');
     });
@@ -262,7 +284,7 @@ describe('loadFormContext', () => {
       const result = await loadFormContext({
         details: validDetails,
         fetchHtml: htmlOk(docWithContentHtml),
-        fetchSchemas: schemasOk({ project: '<schema-html/>' }),
+        openSchemas: schemasOk({ project: '<schema-html/>' }),
       });
       expect(result.status).to.equal('blocked');
       expect(result.blocker.type).to.equal('not-form-content');
@@ -274,7 +296,7 @@ describe('loadFormContext', () => {
       const result = await loadFormContext({
         details: validDetails,
         fetchHtml: htmlOk(scHtml({ schemaName: 'unknown-schema' })),
-        fetchSchemas: schemasOk({ project: '<schema-html/>' }), // 'unknown-schema' not present
+        openSchemas: schemasOk({ project: '<schema-html/>' }), // 'unknown-schema' not present
       });
       expect(result.status).to.equal('blocked');
       expect(result.blocker.type).to.equal('missing-schema');
@@ -289,7 +311,7 @@ describe('loadFormContext', () => {
       const result = await loadFormContext({
         details: validDetails,
         fetchHtml: htmlOk(scHtml({ schemaName: 'project' })),
-        fetchSchemas: schemasOk({}, ['project']),
+        openSchemas: schemasOk({}, ['project']),
       });
       expect(result.status).to.equal('blocked');
       expect(result.blocker).to.deep.equal({ type: 'outdated-schema', schemaName: 'project' });
@@ -303,13 +325,59 @@ describe('loadFormContext', () => {
       const result = await loadFormContext({
         details: validDetails,
         fetchHtml: htmlOk(scHtml({ schemaName: 'project' })),
-        fetchSchemas: schemasOk({ project: schemaHtml }),
+        openSchemas: schemasOk({ project: schemaHtml }),
       });
       expect(result.status).to.equal('ready');
       expect(result.schemaName).to.equal('project');
       expect(result.schema).to.equal(schemaHtml);
       expect(result.json?.metadata?.schemaName).to.equal('project');
       expect(result.json?.data?.name).to.equal('Alice');
+    });
+  });
+
+  describe('schemas read', () => {
+    it('reads only the schema an existing document names', async () => {
+      const openSchemas = schemasOk({ project: '<schema-html/>', other: '<other-html/>' });
+      const result = await loadFormContext({
+        details: validDetails,
+        fetchHtml: htmlOk(scHtml({ schemaName: 'project' })),
+        openSchemas,
+      });
+      expect(result.status).to.equal('ready');
+      expect(result.schemas).to.deep.equal({ project: '<schema-html/>' });
+      expect(openSchemas.calls).to.deep.equal({ all: 0, byName: ['project'] });
+    });
+
+    it('reads all the schemas for an empty document', async () => {
+      const openSchemas = schemasOk({ project: '<schema-html/>', other: '<other-html/>' });
+      const result = await loadFormContext({
+        details: validDetails,
+        fetchHtml: htmlOk(emptyDocHtml),
+        openSchemas,
+      });
+      expect(result.status).to.equal('select-schema');
+      expect(Object.keys(result.schemas)).to.deep.equal(['project', 'other']);
+      expect(openSchemas.calls).to.deep.equal({ all: 1, byName: [] });
+    });
+
+    it('reads no schema for a document that is not form content', async () => {
+      const openSchemas = schemasOk({ project: '<schema-html/>' });
+      await loadFormContext({
+        details: validDetails,
+        fetchHtml: htmlOk(docWithContentHtml),
+        openSchemas,
+      });
+      expect(openSchemas.calls).to.deep.equal({ all: 0, byName: [] });
+    });
+
+    it('blocks with not-form-content, not load-failed, when the schemas fail too', async () => {
+      const result = await loadFormContext({
+        details: validDetails,
+        fetchHtml: htmlOk(docWithContentHtml),
+        openSchemas: schemasFailed(),
+      });
+      expect(result.status).to.equal('blocked');
+      expect(result.blocker.type).to.equal('not-form-content');
     });
   });
 
@@ -322,7 +390,7 @@ describe('loadFormContext', () => {
       const result = await loadFormContext({
         details: validDetails,
         fetchHtml: htmlOk(html),
-        fetchSchemas: schemasOk({ project: { type: 'object' } }),
+        openSchemas: schemasOk({ project: { type: 'object' } }),
       });
       expect(result.status).to.equal('ready');
       expect(result.json?.data?.name).to.equal('<p>Hi <strong>Alice</strong></p>');
@@ -334,9 +402,69 @@ describe('loadFormContext', () => {
       const result = await loadFormContext({
         details: validDetails,
         fetchHtml: htmlOk(scHtml()),
-        fetchSchemas: schemasOk({ project: '<schema-html/>' }),
+        openSchemas: schemasOk({ project: '<schema-html/>' }),
       });
       expect(result.displayPath).to.equal('/adobe/demo/page');
+    });
+  });
+
+  describe('json document (Helix 6)', () => {
+    const jsonDetails = {
+      ...validDetails,
+      fullpath: '/adobe/demo/product.json',
+      sourceUrl: 'https://content.example/product.json',
+      name: 'product',
+      extension: '.json',
+      hlx6: true,
+    };
+    const textOk = (text) => async () => ({ text });
+    const noHtml = () => { throw new Error('a .json document is not read as HTML'); };
+    const load = (fetchJson, openSchemas = schemasOk({ product: '<schema-html/>' })) => (
+      loadFormContext({ details: jsonDetails, fetchJson, fetchHtml: noHtml, openSchemas })
+    );
+
+    it('reads the JSON as is and returns ready', async () => {
+      const doc = { metadata: { schemaName: 'product', title: 'Mug' }, data: { name: 'Mug' } };
+      const result = await load(textOk(JSON.stringify(doc)));
+      expect(result.status).to.equal('ready');
+      expect(result.schemaName).to.equal('product');
+      expect(result.json).to.deep.equal(doc);
+      expect(result.displayPath).to.equal('/adobe/demo/product');
+    });
+
+    it('routes a new (404) document to schema selection', async () => {
+      expect((await load(htmlFail(404))).status).to.equal('select-schema');
+    });
+
+    it('routes an empty text to schema selection', async () => {
+      expect((await load(textOk(''))).status).to.equal('select-schema');
+    });
+
+    it('routes an empty object to schema selection', async () => {
+      expect((await load(textOk('{}'))).status).to.equal('select-schema');
+    });
+
+    it('blocks with not-form-content without a schemaName', async () => {
+      const sheet = JSON.stringify({ ':type': 'sheet', data: [] });
+      expect((await load(textOk(sheet))).blocker.type).to.equal('not-form-content');
+    });
+
+    it('blocks with not-form-content for invalid JSON', async () => {
+      expect((await load(textOk('{ nope'))).blocker.type).to.equal('not-form-content');
+    });
+
+    it('blocks with missing-schema for a schema that is not in the registry', async () => {
+      const doc = { metadata: { schemaName: 'other' }, data: {} };
+      const result = await load(textOk(JSON.stringify(doc)));
+      expect(result.blocker).to.deep.equal({ type: 'missing-schema', schemaName: 'other' });
+    });
+
+    it('blocks with no-access when the document cannot be read', async () => {
+      expect((await load(htmlFail(403))).blocker.type).to.equal('no-access');
+    });
+
+    it('blocks with load-failed when the schemas of the site cannot be loaded', async () => {
+      expect((await load(textOk('{}'), schemasFailed())).blocker.type).to.equal('load-failed');
     });
   });
 });
