@@ -26,7 +26,11 @@ function toBlockCSSClassNames(text) {
 }
 
 function convertBlocks(editor, isFragment = false) {
-  const tables = editor.querySelectorAll('.tableWrapper > table, da-diff-added > table');
+  const tables = [...editor.querySelectorAll('.tableWrapper > table, da-diff-added > table')]
+    .filter((table) => {
+      const ancestorTable = table.parentElement.closest('table');
+      return !ancestorTable || !editor.contains(ancestorTable);
+    });
 
   tables.forEach((table) => {
     const tbody = table.querySelector(':scope > tbody');

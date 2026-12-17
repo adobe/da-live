@@ -64,4 +64,31 @@ describe('prose-cleanup', () => {
     expect(editor.querySelector('span.icon.icon-check')).to.exist;
     expect(p.textContent).to.equal(`${payload} `);
   });
+
+  it('converts an :icon: token split across adjacent text nodes', () => {
+    const editor = document.createElement('div');
+    const p = document.createElement('p');
+    p.append(document.createTextNode('Go :arr'), document.createTextNode('ow: now'));
+    editor.append(p);
+
+    parseIcons(editor);
+
+    expect(editor.querySelector('span.icon.icon-arrow')).to.exist;
+    expect(p.textContent).to.equal('Go  now');
+  });
+
+  it('does not convert :token: inside a URL split across adjacent text nodes', () => {
+    const editor = document.createElement('div');
+    const p = document.createElement('p');
+    p.append(
+      document.createTextNode('https://this.url.com/imageid/'),
+      document.createTextNode(':aem-id:/image.jpg'),
+    );
+    editor.append(p);
+
+    parseIcons(editor);
+
+    expect(editor.querySelector('span.icon')).to.not.exist;
+    expect(p.textContent).to.equal('https://this.url.com/imageid/:aem-id:/image.jpg');
+  });
 });

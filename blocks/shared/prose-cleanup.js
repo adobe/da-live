@@ -11,7 +11,7 @@ export function removeEditorArtifacts(editor) {
   editor.querySelectorAll(EDITOR_ARTIFACTS).forEach((el) => el.remove());
 }
 
-function replaceIconsInTextNode(textNode, doc) {
+function replaceIconsInTextNode(textNode) {
   const text = textNode.nodeValue;
   if (!text.includes(':')) {
     return;
@@ -22,12 +22,12 @@ function replaceIconsInTextNode(textNode, doc) {
 
   for (const match of text.matchAll(iconRegex)) {
     if (!fragment) {
-      fragment = doc.createDocumentFragment();
+      fragment = document.createDocumentFragment();
     }
     if (match.index > lastIndex) {
-      fragment.append(doc.createTextNode(text.slice(lastIndex, match.index)));
+      fragment.append(document.createTextNode(text.slice(lastIndex, match.index)));
     }
-    const span = doc.createElement('span');
+    const span = document.createElement('span');
     span.classList.add('icon', `icon-${match[1]}`);
     fragment.append(span);
     lastIndex = match.index + match[0].length;
@@ -38,18 +38,18 @@ function replaceIconsInTextNode(textNode, doc) {
   }
 
   if (lastIndex < text.length) {
-    fragment.append(doc.createTextNode(text.slice(lastIndex)));
+    fragment.append(document.createTextNode(text.slice(lastIndex)));
   }
   textNode.replaceWith(fragment);
 }
 
 export function parseIcons(editor) {
-  const doc = editor.ownerDocument || document;
-  const walker = doc.createTreeWalker(editor, NodeFilter.SHOW_TEXT);
+  editor.normalize();
+  const walker = document.createTreeWalker(editor, NodeFilter.SHOW_TEXT);
   let node = walker.nextNode();
   while (node) {
     const next = walker.nextNode();
-    replaceIconsInTextNode(node, doc);
+    replaceIconsInTextNode(node);
     node = next;
   }
 }
