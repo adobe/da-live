@@ -1,5 +1,15 @@
 import { DA_ORIGIN, CON_ORIGIN, DA_ETC_ORIGIN, getLivePreviewUrl, AEM_ORIGIN } from './constants.js';
-import { getNx, getNx2Api } from '../../scripts/utils.js';
+import { getNx, getNx2, getNx2Api } from '../../scripts/utils.js';
+
+export {
+  canReadOrgConfig,
+  canEditOrgConfig,
+  canReadSiteConfig,
+  canEditSiteConfig,
+  canReadAccessPolicy,
+  canEditAccessPolicy,
+  canAdministerAccessPolicy,
+} from './config-access.js';
 
 const DA_ORIGINS = ['https://da.live', 'https://da.page', 'https://admin.da.live', 'https://admin.da.page', 'https://stage-admin.da.live', 'https://content.da.live', 'http://localhost:8787'];
 const AEM_API_ORIGIN = 'https://api.aem.live';
@@ -243,6 +253,7 @@ export async function saveToDa({ path, formData, blob, props, preview = false })
 }
 
 export const getSheetByIndex = (json, index = 0) => {
+  if (!json) return undefined;
   if (json[':type'] !== 'multi-sheet') {
     return json.data;
   }
@@ -250,6 +261,7 @@ export const getSheetByIndex = (json, index = 0) => {
 };
 
 export const getSheetByName = (json, name) => {
+  if (!json) return undefined;
   if (json[':type'] !== 'multi-sheet') {
     return json[':sheetname'] === name ? json.data : undefined;
   }
@@ -257,6 +269,15 @@ export const getSheetByName = (json, name) => {
 };
 
 export const getFirstSheet = (json) => getSheetByIndex(json, 0);
+
+export function getEditorConfigs(configs) {
+  const rows = configs.filter(Boolean).reverse().flatMap((config) => getFirstSheet(config) || []);
+  return {
+    editorConfs: rows.filter(({ key }) => key === 'editor.path').map(({ value }) => value),
+    hidePublishConfs: rows.filter(({ key }) => key === 'editor.hidePublish').map(({ value }) => value),
+    enforcePreflight: rows.some(({ key, value }) => key === 'editor.enforcePreflight' && `${value}`.toLowerCase() === 'true'),
+  };
+}
 
 export function isValidHref(href) {
   if (typeof href !== 'string' || !href) return false;
@@ -360,57 +381,148 @@ export async function checkLockdownImages(owner) {
   }
 }
 
-/**
- * Fetches org and (optionally) site configs, caching the in-flight/resolved
- * promises by path so repeated calls for the same org/site reuse one request
- * instead of firing duplicate fetches.
- * @param {object} params
- * @param {string} params.org - The org to fetch config for.
- * @param {string} [params.site] - The site to also fetch config for.
- * @returns {Promise[]} `[orgConfigPromise]`, or `[orgConfigPromise, siteConfigPromise]`
- *   when `site` is given; `[Promise.resolve(null)]` when `org` is missing.
- */
-export const fetchDaConfigs = (() => {
+// Used until the deployed nx2 exports getConfigPermissions; remove once it does.
+const localDaConfig = (() => {
   const configCache = {};
+  const configPermissions = new WeakMap();
 
   const fetchConfig = async (org, site) => {
     const { config: configApi } = await getNx2Api();
-    const resp = await configApi.get({ org, site });
-    const pathname = site ? `/${org}/${site}` : `/${org}`;
-    if (!resp.ok) return { error: `Error loading ${pathname}`, status: resp.status };
-    return resp.json();
+    const error = `Error loading ${site ? `/${org}/${site}` : `/${org}`}`;
+    let resp;
+    try {
+      resp = await configApi.get({ org, site });
+    } catch (e) {
+      if (e instanceof TypeError) return { error, status: 0 };
+      throw e;
+    }
+    let result;
+    if (!resp.ok) {
+      result = { error, status: resp.status };
+    } else {
+      try {
+        result = await resp.json();
+      } catch (e) {
+        if (!(e instanceof SyntaxError)) throw e;
+        result = { error, status: resp.status };
+      }
+    }
+    if (result && typeof result === 'object') configPermissions.set(result, resp.permissions);
+    return result;
   };
 
   const cacheConfig = (key, org, site) => {
-    configCache[key] = fetchConfig(org, site).then(
+    configCache[key] ??= fetchConfig(org, site).then(
       (result) => {
-        if (result.error) delete configCache[key];
+        if (result?.error) delete configCache[key];
         return result;
       },
-      (error) => {
+      (e) => {
         delete configCache[key];
-        throw error;
+        throw e;
       },
     );
     return configCache[key];
   };
 
-  return ({ org, site }) => {
-    if (!org) return [Promise.resolve(null)];
+  return {
+    getConfigPermissions: (json) => (json && typeof json === 'object' ? configPermissions.get(json) : undefined),
+    fetchDaConfigs: ({ org, site }) => {
+      const configs = [cacheConfig(`/${org}`, org)];
+      if (site) configs.push(cacheConfig(`/${org}/${site}`, org, site));
+      return configs;
+    },
+  };
+})();
 
-    // Set the org config promise if it does not exist
-    configCache[`/${org}`] ??= cacheConfig(`/${org}`, org);
+let nx2DaConfig;
+const loadNx2DaConfig = async () => {
+  if (!nx2DaConfig) {
+    const nx2 = await import(`${getNx2()}/utils/daConfig.js`);
+    nx2DaConfig = typeof nx2.getConfigPermissions === 'function' ? nx2 : localDaConfig;
+  }
+  return nx2DaConfig;
+};
 
-    if (site) {
-      // Set the site config promise if it does not exist
-      configCache[`/${org}/${site}`] ??= cacheConfig(`/${org}/${site}`, org, site);
+export function getConfigPermissions(config) {
+  return nx2DaConfig?.getConfigPermissions(config);
+}
+
+/**
+ * Fetches org and (optionally) site configs through nx2's shared, cached
+ * `fetchDaConfigs`, so da-live and nx2 consumers (e.g. EW flags) reuse one request.
+ * @param {object} params
+ * @param {string} params.org - The org to fetch config for.
+ * @param {string} [params.site] - The site to also fetch config for.
+ * @returns {Promise[]} `[orgConfigPromise]`, or `[orgConfigPromise, siteConfigPromise]`
+ *   when `site` is given (the org promise resolves to null for hlx6);
+ *   `[Promise.resolve(null)]` when `org` is missing.
+ */
+export function fetchDaConfigs({ org, site }) {
+  if (!org) return [Promise.resolve(null)];
+
+  const configs = loadNx2DaConfig().then((nx2) => nx2.fetchDaConfigs({ org, site }));
+  const settle = (config) => {
+    // nx2 resolves network and JSON failures; da-live callers expect them to reject.
+    if (config?.error && config.status === 0) throw new TypeError(config.error);
+    if (config?.error && config.status >= 200 && config.status < 300) {
+      throw new SyntaxError(config.error);
     }
+    return config;
+  };
+  const orgConfig = (async () => {
+    if (site) {
+      const { isHlx6 } = await getNx2Api();
+      if (await isHlx6(org, site)) return null;
+    }
+    return settle(await (await configs)[0]);
+  })();
 
-    // return array of cached configs (org = 0, site = 1)
-    const configs = [configCache[`/${org}`]];
-    if (site) configs.push(configCache[`/${org}/${site}`]);
+  if (!site) return [orgConfig];
+  return [orgConfig, configs.then(([, siteConfig]) => siteConfig).then(settle)];
+}
 
-    return configs;
+export const fetchConfigBusOptions = (() => {
+  const inFlight = {};
+  const ttl = 15 * 60 * 1000;
+
+  const fetchOptions = async (org, site) => {
+    const url = `${AEM_API_ORIGIN}/${org}/sites/${site}/config.json`;
+    const opts = { method: 'GET', credentials: 'include' };
+    const resp = await daFetch(url, opts);
+    if (!resp.ok) throw new Error('Error loading site configuration');
+    const config = await resp.json();
+    const { version } = config.features?.rendering ?? {};
+    if (version !== undefined) return { legacySectionMetadata: !(version >= 2) };
+
+    return { legacySectionMetadata: !(new Date(config.created) >= new Date('2026-05-01')) };
+  };
+
+  return ({ org, site }) => {
+    if (!org || !site) return Promise.resolve({ legacySectionMetadata: false });
+    const path = `/${org}/${site}`;
+    const key = `da-rendering-v2:${path}`;
+    try {
+      const cached = JSON.parse(localStorage.getItem(key));
+      if (typeof cached?.enabled === 'boolean'
+        && Number.isFinite(cached.expiresAt) && cached.expiresAt > Date.now()) {
+        return Promise.resolve({ legacySectionMetadata: !cached.enabled });
+      }
+    } catch { /* Invalid or unavailable storage must not block preview rendering. */ }
+
+    inFlight[path] ??= fetchOptions(org, site)
+      .then((options) => {
+        try {
+          localStorage.setItem(key, JSON.stringify({
+            enabled: !options.legacySectionMetadata,
+            expiresAt: Date.now() + ttl,
+          }));
+        } catch { /* Caching is optional when storage is unavailable or full. */ }
+        return options;
+      })
+      .catch(() => ({ legacySectionMetadata: false }))
+      .finally(() => { delete inFlight[path]; });
+    return inFlight[path];
   };
 })();
 
@@ -473,6 +585,23 @@ export function formatDate(timestamp) {
   const date = rawDate.toLocaleDateString([], { year: 'numeric', month: 'short', day: 'numeric' });
   const time = rawDate.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
   return { date, time };
+}
+
+export const NOT_PERMITTED_HINT = 'Please make sure you are logged in with the correct user and have selected the right Adobe org.';
+
+export function openProfileMenu({ navSelector = 'nx-nav', profileSelector = 'nx-profile' } = {}) {
+  const nav = document.querySelector(navSelector);
+  const profile = nav?.shadowRoot?.querySelector(profileSelector);
+  const menu = profile?.shadowRoot?.querySelector('[popover]');
+  if (!menu?.showPopover) return false;
+  if (!menu.matches(':popover-open')) menu.showPopover();
+  // Programmatic showPopover() has no invoker, so focus stays on the page and
+  // Tab skips the menu. Move focus in — preferring the org switcher, since the
+  // not-permitted hint is usually resolved by picking another org.
+  const target = menu.querySelector('.nx-menu-btn-org')
+    ?? menu.querySelector('button, a[href], [tabindex]:not([tabindex="-1"])');
+  target?.focus();
+  return true;
 }
 
 export function delay(ms) {

@@ -2,16 +2,9 @@
 
 JSON Schema-driven structured content editor. A thin Lit element wires [da-sc-sdk](https://github.com/adobe-rnd/da-sc-sdk) (the headless engine for state, mutation, validation, and HTML serialization) to a set of Lit components that render the model and dispatch user input back into the SDK.
 
-The block runs inside the Experience Workspace (EW) and has two entry files.
+The `/form` page loads da-live's `blocks/form/form.js` as a `form` block in Experience Workspace (EW). The block sets up the app-frame grid, canvas header, tools panel and docked chat, then mounts the `ew-form-editor` Lit element defined in `editor.js`, which owns the SDK and editing UI. The block's elements use the `ew-form-` prefix, like canvas's `ew-canvas-`. The block was moved from da-nx's `nx/blocks/form`.
 
-- `form.js` decorates the block. It sets up the EW workspace (app-frame grid, canvas header, docked chat) and mounts the editor.
-- `editor.js` defines the `nx-form` Lit element, which owns the SDK and the editing UI.
-
-The code was moved from da-nx's `nx/blocks/form` to da-live's `blocks/form`.
-
-The `/form` page content declares the block as `nx-form`. The nx2 loader loads `nx-` blocks listed in `NX_BLOCKS` ([`nx2/scripts/nx.js`](https://github.com/adobe/da-nx/blob/main/nx2/scripts/nx.js)) from da-nx. Pages that declare a `form` block load `blocks/form/form.js` from da-live's codeBase instead.
-
-The block imports nx2 exports such as `loadStyle`, `hashChange`, `openPanel`, `getEWFlags` and the `source` api at runtime through `` await import(`${getNx2()}/...`) ``, with `getNx2()` from `scripts/utils.js`. Pages with `<meta name="nxver" content="2">` load nx2 from the same base URL, so these imports return the module instances the page already loaded. This includes the stateful `nx2/scripts/nx.js`.
+The block imports nx2 at runtime through `getNx2()` instead of bundling it, so it shares the module instances the page already loaded, including the stateful `nx2/scripts/nx.js`.
 
 For engine internals such as schema compilation, model build, validation, defaults policy and persistence semantics, see the SDK's [architecture.md](https://github.com/adobe-rnd/da-sc-sdk/blob/main/docs/architecture.md). This document only covers the da-live form block and what it adds on top.
 
@@ -21,24 +14,42 @@ For engine internals such as schema compilation, model build, validation, defaul
 
 ```txt
 blocks/form/
-  form.js               EW workspace wrapper: app-frame grid, floating chat toggle, docked chat (flag-gated)
-  form.css              workspace layout
-  editor.js / .css      nx-form Lit element: routes (ctx/hash), mounts SDK, state snapshot + nav
-  icons.js              sprite-backed icon() helper
-  fields/               Spectrum 2 field components (input, picker, checkbox, button, number)
+  form.js                 EW workspace wrapper with the app-frame grid, tools panel (outline) and docked chat (flag-gated)
+  form.css                workspace layout
+  editor.js / .css        ew-form-editor Lit element: routes (ctx/hash), mounts SDK, state snapshot + nav
+  events.js               formEvents, the observable channels between ew-form-editor and its tool panel views
+  icons.js                sprite-backed icon() helper
+  fields/                 Spectrum 2 field components (ew-form-input, ew-form-picker, ew-form-checkbox, ew-form-asset, ...)
+  assets/
+    asset-types.js        asset type descriptors (image, file) and their capabilities
+    setup.js              loadAssetSetup, the sources and writer config from the site's AEM Assets configuration
+    sources.js            source adapters and composable decorators (upload, AEM Assets, ingestion, stale guard)
+    upload.js             uploadFile, uploads an image to the document's Media Bus folder
+    ingest.js             ingestImage, fetches and uploads a remote image selection into the Media Bus
+    aem-selector.js       AEM Assets selector dialog
+    media.js              asset URL display helpers
+    constants.js          source labels and the cancelled selection result
+  tool-panel/
+    host.js               toolPanelHost, the form's delegate for the shared tool panel
+    outline/
+      outline-view.js     createOutlineView, the form's Outline view of the tools panel
+      outline.js / .css   ew-form-outline, the groups of the document in the tools panel
   utils/
-    context.js          loadFormContext — routes documents to ready / blocked / select-schema
-    da-api.js           fetch/save against DA source via the nx2 source api
-    schemas.js          loadSchemas — schema discovery + module cache
-    persistence.js      attachPersistence — single-flight save with re-queue
+    context.js            loadFormContext — routes documents to ready / blocked / select-schema
+    da-api.js             fetch/save against DA source via the nx2 source api
+    schemas.js            loadSchemas / loadSchemaByName — schema discovery + module cache
+    persistence.js        attachPersistence — single-flight save with re-queue
+    model.js              shared predicates over SDK model nodes
+    preview.js            preview login and origin for uploaded images
+    safe-href.js          safeHref — drops links that run script or local programs
+    rich-text/            rich-text schema with its HTML conversion, commands and toolset
   views/
-    editor.js / .css    field rendering + array rendering
-    sidebar.js / .css   navigation tree
-    preview.js / .css   read-only JSON preview
-    array-menu.js       per-item actions
-    reorder.js          reorder dialog
-  deps/                 prism syntax highlighting
-  docs/                 (this directory)
+    editor.js / .css      ew-form-fields, field rendering + array rendering
+    preview.js / .css     ew-form-preview, read-only JSON preview
+    array-menu.js         ew-form-array-menu, per-item actions
+    reorder.js            ew-form-reorder, reorder dialog
+  deps/                   prism syntax highlighting
+  docs/                   (this directory)
 ```
 
 The block uses the bundled SDK at [`deps/da-sc-sdk/dist/index.js`](../../../deps/da-sc-sdk/dist/index.js). It is built from the published [`@adobe/da-sc-sdk`](https://www.npmjs.com/package/@adobe/da-sc-sdk) npm package, which [`deps/da-sc-sdk/src/index.js`](../../../deps/da-sc-sdk/src/index.js) re-exports. To update the SDK, bump its version in `package.json`, run `npm install`, then run `npm run build:da-sc-sdk` from the repo root.
@@ -48,41 +59,82 @@ The block uses the bundled SDK at [`deps/da-sc-sdk/dist/index.js`](../../../deps
 ## 2. Dependency direction
 
 ```txt
-form.js (workspace) →  editor.js          (mounts the nx-form element; sets up header + chat)
+form.js (workspace) →  editor.js          (mounts the ew-form-editor element; sets up header + chat)
+form.js (workspace) →  tool-panel/host.js (the tools panel views)
+tool-panel/host.js →  tool-panel/outline/ (the Outline view, loaded lazily)
 editor.js (element) →  da-sc-sdk          (createEngine, convertJsonToHtml)
 editor.js          →  utils/              (loadFormContext, attachPersistence)
-editor.js          →  views/ + fields/    (editor, sidebar, preview; S2 field components)
+editor.js          →  views/ + fields/    (editor, preview, S2 field components)
+editor.js          →  events.js           (publishes state and selection, handles jumps)
+tool-panel/outline/ →  events.js           (subscribes to state and selection, publishes jumps)
 utils/context.js   →  da-sc-sdk          (convertHtmlToJson)
 utils/persistence.js → da-sc-sdk        (convertJsonToHtml)
+editor.js          →  assets/setup.js     (asset sources and writer config)
+assets/setup.js    →  nx2 aem-assets      (repository configuration, loaded on demand)
+assets/sources.js  →  assets/upload.js    (local Media Bus file upload)
+assets/sources.js  →  assets/ingest.js    (remote image ingestion decorator)
+assets/sources.js  →  nx2 aem-assets      (AEM Assets source, loaded on demand)
+assets/upload.js   →  blocks/shared/      (Canvas image types and size limit)
+assets/ingest.js   →  assets/upload.js    (reuses uploadFile and file-name validation)
+utils/preview.js   →  blocks/shared/      (Canvas preview origin and login)
+views/editor.js  →  fields/rich-text.js (loaded once a form renders a rich-text field)
+fields/rich-text.js → utils/rich-text/  (schema, commands, tools)
+fields/rich-text.js → da-y-wrapper      (ProseMirror)
+fields/rich-text.js → blocks/shared/    (da-link-dialog)
+fields/rich-text-toolbar.js → nx2       (picker and popover, loaded on demand)
 views/           →  (SDK engine only via prop binding from the element — no direct imports)
 ```
 
-The SDK is the only piece that holds canonical state. Everything in `utils/` and `views/` is specific to the form block. That covers DA I/O, UI components, schema discovery and single-flight save.
+The SDK is the only piece that holds canonical state. Everything in `utils/`, `views/` and `tool-panel/` is specific to the form block. That covers DA I/O, UI components, schema discovery and single-flight save.
+
+Rich-text fields (`"x-semantic-type": "rich-text"`) render a ProseMirror editor in `fields/rich-text.js`. The SDK owns their value contract and storage, as its [schema spec](https://github.com/adobe/da-sc-sdk/blob/main/docs/schema-spec.md) describes. ProseMirror comes from the `da-y-wrapper` bundle the Canvas editor already loads, so the form block does not bundle it. The field and its utils import ProseMirror directly like Canvas does. `views/editor.js` only imports the field once a form renders a rich-text field, so other forms do not load ProseMirror.
+
+The editor schema in `utils/rich-text/schema.js` only allows the subset the SDK keeps. The SDK stores a list item as one line, so a list item holds a single paragraph and nested lists. ProseMirror's list commands cannot wrap or lift several blocks at once in such a schema, so `utils/rich-text/commands.js` has its own list commands. Canvas allows several blocks per list item and uses the ProseMirror ones. It also reads and writes values with the ProseMirror DOM parser and serializer, like da-parser does for Canvas. The SDK brings each value into its canonical HTML when it saves. Parity tests run every case through the SDK converters, so a saved value reloads as the same document.
+
+The toolbar in `fields/rich-text-toolbar.js` renders a toolset that `utils/rich-text/tools.js` binds to the editor. Each tool carries its own command and selection checks, and the toolbar fires `form-rich-text-command` for the field to run. The toolbar holds no rich-text knowledge, so a new tool only changes the toolset.
+
+Asset types are descriptors in `assets/asset-types.js` that declare what each type can do, such as previews and uploads. Fields, sources and the editor ask a descriptor for a capability instead of comparing type names, so supporting a new SDK asset type means adding one descriptor. The SDK validates every asset source and decides how it is written, so the form keeps no copy of those rules.
 
 ---
 
 ## 3. Shell wiring
 
-`editor.js` (the `nx-form` element) instantiates the SDK engine with the (schema, document, onChange) triple, holds the current state snapshot, and the navigation state. (`form.js` is only the EW workspace wrapper — it mounts the element via `decorateEditor(block)` and, when `ew.enabled` is set, the header + docked chat.) The element passes the engine plus the selection callback to the children:
+`editor.js` (the `ew-form-editor` element) instantiates the SDK engine with the (schema, document, onChange) triple. It holds the current state snapshot and the navigation state. `form.js` only wraps the EW workspace. It mounts the element via `decorateEditor(block)`, registers the tools panel, and adds the header and docked chat when `ew.enabled` is set. The element passes the engine and the callbacks to its children:
 
 ```js
-<nx-editor
+<ew-form-fields
   .editor=${this._editor}
   .state=${this._state}
-  .nav=${this._nav}
+  .nav=${this._navigation}
   .onSelect=${this._onSelect}
-></nx-editor>
-
-<nx-sidebar
-  .state=${this._state}
-  .nav=${this._nav}
-  .onSelect=${this._onSelect}
-></nx-sidebar>
+></ew-form-fields>
 ```
 
 Components call the engine directly (`engine.setField(...)`, `engine.addItem(...)`). They do not signal the shell — the engine calls its `onChange` callback after every mutation, and the shell pulls a fresh snapshot in response. The engine has only one notification path (mutations); save-status updates live entirely in the form block's `persistence.js` and are not signalled through the SDK. Selection changes go through `onSelect(pointer, origin)`.
 
 Shell ↔ direct-child communication uses property bindings and callbacks. CustomEvents are used only for bubbled signals from nested components that cross a shadow root (e.g. `array-menu` → editor).
+
+### Outline in the tools panel
+
+The tools panel is the shared `da-tool-panel` from [`blocks/shared/tool-panel`](../../shared/tool-panel/). Canvas and the form register it through the same helper, [`tool-panel-section.js`](../../shared/tool-panel/tool-panel-section.js), which owns the section config and keeps the panel in sync with the hash. Each editor passes a host delegate that supplies its views and, optionally, which views are pinned and how the active view is remembered.
+
+The form's host is `toolPanelHost` in `tool-panel/host.js`. It offers one view, the **Outline**, [`createOutlineView()`](../tool-panel/outline/outline-view.js), which loads `ew-form-outline`. Canvas has its own Outline under the same name. Canvas's edits the page structure, while the form's navigates the groups of the document, so the two share no code.
+
+Offering another view is one more entry in `getViews`. Views shared with canvas, such as Content and Preflight, come in a later change.
+
+The outline (`tool-panel/outline/outline.js`) lives in the tools panel aside, outside the element's tree, so property bindings can't reach it. The two talk through `formEvents` ([`events.js`](../events.js)), built on `createChannel` from [`blocks/shared/channel.js`](../../shared/channel.js).
+
+| Channel | Publisher | Payload |
+|---|---|---|
+| `formState` | `ew-form-editor` | Engine state snapshot, or null while no document is loaded |
+| `selectionState` | `ew-form-editor` | `nav` |
+| `jumpRequest` | outline | `{ pointer }` of the group or field to reveal |
+
+The `*State` channels replay their last value, so an outline that mounts later still renders right away. A jump becomes `onSelect(pointer, 'outline')`, and the editor scrolls the target to the top of its scroller at once.
+
+The outline lists the groups of the model, which are the root and every object and array below it. Array items show their position as `#n` before their label. The row of the current selection is marked, and only a selection changes it, not scrolling the editor. Rows hang from their parent by tree lines, like the former navigation sidebar. A selection made in the editor brings its row into view.
+
+`form.js` registers the `tools` panel section with the shared `da-tool-panel` and the Outline view. Like canvas and the chat, the panel reopens when it was open last time.
 
 ---
 
@@ -95,7 +147,7 @@ nav = { pointer, origin, seq }
 ```
 
 - `pointer` — RFC 6901 pointer of the focused field
-- `origin` — `'editor' | 'sidebar' | null`. Drives scroll-sync: when origin is `'sidebar'`, the editor scrolls; when `'editor'`, the sidebar scrolls.
+- `origin` is `'editor'`, `'outline'` or `null`. When origin is `'outline'`, the editor reveals the pointer. The outline marks the row of the pointer in both cases, and brings it into view when origin is `'editor'`.
 - `seq` — monotonic counter so re-selecting the same pointer still triggers scroll.
 
 Components receive `nav` as a prop and call `onSelect(pointer, origin)` to update it.
@@ -107,12 +159,12 @@ Components receive `nav` as a prop and call `onSelect(pointer, origin)` to updat
 Lives in [views/editor.js](../views/editor.js), keyed per pointer, default 350ms. Boolean, select, and array mutations are immediate.
 
 ```js
-_mutateDebounced(pointer, fn) {
+_mutateDebounced(pointer, mutation) {
   clearTimeout(this._inputTimers.get(pointer));
   this._inputTimers.set(pointer, setTimeout(() => {
     this._inputTimers.delete(pointer);
-    this._mutate(fn);   // → fn(this.editor); state notification flows through editor.onChange
-  }, DEBOUNCE_MS));
+    this._mutate(mutation);   // → mutation(this.editor); state notification flows through editor.onChange
+  }, DEBOUNCE_DELAY_MILLISECONDS));
 }
 ```
 
@@ -129,9 +181,14 @@ Note: a navigation away within the debounce window currently drops the last keys
 - `ready` — document loaded, schema bound, mount the editor.
 - `select-schema` — empty document, project has schemas, show a picker.
 - `no-schemas` — empty document, project has no schemas, link to the schema editor.
-- `blocked` — not a document / wrong shape / no access / load failed / missing schema.
+- `outdated-schemas` — empty document, project has only schemas in an older format (Helix 6), link to the schema editor.
+- `blocked` — not a document / wrong shape / no access / load failed / missing or outdated schema.
 
 Schema discovery (`utils/schemas.js`) and DA storage (`utils/da-api.js`) live in the form block. The SDK only operates on a schema object.
+
+Schemas are keyed by their file name, which documents reference as `metadata.schemaName`. A top-level `id` in a schema does not change the key. The form checks one time for each site whether it is a Helix 6 site (`isHlx6` of the nx2 API), and uses one storage type, as the Schema Editor does. A legacy site stores a schema as a `.html` file, with the JSON in a `<code>` element, and the form uses only its `.html` files. A Helix 6 site stores a schema as a `.json` file, and the form uses only its `.json` files. On a Helix 6 site, the form opens a schema only when it is a document schema, with the shared Metadata and a Data group. Otherwise `loadSchemas` returns the name of the schema in `outdated`, and not in `schemas`. When the list of the schema folder or the site check fails, `loadSchemas` returns an `error`, and the form shows "Unable to load". An existing document reads only the schema it names, with `loadSchemaByName`; only a new or empty document reads all the schemas, for the picker. Documents follow the same rule: on a Helix 6 site, the form reads and saves a document as a `.json` file, `{ metadata, data }`, without an HTML conversion. It leaves out empty data values on save, as the HTML writer does (`serializeJson`), and a missing `.json` document is a new one. The site check, not the path, picks the format: on a Helix 6 site the form opens the `.json` document, never a legacy `.html` one, also when the path names `.html`.
+
+The editor shows a dialog only for schema issues that are errors. An issue without a `severity` is an error. Warnings, such as a schema that is not a document schema, are for the schema author, so the form does not show them.
 
 ---
 
@@ -156,24 +213,56 @@ this._persistence = attachPersistence(this._editor, { path: this._details?.fullp
 this._persistence?.detach();
 ```
 
-`persistence.js` is ~50 lines, self-contained: it imports `convertJsonToHtml` from the SDK and accepts a `save` function (default `saveSourceHtml` from `./da-api.js`). The form block's call site is one line — no callback factory needed. If a save-indicator UI is ever added, the persistence would gain a status callback at that time.
+`persistence.js` is ~50 lines, self-contained: it imports `convertJsonToHtml` from the SDK and accepts a `serialize` function (default `htmlSerializer()`, or `serializeJson` for a `.json` document) and a `save` function (default `saveSource` from `./da-api.js`). The form block's call site is one line — no callback factory needed. If a save-indicator UI is ever added, the persistence would gain a status callback at that time.
 
 For test details on the single-flight + re-queue contract, see [test/unit/blocks/form/utils/persistence.test.js](../../../test/unit/blocks/form/utils/persistence.test.js).
 
 ---
 
-## 8. Configuration
+## 8. Assets on Helix 6
+
+### Storage contract
+
+Media Bus assets store a relative path in the form `./media_<hash>.<ext>`, the same format as Helix 5. The `@adobe/da-sc-sdk` shared schemas (`image/1.1.0` and `file/1.1.0`) do not change. File fields and AEM Assets images in link mode (`insertAsLink: true` or `imageType: 'link'`) store their resolved external URL directly.
+
+### AEM Assets ingestion
+
+On Helix 6 sites, `assets/sources.js` wraps the AEM Assets source with `withMediaBusIngestion` when link mode is off. That decorator sends uploadable image selections through `assets/ingest.js`:
+
+1. `selectAemAsset` resolves the selected AEM image URL, display `name`, and `alt` text.
+2. `ingestImage` fetches the resolved AEM URL and reads the response blob.
+3. It checks the normalized MIME type against `SUPPORTED_IMAGE_TYPES`.
+4. It uploads the image through `uploadFile` in `assets/upload.js`. That helper enforces the 4.5 MB Helix 6 limit (`refuseOversizedImage`) and calls `source.uploadMedia`.
+5. It returns `{ href: './media_<hash>.<ext>', name, alt }`. The result keeps the AEM display `name` and `alt` text.
+
+If fetch, MIME validation, or upload fails, the source returns an error and does not save the raw AEM URL. Link mode, file fields, and Helix 5 sites do not ingest AEM Assets images at selection time.
+
+### Editor preview origin
+
+`utils/preview.js` calls `getPreviewOrigin(owner, repo)` from `blocks/shared/preview-url.js` and passes it to `livePreviewLogin(owner, repo, 'main', getPreviewOrigin)`. On Helix 6 sites, `loadPreviewOrigin` skips legacy `contentLogin` (`content.da.live`). `ew-form-asset` waits until `previewOrigin` settles before it resolves `./media_<hash>.<ext>`. Thus, protected sites do not fail preview image requests before login completes.
+
+### Consumer rendering guidance
+
+Media Bus images are served from the root of `.aem.page`, `.aem.live`, and custom domains as `/media_<hash>.<ext>`:
+
+- Resolve `./media_<hash>.<ext>` against the site origin (for example `new URL(src, siteOrigin)` or `/${src.replace(/^\.\//, '')}`).
+- Request optimized Edge Delivery Services (EDS) renditions with query parameters such as `?width=750&format=webply&optimize=medium`.
+- On EDS sites that use the boilerplate `aem.js`, pass the resolved URL and `alt` text to `createOptimizedPicture` for responsive `<picture>` markup.
+
+---
+
+## 9. Configuration
 
 The form reads these keys from the Experience Workspace config sheet. Site config overrides org config. See the public [Structured content](https://www.aem.live/docs/ew/administering/structured-content) and [Configs](https://www.aem.live/docs/ew/administering/configs) guides.
 
 | Key | Value | Effect |
 |---|---|---|
-| `editor.path` | `/<ORG>/<SITE>/<FOLDER>=https://da.live/form#` | Opens documents in that folder with the structured content editor. Read by da-live, not by this block. |
+| `editor.path` | `/<ORG>/<SITE>/<FOLDER>=https://da.live/form#` | Opens documents in that folder with the structured content editor. On a Helix 6 site, the `.json` files of that folder open in it, and Browse offers New → Structured content; elsewhere `.json` opens in the sheet editor. Read by da-live, not by this block. |
 | `editor.structuredContent.jsonPreview` | `false` | Removes the JSON preview panel, which is shown by default (`editor.js`, `utils/config.js`). |
 
 ---
 
-## 9. Rules
+## 10. Rules
 
 ### NEVER
 
@@ -183,6 +272,6 @@ The form reads these keys from the Experience Workspace config sheet. Site confi
 
 ### ALWAYS
 
-- Keep UI/navigation state local to the shell (`_nav`, focus, scroll, debounce).
+- Keep UI/navigation state local to the shell (`_navigation`, focus, scroll, debounce).
 - Use JSON Pointer for canonical addressing in props and event payloads.
 - Refresh the bundled SDK via `npm install` + `npm run build:da-sc-sdk` after bumping `@adobe/da-sc-sdk` in `package.json`.

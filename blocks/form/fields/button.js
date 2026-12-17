@@ -1,4 +1,4 @@
-import { LitElement, html } from 'da-lit';
+import { LitElement, html, nothing } from 'da-lit';
 import { getNx2 } from '../../../scripts/utils.js';
 
 const { loadStyle } = await import(`${getNx2()}/utils/utils.js`);
@@ -10,6 +10,9 @@ class FormButton extends LitElement {
     disabled: { type: Boolean, reflect: true },
     // Spectrum variant: 'accent' (default) or 'secondary'.
     variant: { reflect: true },
+    // Set by a wrapper such as `nx-menu` on this host, but they belong on the button.
+    _popup: { attribute: 'aria-haspopup' },
+    _expanded: { attribute: 'aria-expanded' },
   };
 
   constructor() {
@@ -25,13 +28,14 @@ class FormButton extends LitElement {
   render() {
     // Disabled <button> swallows the click; callers bind @click on the host.
     return html`
-      <button class="form-button" type="button" ?disabled=${this.disabled}>
+      <button class="form-button" type="button" ?disabled=${this.disabled}
+        aria-haspopup=${this._popup ?? nothing} aria-expanded=${this._expanded ?? nothing}>
         <slot></slot>
       </button>
     `;
   }
 }
 
-if (!customElements.get('form-button')) customElements.define('form-button', FormButton);
+if (!customElements.get('ew-form-button')) customElements.define('ew-form-button', FormButton);
 
 export default FormButton;

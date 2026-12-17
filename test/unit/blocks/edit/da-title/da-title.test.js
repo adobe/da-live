@@ -101,6 +101,18 @@ describe('DaTitle', () => {
     expect(sendBtn).to.exist;
   });
 
+  it('does not render the collab and actions wrapper when hideActions is set', async () => {
+    el = await fixture();
+    el.hideActions = true;
+    await el.updateComplete;
+    expect(el.shadowRoot.querySelectorAll('.da-title-collab-actions-wrapper').length).to.equal(0);
+    expect(el.shadowRoot.querySelector('h1').textContent).to.equal('page');
+
+    el.hideActions = false;
+    await el.updateComplete;
+    expect(el.shadowRoot.querySelectorAll('.da-title-collab-actions-wrapper').length).to.equal(1);
+  });
+
   describe('_readOnly', () => {
     it('returns false when permissions is not set', async () => {
       el = await fixture();
@@ -775,6 +787,16 @@ describe('DaTitle', () => {
       await nextFrame();
       const dot = el.shadowRoot.querySelector('.da-title-preflight-dot');
       expect(dot.classList.contains('is-passed')).to.equal(true);
+    });
+
+    it('does not render the dot or require preflight for sheets', async () => {
+      el = await fixture({ details: createDetails({ view: 'sheet' }) });
+      el._enforcePreflight = true;
+      el._actions = { available: ['preview', 'publish'] };
+      el.requestUpdate();
+      await nextFrame();
+      expect(el._requirePreflight).to.equal(false);
+      expect(el.shadowRoot.querySelector('.da-title-preflight-dot')).to.equal(null);
     });
 
     it('does not render the dot when not enforcing', async () => {
