@@ -11,6 +11,7 @@ import { getCanvasBranch } from '../utils/branch.js';
 import { htmlToProse } from '../../edit/utils/helpers.js';
 import { getExtensionsBridge } from '../editor-utils/extensions-bridge.js';
 import { getBlockPositions } from '../editor-utils/blocks.js';
+import { fetchConfiguredExtensions, isLibraryExtension } from '../../shared/extensions/config.js';
 import {
   getCommentsBridge,
   formatCommentsViewLabel,
@@ -19,7 +20,7 @@ import {
 } from '../editor-utils/comments-bridge.js';
 
 const { hashChange } = await import(`${getNx()}/utils/utils.js`);
-const { fetchDaConfigs, getFirstSheet } = await import(`${getNx()}/utils/daConfig.js`);
+const { getFirstSheet } = await import(`${getNx()}/utils/daConfig.js`);
 
 const ref = new URLSearchParams(window.location.search).get('ref') || 'main';
 const branch = sanitizeName(ref, false, false) || 'main';
@@ -412,16 +413,7 @@ export async function getBlockVariants(path, context) {
 // Extension config
 // ---------------------------------------------------------------------------
 
-const OOTB_PLUGINS = new Set(['blocks', 'templates', 'icons', 'placeholders']);
-
-/** First-party library tools + AEM Assets (not flagged `ootb` in plugin metadata). */
-const LIBRARY_PLUGIN_NAMES = new Set([...OOTB_PLUGINS, 'aem-assets', 'aem-assets-panel']);
-
 const LIBRARY_PANEL_ORDER = ['blocks', 'icons', 'templates', 'placeholders', 'aem-assets', 'aem-assets-panel'];
-
-function isLibraryExtension(ext) {
-  return LIBRARY_PLUGIN_NAMES.has(ext.name);
-}
 
 function sortLibraryExtensions(list) {
   const orderOf = (name) => {
@@ -429,22 +421,6 @@ function sortLibraryExtensions(list) {
     return i === -1 ? LIBRARY_PANEL_ORDER.length + 1 : i;
   };
   return [...list].sort((a, b) => orderOf(a.name) - orderOf(b.name));
-}
-
-function getIsPluginAllowed(plugRef) {
-  const pluginRef = plugRef || 'main';
-  if (pluginRef === 'main') return true;
-  if (ref === 'local') return true;
-  return pluginRef === ref;
-}
-
-function calculateSources(org, site, sheetPath) {
-  return sheetPath.split(',').map((p) => {
-    const trimmed = p.trim();
-    if (!trimmed.startsWith('/')) return trimmed;
-    if (ref === 'local') return `http://localhost:3000${trimmed}`;
-    return `https://${branch}--${site}--${org}.aem.live${trimmed}`;
-  });
 }
 
 function mergePlugin(list, plugin) {
@@ -457,40 +433,12 @@ function mergePlugin(list, plugin) {
   }
 }
 
-// A config with only a "library" sheet keeps its rows at the top level.
-function getLibraryRows(conf) {
-  if (conf?.library?.data) return conf.library.data;
-  return conf?.[':sheetname'] === 'library' ? conf.data || [] : [];
-}
-
 export async function fetchExtensions(org, site) {
-  const configs = await Promise.all(fetchDaConfigs({ org, site }));
-  const validConfigs = configs.filter((conf) => !conf?.error).reverse();
-  if (!validConfigs.length) return [];
-
-  const rows = validConfigs.flatMap(getLibraryRows);
-
-  const seen = new Set();
-  const extensions = rows.reduce((acc, row) => {
-    if (!row.title || !getIsPluginAllowed(row.ref)) return acc;
-    const name = row.title.trim().toLowerCase().replaceAll(' ', '-');
-    if (seen.has(name)) return acc;
-    seen.add(name);
-    acc.push({
-      name,
-      title: row.title.trim(),
-      sources: calculateSources(org, site, row.path),
-      experience: row.experience || 'inline',
-      format: row.format || '',
-      icon: row.icon || '',
-      ootb: OOTB_PLUGINS.has(name),
-      org,
-    });
-    return acc;
-  }, []);
+  const { extensions, configs } = await fetchConfiguredExtensions(org, site);
+  if (!configs.length) return [];
 
   try {
-    const entries = validConfigs.flatMap((conf) => getFirstSheet(conf) || []);
+    const entries = configs.flatMap((conf) => getFirstSheet(conf) || []);
     const hasRepo = entries.find((entry) => entry.key === 'aem.repositoryId')?.value;
     if (hasRepo) {
       const { getAssetsPanelPlugin } = await import('./aem-assets.js');
@@ -997,9 +945,10 @@ export function extensionToPanelView(ext, section) {
         el.site = ext.site;
         return el;
       }
-      await import('./ew-panel-extensions.js');
+      const { connectCanvasExtension } = await import('./ew-panel-extensions.js');
       const el = document.createElement('ew-panel-extension');
       el.extension = ext;
+      el.connect = connectCanvasExtension;
       return el;
     },
   };
