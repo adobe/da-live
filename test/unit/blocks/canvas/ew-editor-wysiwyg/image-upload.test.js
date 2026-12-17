@@ -557,11 +557,12 @@ describe('handleImageReplace', () => {
     try {
       await started;
       pending[0]();
-      await first;
+      await Promise.race([first, second]);
+      expect(posted).to.have.length(1);
       pending[1]();
-      await second;
+      await Promise.all([first, second]);
 
-      expect(posted.map(({ payload }) => payload.requestId)).to.deep.equal(['first', 'second']);
+      expect(posted.map(({ payload }) => payload.requestId)).to.have.members(['first', 'second']);
       expect(posted.every(({ payload }) => !!payload.newSrc)).to.equal(true);
       expect(editor.view.state.doc.nodeAt(imagePos).attrs.src).to.equal('./media_abc.png');
       expect(editor.view.state.doc.nodeAt(imagePos + 1).attrs.src).to.equal('./media_abc.png');

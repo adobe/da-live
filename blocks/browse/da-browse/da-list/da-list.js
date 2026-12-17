@@ -115,6 +115,15 @@ export default class DaList extends DaListBase {
     if (changedProps.has('_hiddenTypes') || changedProps.has('_listItems')) this.notifyTypesFilter();
   }
 
+  // A folder change while update() waits for its listing starts no update of its own.
+  requestUpdate(name, ...args) {
+    if (name === 'fullpath' && this._listing) {
+      this._relist = true;
+      this._pageController?.abort();
+    }
+    super.requestUpdate(name, ...args);
+  }
+
   async update(props) {
     // List Items can be provided externally (via search)
     if (props.has('listItems') && this.listItems) {
@@ -127,22 +136,30 @@ export default class DaList extends DaListBase {
     }
 
     if (props.has('fullpath') && this.fullpath) {
-      const path = this.fullpath;
       this._sort = undefined;
       this.notifySortState();
       this._allPagesLoaded = false;
       // Resolve the delete allowlist alongside the listing so the action bar's
       // Delete button is decided before any selection can surface it. The site
       // config is already warm (da-browse fetches it first) so this is cheap.
-      this._directoryReady = Promise.all([this.getList(), this.updateDeletePermission()]);
-      const [items] = await this._directoryReady;
-      if (path !== this.fullpath) {
-        super.update(props);
-        return;
+      this._listing = true;
+      try {
+        this._directoryReady = Promise.all([this.getList(), this.updateDeletePermission()]);
+        const [items] = await this._directoryReady;
+        if (!this._relist) {
+          this._listItems = items;
+          if (this.sort && this.sortPreference) {
+            await this.setSort(this.sortPreference.property, this.sortPreference.direction);
+          }
+        }
+      } finally {
+        this._listing = false;
       }
-      this._listItems = items;
-      if (this.sort && this.sortPreference) {
-        await this.setSort(this.sortPreference.property, this.sortPreference.direction);
+      if (this._relist) {
+        this._relist = false;
+        super.update(props);
+        this.requestUpdate('fullpath');
+        return;
       }
       this.notifySortState();
     }

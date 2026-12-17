@@ -1,7 +1,7 @@
 import { DOMSerializer, Y } from 'da-y-wrapper';
 import { aem2doc, getSchema, yDocToProsemirror } from 'da-parser';
 import { formatDate } from '../utils.js';
-import { getNx2Api, getPathLimiter, getPacedRetry } from '../../../scripts/utils.js';
+import { getNx2Api } from '../../../scripts/utils.js';
 import { AEM_ORIGIN } from '../constants.js';
 import { formatVersions, formatLogEvents } from './helpers.js';
 import { wrapTablesInWrappers } from './compare.js';
@@ -19,18 +19,15 @@ export async function fetchLogEvents(path) {
   const entries = [];
   const signal = AbortSignal.timeout(LOG_BUDGET_MS);
   const scan = (async () => {
-    const [{ daFetch, isHlx6, AEM_API }, limit] = await Promise.all([
-      getNx2Api(), getPathLimiter(path)]);
-    const retry = limit && await getPacedRetry({ limit });
-    const call = (task) => (retry ? retry(task, { signal }) : task());
+    const { daFetch, isHlx6, AEM_API } = await getNx2Api();
     const [, org, site] = path.split('/');
     const base = await isHlx6(org, site)
       ? `${AEM_API}/${org}/sites/${site}/log`
       : `${AEM_ORIGIN}/log/${org}/${site}/main`;
     let url = `${base}?since=${LOG_SINCE}`;
     for (let page = 0; url && page < LOG_MAX_PAGES && !signal.aborted; page += 1) {
-      // eslint-disable-next-line no-await-in-loop, no-loop-func
-      const resp = await call(() => daFetch({ url, opts: { method: 'GET', signal } }));
+      // eslint-disable-next-line no-await-in-loop
+      const resp = await daFetch({ url, opts: { method: 'GET', signal } });
       if (!resp.ok) break;
       // eslint-disable-next-line no-await-in-loop
       const json = await resp.json();

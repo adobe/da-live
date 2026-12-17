@@ -1,13 +1,13 @@
 /* eslint-disable no-underscore-dangle */
 import { expect } from '@esm-bundle/chai';
-import { stub, spy } from 'sinon';
+import { stub, spy, useFakeTimers } from 'sinon';
 import { getMatchContext } from '../../../../../../blocks/browse/da-browse/search/utils.js';
 
 // Setup for dynamic imports
-const { setNx, getNx2, getNx2Api } = await import('../../../../../../scripts/utils.js');
+const { setNx, getNx2Api, getPathPause } = await import('../../../../../../scripts/utils.js');
 setNx('/test/fixtures/nx', { hostname: 'example.com' });
-const { createLimiter } = await import(`${getNx2()}/utils/rate-limit.js`);
-const { AEM_API } = await getNx2Api();
+const { AEM_API, daFetch } = await getNx2Api();
+const RATE_SITES = Array.from({ length: 20 }, (_, i) => `h6rate${i}`);
 
 const { default: SearchEngine } = await import('../../../../../../blocks/browse/da-browse/search/search.js');
 
@@ -33,7 +33,10 @@ describe('SearchEngine', () => {
 
   before(async () => {
     await primeHlx6Cache([['myorg', 'mysite'], ['org', 'site']]);
-    await primeHlx6Cache([['h6org', 'h6site']], { 'x-api-upgrade-available': 'true' });
+    await primeHlx6Cache(
+      [['h6org', 'h6site'], ...RATE_SITES.map((name) => ['h6org', name])],
+      { 'x-api-upgrade-available': 'true' },
+    );
   });
 
   beforeEach(() => {
@@ -637,37 +640,48 @@ describe('SearchEngine', () => {
   });
 
   describe('Helix 6 rate limit', () => {
-    const file = { path: '/org/site/page.html', name: 'page', ext: 'html' };
-    const tooMany = () => new Response('', { status: 429, headers: { 'retry-after': '60' } });
-    const crawlFile = (conf) => ({ results: conf.callback(file), getListErrors: () => [] });
+    const tooMany = (seconds = 60) => new Response('', { status: 429, headers: { 'retry-after': `${seconds}` } });
     let clock;
-    let limit;
+    let site;
+    let file;
     let previousCrawl;
-
-    const fakeLimiter = (onWait) => createLimiter({
-      rate: 5,
-      now: () => clock.t,
-      wait: async (ms) => {
-        onWait?.();
-        clock.t += ms;
-      },
-    });
+    const crawlFile = (conf) => ({ results: conf.callback(file), getListErrors: () => [] });
+    const sourceUrl = (name) => `${AEM_API}${site.replace('/h6org/', '/h6org/sites/')}/source/${name}`;
+    const settle = async (promise) => {
+      let outcome;
+      promise.then(
+        (value) => { outcome = { value }; },
+        (error) => { outcome = { error }; },
+      );
+      while (!outcome) {
+        // eslint-disable-next-line no-await-in-loop
+        await clock.tickAsync(10000);
+      }
+      if (outcome.error) throw outcome.error;
+      return outcome.value;
+    };
+    // Gets the site a 429 from another call, so it pauses for the given seconds.
+    const pauseSite = async (seconds) => {
+      fetchStub.callsFake(async () => tooMany(seconds));
+      await daFetch({ url: sourceUrl('other.html'), maxWaitMs: 0 });
+      fetchStub.resetHistory();
+    };
 
     beforeEach(() => {
-      clock = { t: 0 };
-      limit = fakeLimiter();
+      site = `/h6org/${RATE_SITES.shift()}`;
+      file = { path: `${site}/page.html`, name: 'page', ext: 'html' };
+      clock = useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
       previousCrawl = globalThis.__crawlMock;
-      stub(searchEngine, 'getLimit').resolves(limit);
-      stub(searchEngine, 'getSearchScope').resolves({ paths: ['/org/site'], files: [] });
+      stub(searchEngine, 'getSearchScope').resolves({ paths: [site], files: [] });
     });
 
     afterEach(() => {
+      clock.restore();
       globalThis.__crawlMock = previousCrawl;
     });
 
-    it('reads files through the nx2 source at two counted requests each and paces folder lists', async () => {
-      const files = ['page', 'other']
-        .map((name) => ({ path: `/h6org/h6site/${name}.html`, name, ext: 'html' }));
+    it('reads files through the nx2 source and lists four folders at a time', async () => {
+      const files = ['page', 'other'].map((name) => ({ path: `${site}/${name}.html`, name, ext: 'html' }));
       let crawlConf;
       globalThis.__crawlMock = (conf) => {
         crawlConf = conf;
@@ -675,39 +689,44 @@ describe('SearchEngine', () => {
         return { results, getListErrors: () => [] };
       };
       fetchStub.callsFake(async () => new Response('old text', { status: 200 }));
-      await searchEngine.getMatches('/h6org/h6site', 'old');
-      expect(fetchStub.args.map(([href]) => href)).to.have.members([
-        `${AEM_API}/h6org/sites/h6site/source/page.html`,
-        `${AEM_API}/h6org/sites/h6site/source/other.html`,
-      ]);
-      expect(clock.t).to.equal(400);
-      const found = searchEngine._items.map((item) => item.path);
-      expect(found).to.have.members(files.map((f) => f.path));
-      clock.t += 1000;
-      const start = clock.t;
-      const listed = { ok: true, items: [] };
-      await crawlConf.limit(async () => listed, { signal: new AbortController().signal, cost: 2 });
-      await crawlConf.limit(async () => listed, { signal: new AbortController().signal, cost: 2 });
-      expect(clock.t - start).to.equal(400);
+      await settle(searchEngine.getMatches(site, 'old'));
+      expect(fetchStub.args.map(([href]) => href))
+        .to.have.members([sourceUrl('page.html'), sourceUrl('other.html')]);
+      expect(crawlConf.concurrent).to.equal(4);
+      expect(searchEngine._items.map((item) => item.path))
+        .to.have.members(files.map((f) => f.path));
     });
 
-    it('reads the translation config through the nx2 source and says when the site stays busy', async () => {
+    it('reads the translation config and says when the site stays busy', async () => {
       searchEngine.getSearchScope.restore();
       globalThis.__crawlMock = crawlFile;
       fetchStub.callsFake(async () => tooMany());
       let error;
       try {
-        await searchEngine.getMatches('/h6org/h6site', 'old');
+        await settle(searchEngine.getMatches(site, 'old'));
       } catch (e) {
         error = e;
       }
-      expect(fetchStub.firstCall.args[0]).to.equal(`${AEM_API}/h6org/sites/h6site/source/.da/translate.json`);
+      expect(fetchStub.firstCall.args[0]).to.equal(sourceUrl('.da/translate.json'));
       expect(fetchStub.callCount).to.equal(3);
       expect(error?.message).to.equal('Site busy, try again in a minute.');
     });
 
+    it('reports a translation config that fails to fetch as failed, not busy', async () => {
+      searchEngine.getSearchScope.restore();
+      globalThis.__crawlMock = crawlFile;
+      fetchStub.callsFake(async () => { throw new TypeError('Failed to fetch'); });
+      let error;
+      try {
+        await settle(searchEngine.getMatches(site, 'old'));
+      } catch (e) {
+        error = e;
+      }
+      expect(fetchStub.callCount).to.equal(1);
+      expect(error?.message).to.equal('Failed to fetch');
+    });
+
     it('still searches the whole legacy site when its translation config gets a 429', async () => {
-      searchEngine.getLimit.resolves(undefined);
       searchEngine.getSearchScope.restore();
       let crawlConf;
       globalThis.__crawlMock = (conf) => {
@@ -715,7 +734,7 @@ describe('SearchEngine', () => {
         return { results: Promise.resolve([]), getListErrors: () => [] };
       };
       fetchStub.callsFake(async () => tooMany());
-      await searchEngine.getMatches('/org/site', 'old');
+      await settle(searchEngine.getMatches('/org/site', 'old'));
       expect(crawlConf.path).to.deep.equal(['/org/site']);
     });
 
@@ -726,12 +745,12 @@ describe('SearchEngine', () => {
         const first = crawls === 1;
         return {
           results: conf.callback(file),
-          getListErrors: () => (first ? [{ path: '/org/site', status: 429 }] : []),
+          getListErrors: () => (first ? [{ path: site, status: 429 }] : []),
         };
       };
       fetchStub.callsFake(async () => new Response('old text', { status: 200 }));
-      await searchEngine.getMatches('/org/site', 'old');
-      await searchEngine.resume();
+      await settle(searchEngine.getMatches(site, 'old'));
+      await settle(searchEngine.resume());
       expect(crawls).to.equal(2);
       expect(searchEngine._items.map((item) => item.path)).to.deep.equal([file.path]);
     });
@@ -742,34 +761,39 @@ describe('SearchEngine', () => {
       globalThis.__crawlMock = crawlFile;
       fetchStub.onFirstCall().resolves(tooMany());
       fetchStub.onSecondCall().resolves(new Response('old text', { status: 200 }));
-      await searchEngine.getMatches('/org/site', 'old');
+      const start = Date.now();
+      await settle(searchEngine.getMatches(site, 'old'));
       expect(details.some((detail) => detail.pausedFor > 0)).to.be.true;
-      expect(clock.t).to.be.at.least(60000);
+      expect(Date.now() - start).to.be.at.least(60000);
       expect(searchEngine._items).to.have.length(1);
       expect(searchEngine.unread).to.equal(undefined);
     });
 
     it('says the site is busy while it waits for a pause it did not start', async () => {
+      await pauseSite(30);
       const details = [];
       searchEngine.addEventListener('updated', ({ detail }) => details.push(detail));
-      limit.pause(30000);
       globalThis.__crawlMock = crawlFile;
       fetchStub.resolves(new Response('old text', { status: 200 }));
-      await searchEngine.getMatches('/org/site', 'old');
+      const start = Date.now();
+      await settle(searchEngine.getMatches(site, 'old'));
       expect(details.some((detail) => detail.pausedFor > 0)).to.be.true;
-      expect(clock.t).to.be.at.least(30000);
+      expect(Date.now() - start).to.be.at.least(30000);
       expect(searchEngine._items).to.have.length(1);
     });
 
-    it('says the site is busy while a folder list waits for a pause it did not start', async () => {
+    it('says the site is busy while a folder list waits out a 429', async () => {
+      const { source } = await getNx2Api();
       const details = [];
       searchEngine.addEventListener('updated', ({ detail }) => details.push(detail));
-      limit.pause(30000);
-      globalThis.__crawlMock = (conf) => ({
-        results: conf.limit(async () => ({ ok: true, items: [] }), {}).then(() => []),
+      globalThis.__crawlMock = () => ({
+        results: source.list(site).then(() => []),
         getListErrors: () => [],
       });
-      await searchEngine.getMatches('/org/site', 'old');
+      fetchStub.onFirstCall().resolves(tooMany());
+      fetchStub.onSecondCall().resolves(new Response('[]', { status: 200 }));
+      await settle(searchEngine.getMatches(site, 'old'));
+      expect(fetchStub.callCount).to.equal(2);
       expect(details.some((detail) => detail.pausedFor > 0)).to.be.true;
     });
 
@@ -778,24 +802,35 @@ describe('SearchEngine', () => {
       searchEngine.addEventListener('updated', ({ detail }) => details.push(detail));
       globalThis.__crawlMock = (conf) => ({
         results: conf.callback(file),
-        getListErrors: () => [{ path: '/org/site/busy', status: 429 }],
+        getListErrors: () => [{ path: `${site}/busy`, status: 429 }],
       });
       fetchStub.callsFake(async () => tooMany());
-      await searchEngine.getMatches('/org/site', 'old');
+      await settle(searchEngine.getMatches(site, 'old'));
       expect(fetchStub.callCount).to.equal(3);
       expect(searchEngine.unread).to.deep.equal({ files: 1, folders: 1, busy: true });
       expect(details.at(-1).unread).to.deep.equal({ files: 1, folders: 1, busy: true });
     });
 
+    it('reports files and folders that fail to fetch as unread, not busy', async () => {
+      globalThis.__crawlMock = (conf) => ({
+        results: conf.callback(file),
+        getListErrors: () => [{ path: `${site}/offline`, status: 0 }],
+      });
+      fetchStub.callsFake(async () => { throw new TypeError('Failed to fetch'); });
+      await settle(searchEngine.getMatches(site, 'old'));
+      expect(fetchStub.callCount).to.equal(1);
+      expect(searchEngine.unread).to.deep.equal({ files: 1, folders: 1, busy: false });
+    });
+
     it('resumes with the files and folders it could not read', async () => {
-      const deep = { path: '/org/site/busy/deep.html', name: 'deep', ext: 'html' };
+      const deep = { path: `${site}/busy/deep.html`, name: 'deep', ext: 'html' };
       const crawled = [];
       globalThis.__crawlMock = (conf) => {
         crawled.push(conf.path);
         const first = crawled.length === 1;
         return {
           results: first ? conf.callback(file) : conf.callback(deep),
-          getListErrors: () => (first ? [{ path: '/org/site/busy', status: 429 }] : []),
+          getListErrors: () => (first ? [{ path: `${site}/busy`, status: 429 }] : []),
         };
       };
       let reads = 0;
@@ -804,59 +839,84 @@ describe('SearchEngine', () => {
         return reads <= 3 ? tooMany() : new Response('old text', { status: 200 });
       });
       searchEngine._term = 'old';
-      await searchEngine.getMatches('/org/site', 'old');
+      await settle(searchEngine.getMatches(site, 'old'));
       expect(searchEngine.unread).to.deep.equal({ files: 1, folders: 1, busy: true });
-      await searchEngine.resume();
-      expect(crawled).to.deep.equal([['/org/site'], ['/org/site/busy']]);
+      await settle(searchEngine.resume());
+      expect(crawled).to.deep.equal([[site], [`${site}/busy`]]);
       expect(searchEngine._items.map((item) => item.path)).to.have.members([file.path, deep.path]);
       expect(searchEngine.unread).to.equal(undefined);
     });
 
     it('stops waiting when the search is cancelled during a pause', async () => {
-      const pausing = fakeLimiter(() => searchEngine.cancelSearch());
-      pausing.pause(60000);
-      searchEngine.getLimit.resolves(pausing);
+      await pauseSite(60);
       globalThis.__crawlMock = crawlFile;
       fetchStub.resolves(new Response('old text', { status: 200 }));
-      await searchEngine.getMatches('/org/site', 'old');
+      const searching = searchEngine.getMatches(site, 'old');
+      await clock.tickAsync(1000);
+      searchEngine.cancelSearch();
+      await settle(searching);
+      await clock.tickAsync(60000);
       expect(fetchStub.called).to.be.false;
       expect(searchEngine._items).to.deep.equal([]);
       expect(searchEngine.unread).to.equal(undefined);
     });
 
     it('keeps legacy sites unpaced and reports files it could not read', async () => {
-      searchEngine.getLimit.resolves(undefined);
+      const legacyFile = { path: '/org/site/page.html', name: 'page', ext: 'html' };
+      searchEngine.getSearchScope.resolves({ paths: ['/org/site'], files: [] });
       let crawlConf;
       globalThis.__crawlMock = (conf) => {
         crawlConf = conf;
-        return { results: conf.callback(file), getListErrors: () => [] };
+        return { results: conf.callback(legacyFile), getListErrors: () => [] };
       };
       fetchStub.resolves(new Response('', { status: 500 }));
       await searchEngine.getMatches('/org/site', 'old');
-      expect(crawlConf.limit).to.equal(undefined);
+      expect(crawlConf.concurrent).to.equal(undefined);
       expect(fetchStub.callCount).to.equal(5);
-      expect(clock.t).to.equal(0);
       expect(searchEngine.unread).to.deep.equal({ files: 1, folders: 0, busy: false });
     });
 
-    it('paces replace reads and writes at two counted requests each and waits out a 429', async () => {
-      const url = `${AEM_API}/h6org/sites/h6site/source/page.html`;
-      searchEngine._limit = limit;
+    it('waits out a 429 on a replace read, then saves', async () => {
+      const url = sourceUrl('page.html');
+      searchEngine._pause = await getPathPause(site);
       searchEngine._term = 'old';
-      searchEngine._items = [{ ...file, path: '/h6org/h6site/page.html', matchContext: CONTENT }];
+      searchEngine._items = [{ ...file, matchContext: CONTENT }];
       const requests = [];
       fetchStub.callsFake(async (href, opts) => {
-        requests.push({ href, method: opts?.method, body: opts?.body });
+        requests.push({ href, method: opts?.method ?? 'GET', body: opts?.body });
         if (opts?.body) return new Response('', { status: 200 });
         return requests.length === 1 ? tooMany() : new Response('old text', { status: 200 });
       });
-      const result = await searchEngine.replaceMatches({ replacement: 'new' });
+      const start = Date.now();
+      const result = await settle(searchEngine.replaceMatches({ replacement: 'new' }));
       expect(result).to.deep.equal({ replaced: 1, skipped: 0, errors: [] });
       expect(requests.map(({ href, method }) => [href, method])).to.deep.equal([
         [url, 'GET'], [url, 'GET'], [url, 'POST'],
       ]);
       expect(requests[2].body instanceof Blob).to.equal(true);
-      expect(clock.t).to.equal(60400);
+      expect(Date.now() - start).to.be.at.least(60000);
+    });
+
+    it('does not save after a cancel while the save waits for the site', async () => {
+      searchEngine._pause = await getPathPause(site);
+      searchEngine._term = 'old';
+      searchEngine._items = [{ ...file, matchContext: CONTENT }];
+      const posts = [];
+      fetchStub.callsFake(async (href, opts) => {
+        if (href.includes('other.html')) return tooMany();
+        if (opts?.body) {
+          posts.push(href);
+          return new Response('', { status: 200 });
+        }
+        await daFetch({ url: sourceUrl('other.html'), maxWaitMs: 1000 });
+        return new Response('old text', { status: 200 });
+      });
+      const replacing = searchEngine.replaceMatches({ replacement: 'new' });
+      await clock.tickAsync(1000);
+      searchEngine.cancelSearch();
+      expect(await settle(replacing)).to.deep.equal({ cancelled: true });
+      await clock.tickAsync(61000);
+      expect(posts).to.deep.equal([]);
     });
   });
 
