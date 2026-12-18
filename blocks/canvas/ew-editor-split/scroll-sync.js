@@ -21,6 +21,9 @@ export function mapEdge({ points, y }) {
   return to0 + ((y - from0) / (from1 - from0)) * (to1 - to0);
 }
 
+// A pane at its top lines up tops, at its end lines up bottoms; otherwise its direction decides.
+const alignTop = ({ top, max, down }) => top <= 0 || (top < max - 1 && down);
+
 function docTop({ view, index, origin }) {
   try {
     const $pos = view.state.doc.resolve(index);
@@ -65,26 +68,28 @@ export function createScrollSync({ view, port, root, getScroller }) {
   };
 
   const followLayout = (scroller) => {
-    const { scrollY, viewportHeight } = layout;
+    const { scrollY, viewportHeight, scrollHeight } = layout;
+    const top = alignTop({ top: scrollY, max: scrollHeight - viewportHeight, down: layoutDown });
     const y = mapEdge({
       points: layoutToDoc(scroller),
-      y: layoutDown ? scrollY : scrollY + viewportHeight,
+      y: top ? scrollY : scrollY + viewportHeight,
     });
-    scroller.scrollTop = Math.round(layoutDown ? y : y - scroller.clientHeight);
+    scroller.scrollTop = Math.round(top ? y : y - scroller.clientHeight);
   };
 
   const followDoc = (scroller) => {
     const anchors = [...layout.anchors].sort((a, b) => a[1] - b[1]);
     if (!anchors.length) return;
-    const { scrollTop, clientHeight } = scroller;
+    const { scrollTop, clientHeight, scrollHeight } = scroller;
+    const top = alignTop({ top: scrollTop, max: scrollHeight - clientHeight, down: docDown });
     const y = mapEdge({
       points: layoutToDoc(scroller).map(([from, to]) => [to, from]),
-      y: docDown ? scrollTop : scrollTop + clientHeight,
+      y: top ? scrollTop : scrollTop + clientHeight,
     });
-    const [proseIndex, top] = anchors.findLast(([, anchorTop]) => anchorTop <= y) ?? anchors[0];
+    const [proseIndex, anchorTop] = anchors.findLast(([, at]) => at <= y) ?? anchors[0];
     port.postMessage({
       type: MESSAGE_TYPES.SCROLL_TO_POS,
-      payload: { proseIndex, offset: Math.round(y - top), align: docDown ? 'top' : 'bottom' },
+      payload: { proseIndex, offset: Math.round(y - anchorTop), align: top ? 'top' : 'bottom' },
     });
   };
 
