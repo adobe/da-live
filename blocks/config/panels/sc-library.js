@@ -1,15 +1,17 @@
-// `structured-content-extensions` sheet: apps of the structured content editor (blocks/form),
-// read by blocks/form/utils/extensions-config.js. Org + site rows, matched by name, site wins.
-// Canvas and the classic editor never read this sheet.
+// `sc-library` sheet: apps of the structured content editor (blocks/form), read by
+// blocks/form/utils/extensions-config.js. The columns of the `library` sheet (title, path, icon,
+// experience, ref) mean the same here; schemas, layout and group are added for the editor's
+// views. Org + site rows, matched by name, site wins. Canvas and the classic editor never read
+// this sheet.
 
-import { all, validator, required } from '../editors/validators.js';
+import { all, validator, required, icon, ref } from '../editors/validators.js';
 import { VALIDATION } from '../messages.js';
 
-export const EXPERIENCES = ['panel', 'view'];
-export const LAYOUTS = ['full', 'split', 'both'];
+export const EXPERIENCES = ['view'];
+export const LAYOUTS = ['full', 'split'];
 
-// The editor names each row from its name, so "My App" and "my app" are the same extension.
-export const nameOf = (row) => (row.name ?? '').trim().toLowerCase().replaceAll(' ', '-');
+// The editor names each row from its title, so "My App" and "my app" are the same extension.
+export const nameOf = (row) => (row.title ?? '').trim().toLowerCase().replaceAll(' ', '-');
 
 // A full https:// URL, a site path, or a local development server.
 const isExtensionUrl = (value) => (
@@ -18,11 +20,13 @@ const isExtensionUrl = (value) => (
 const isView = (row) => String(row.experience ?? '').trim() === 'view';
 
 export const validateRow = validator({
-  name: required(VALIDATION.name),
-  url: all(
+  title: required(VALIDATION.title),
+  path: all(
     required(VALIDATION.scExtensions.url),
-    (value) => !isExtensionUrl(value) && VALIDATION.scExtensions.urlFormat,
+    (value) => !value.split(',').every((part) => isExtensionUrl(part.trim()))
+      && VALIDATION.scExtensions.urlFormat,
   ),
+  icon,
   experience: (value) => value && !EXPERIENCES.includes(value)
     && VALIDATION.scExtensions.experience,
   layout: (value, row) => {
@@ -31,11 +35,12 @@ export const validateRow = validator({
     return !isView(row) && VALIDATION.scExtensions.viewOnly;
   },
   group: (value, row) => value && !isView(row) && VALIDATION.scExtensions.viewOnly,
+  ref: ref('uat'),
 });
 
 export default {
   kind: 'rows',
-  idKey: 'name',
+  idKey: 'title',
   idOf: nameOf,
   noun: 'extension',
   description: 'Apps authors open in the structured content editor: in the tools panel, or as a '
@@ -44,18 +49,24 @@ export default {
   validate: validateRow,
   columns: [
     {
-      key: 'name',
-      label: 'Name',
-      hint: 'Label of the panel or view. An extension with the same name as an org extension replaces it.',
+      key: 'title',
+      label: 'Title',
+      hint: 'Label of the panel or view. An extension with the same title as an org extension replaces it.',
       required: true,
       placeholder: 'Kiosk preview',
     },
     {
-      key: 'url',
-      label: 'URL',
-      hint: 'https:// URL of the app, or a path on this site.',
+      key: 'path',
+      label: 'Path',
+      hint: 'https:// URL of the app, or a path on this site. Separate several sources with commas.',
       required: true,
       placeholder: 'https://main--kiosk--org.aem.live/tools/preview.html',
+    },
+    {
+      key: 'icon',
+      label: 'Icon',
+      hint: 'Optional URL or site path of the icon; add #id for an SVG symbol.',
+      placeholder: 'https://example.com/icon.svg',
     },
     {
       key: 'experience',
@@ -73,18 +84,21 @@ export default {
     {
       key: 'layout',
       label: 'Layout',
-      hint: 'Views only. Full fills the editor, Split shows it next to the fields, Both lets the author switch.',
-      options: [
-        { value: 'full', label: 'Full' },
-        { value: 'split', label: 'Split' },
-      ],
-      emptyLabel: 'Both (default)',
+      hint: 'Views only. Split shows the view next to the fields, Full shows it in place of them.',
+      options: [{ value: 'full', label: 'Full' }],
+      emptyLabel: 'Split (default)',
     },
     {
       key: 'group',
       label: 'Group',
       hint: 'Views only. Views with the same group share one header tab with a menu.',
       placeholder: 'Previews',
+    },
+    {
+      key: 'ref',
+      label: 'Ref',
+      hint: 'Optional. Only offer the app when the editor is opened with ?ref=<value>.',
+      placeholder: 'uat',
     },
   ],
 };

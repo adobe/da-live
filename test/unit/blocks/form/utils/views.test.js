@@ -1,12 +1,12 @@
 import { expect } from '@esm-bundle/chai';
 import '../../../setup-nx.js';
 import {
-  MODE, documentViews, emptyPrefs, loadViewPrefs, pickView, pinTab, saveViewPrefs, splitView,
+  MODE, documentViews, emptyPrefs, loadViewPrefs, pickView, pinTab, saveViewPrefs,
   viewMode, viewTabs,
 } from '../../../../../blocks/form/utils/views.js';
 
 const ext = (name, extra = {}) => ({
-  name, title: name.toUpperCase(), experience: 'view', schemas: [], layout: 'both', group: '', ...extra,
+  name, title: name.toUpperCase(), experience: 'view', schemas: [], layout: 'split', group: '', ...extra,
 });
 
 describe('form views', () => {
@@ -42,21 +42,19 @@ describe('form views', () => {
     expect(pinTab(prefs, 'json', false).pinned).to.deep.equal(['group:A']);
   });
 
-  it('shows a view by its layout, and a both view by the remembered choice', () => {
-    const [json, both, split, full] = documentViews([kiosk, wknd, report], 'menu');
+  it('shows a view by its layout', () => {
+    const [json, split, full] = documentViews([wknd, report], 'menu');
     expect(viewMode(undefined)).to.equal(MODE.CONTENT);
     expect(viewMode(json)).to.equal(MODE.SPLIT);
     expect(viewMode(split)).to.equal(MODE.SPLIT);
-    expect(viewMode(full, splitView(emptyPrefs(), full, true))).to.equal(MODE.FULL);
-    expect(viewMode(both)).to.equal(MODE.FULL);
-    expect(viewMode(both, splitView(emptyPrefs(), both, true))).to.equal(MODE.SPLIT);
+    expect(viewMode(full)).to.equal(MODE.FULL);
   });
 
   it('remembers the preferences per org and site', () => {
     const scope = { org: 'org', site: 'site' };
     try {
       expect(loadViewPrefs(scope)).to.deep.equal(emptyPrefs());
-      const prefs = { pinned: ['json'], active: { 'group:A': 'extension:a' }, split: { 'extension:a': true } };
+      const prefs = { pinned: ['json'], active: { 'group:A': 'extension:a' } };
       saveViewPrefs(scope, prefs);
       expect(loadViewPrefs(scope)).to.deep.equal(prefs);
       expect(loadViewPrefs({ org: 'org', site: 'other' })).to.deep.equal(emptyPrefs());

@@ -8,9 +8,9 @@ import { checkHelix6 } from './utils/da-api.js';
 import { syncDeliveryUrlMetas } from './utils/delivery-metas.js';
 import { attachPersistence, htmlSerializer, serializeJson } from './utils/persistence.js';
 import { loadPreviewOrigin } from './utils/preview.js';
-import { LAYOUT, fetchFormExtensions, isView } from './utils/extensions-config.js';
+import { fetchFormExtensions, isView } from './utils/extensions-config.js';
 import {
-  MODE, documentViews, emptyPrefs, loadViewPrefs, pickView, pinTab, saveViewPrefs, splitView,
+  MODE, documentViews, emptyPrefs, loadViewPrefs, pickView, pinTab, saveViewPrefs,
   tabKey, viewMode, viewTabs,
 } from './utils/views.js';
 import { SPLIT, loadSplit, saveSplit, splitAfterKey, splitAtPointer } from './utils/split.js';
@@ -120,16 +120,14 @@ class Form extends LitElement {
   }
 
   /**
-   * Handles a request of the header: a view id to show, `{ pin, pinned }` to pin or unpin a
-   * tab, or `{ split }` to show a `both` view next to the fields or alone. Ignored until a
-   * document is ready.
-   * @param {string|{ pin?: string, pinned?: boolean, split?: boolean }} request The request.
+   * Handles a request of the header: a view id to show, or `{ pin, pinned }` to pin or unpin a
+   * tab. Ignored until a document is ready.
+   * @param {string|{ pin?: string, pinned?: boolean }} request The request.
    */
   _onViewRequest = (request) => {
     if (this._context?.status !== 'ready') return;
     if (typeof request === 'string') this._setView(request);
     else if (request?.pin) this._pin(request.pin, request.pinned !== false);
-    else if (typeof request?.split === 'boolean') this._setSplitView(request.split);
   };
 
   /**
@@ -155,13 +153,6 @@ class Form extends LitElement {
     this._savePrefs(pinTab(this._prefs, key, pinned));
     const current = views.find((view) => view.id === this._view);
     if (!pinned && current && tabKey(current) === key) this._view = VIEW.CONTENT;
-  }
-
-  /** Shows the view on screen next to the fields, or alone; only for `both` views. */
-  _setSplitView(split) {
-    const view = this._currentView();
-    if (view?.layout !== LAYOUT.BOTH) return;
-    this._savePrefs(splitView(this._prefs, view, split));
   }
 
   _savePrefs(prefs) {
@@ -309,7 +300,7 @@ class Form extends LitElement {
   /**
    * Reveals a field the outline or an extension asked for. An extension's request is answered
    * through `reply`: the field must exist in the open document. A view that hides the fields
-   * makes room for them: Split when the view allows it, Content otherwise.
+   * makes room for them: a view that fills the editor goes back to Content.
    * @param {{ pointer: string, origin?: string, reply?: (result: object) => void }} request
    */
   _onJumpRequest = ({ pointer, origin = NAV_ORIGIN.OUTLINE, reply }) => {
@@ -326,10 +317,7 @@ class Form extends LitElement {
       return;
     }
     const view = this._currentView();
-    if (view && viewMode(view, this._prefs) === MODE.FULL) {
-      if (view.layout === LAYOUT.BOTH) this._setSplitView(true);
-      else this._view = VIEW.CONTENT;
-    }
+    if (view && viewMode(view) === MODE.FULL) this._view = VIEW.CONTENT;
     this._onSelect(pointer, origin);
     reply?.({ ok: true });
   };
@@ -464,8 +452,7 @@ class Form extends LitElement {
         view: this._view,
         ready: this._context?.status === 'ready',
         tabs: viewTabs(views, this._prefs, this._view),
-        mode: viewMode(current, this._prefs),
-        layout: current?.layout ?? null,
+        mode: viewMode(current),
       });
     }
   }
@@ -851,7 +838,7 @@ class Form extends LitElement {
     }
 
     const view = this._currentView();
-    const mode = viewMode(view, this._prefs);
+    const mode = viewMode(view);
     let side = nothing;
     if (view?.id === VIEW.JSON) {
       side = html`<section class="ew-form-side-pane ew-form-json-pane" aria-label=${view.label}>

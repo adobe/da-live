@@ -14,7 +14,8 @@ export function isLibraryExtension(ext) {
   return LIBRARY_PLUGIN_NAMES.has(ext.name);
 }
 
-function getIsPluginAllowed(plugRef) {
+/** Whether a row's `ref` lets it show with the editor's `?ref=`; empty means always. */
+export function getIsPluginAllowed(plugRef) {
   const pluginRef = plugRef || 'main';
   if (pluginRef === 'main') return true;
   if (ref === 'local') return true;

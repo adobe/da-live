@@ -131,7 +131,7 @@ export const VALIDATION = {
     url: 'Enter the app URL.',
     urlFormat: 'Enter an https:// URL or a site path, e.g. /tools/preview.html.',
     experience: 'Use view, or leave empty for the tools panel.',
-    layout: 'Use full or split, or leave empty for both.',
+    layout: 'Use full, or leave empty for split.',
     viewOnly: 'Only header views have a layout and a group.',
   },
   prepare: { urlOrBuiltIn: (builtIns) => `Enter the plugin URL, or use a built-in title: ${builtIns.join(', ')}.` },

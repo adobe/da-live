@@ -72,7 +72,7 @@ class SchemaGate extends HTMLElement {
 }
 if (!customElements.get('ew-form-schema-gate')) customElements.define('ew-form-schema-gate', SchemaGate);
 
-/** The panel extensions of the `structured-content-extensions` sheet, as tool panel views. */
+/** The panel extensions of the `sc-library` sheet, as tool panel views. */
 export async function getExtensionViews(context) {
   return (await fetchFormExtensions(context))
     .filter((ext) => !isView(ext))

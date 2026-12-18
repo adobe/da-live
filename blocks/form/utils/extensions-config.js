@@ -1,16 +1,19 @@
 import { getNx } from '../../../scripts/utils.js';
-import { calculateSources } from '../../shared/extensions/config.js';
+import { calculateSources, getIsPluginAllowed } from '../../shared/extensions/config.js';
 
 const { fetchDaConfigs } = await import(`${getNx()}/utils/daConfig.js`);
 
-/** The config sheet of the structured content editor's extensions. Canvas never reads it. */
-export const EXTENSIONS_SHEET = 'structured-content-extensions';
+/**
+ * The config sheet of the structured content editor's extensions. Its rows use the columns of the
+ * `library` sheet plus schemas, layout and group. Canvas never reads it.
+ */
+export const EXTENSIONS_SHEET = 'sc-library';
 
 /** Where an extension opens: the tools panel, or a view of the header switch. */
 export const EXPERIENCE = Object.freeze({ PANEL: 'panel', VIEW: 'view' });
 
-/** How a view shows: in place of the fields, next to them, or either (the author toggles). */
-export const LAYOUT = Object.freeze({ FULL: 'full', SPLIT: 'split', BOTH: 'both' });
+/** How a view shows: next to the fields, or in place of them. */
+export const LAYOUT = Object.freeze({ FULL: 'full', SPLIT: 'split' });
 
 const nameOf = (title) => title.trim().toLowerCase().replaceAll(' ', '-');
 const list = (value) => String(value ?? '').split(',').map((item) => item.trim()).filter(Boolean);
@@ -23,18 +26,20 @@ function getRows(conf) {
 }
 
 /**
- * One sheet row as an extension, or null when it has no name or URL. Unknown experiences and
- * layouts fall back to the defaults, so a typo never hides the app.
+ * One sheet row as an extension, or null when it has no title or path, or its `ref` doesn't match
+ * the editor's. Unknown experiences and layouts fall back to the defaults, so a typo never hides
+ * the app.
  */
 export function toExtension(row, { org, site }) {
-  const title = text(row?.name);
-  const url = text(row?.url);
-  if (!title || !url) return null;
+  const title = text(row?.title);
+  const path = text(row?.path);
+  if (!title || !path || !getIsPluginAllowed(text(row.ref))) return null;
   const view = text(row.experience) === EXPERIENCE.VIEW;
   const ext = {
     name: nameOf(title),
     title,
-    sources: calculateSources(org, site, url),
+    sources: calculateSources(org, site, path),
+    icon: text(row.icon),
     // Panels load inline in the tools panel, like the inline plugins of the document editors.
     experience: view ? EXPERIENCE.VIEW : 'inline',
     schemas: list(row.schemas),
@@ -44,7 +49,7 @@ export function toExtension(row, { org, site }) {
   const layout = text(row.layout);
   return {
     ...ext,
-    layout: [LAYOUT.FULL, LAYOUT.SPLIT].includes(layout) ? layout : LAYOUT.BOTH,
+    layout: layout === LAYOUT.FULL ? LAYOUT.FULL : LAYOUT.SPLIT,
     group: text(row.group),
   };
 }
@@ -58,8 +63,8 @@ export function appliesTo(ext, schemaName) {
 export const isView = (ext) => ext.experience === EXPERIENCE.VIEW;
 
 /**
- * The extensions of the org and site `structured-content-extensions` sheets. A site row
- * replaces the org row with the same name. An unreadable config yields no extensions.
+ * The extensions of the org and site `sc-library` sheets. A site row replaces the org row
+ * with the same title. An unreadable config yields no extensions.
  * @returns {Promise<object[]>}
  */
 export async function fetchFormExtensions({ org, site } = {}) {

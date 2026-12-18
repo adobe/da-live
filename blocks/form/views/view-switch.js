@@ -18,20 +18,17 @@ const NATIVE_ANCHOR = CSS.supports('position-area: block-end');
 /** How long the new check mark shows before the menu closes. */
 const CLOSE_DELAY = 300;
 
-const MENU_ITEM = '[role="menuitemradio"], [role="menuitemcheckbox"]';
-
-/** Why the Split toggle is off for views whose layout fixes where they show. */
-const FIXED_LAYOUT = {
-  full: (label) => `${label} fills the editor`,
-  split: (label) => `${label} always shows next to the content`,
-};
+const MENU_ITEM = '[role="menuitemradio"]';
 
 let instances = 0;
 
+/** The label of a tab or menu item, after the split icon for a view shown next to the fields. */
+const viewLabel = (label, split) => html`${split ? SPLIT_ICON : nothing}${label}`;
+
 /**
  * The header control that switches the editor view: Content, then the tabs the author pinned
- * from the Views menu. Views sharing a group share one tab, whose caret menu picks the view.
- * The Split toggle shows a view that allows both layouts next to the fields or alone.
+ * from the Views picker. Views sharing a group share one tab, whose caret menu picks the view.
+ * A view shown next to the fields has the split icon before its label.
  */
 class ViewSwitch extends LitElement {
   static properties = { _state: { state: true } };
@@ -149,14 +146,6 @@ class ViewSwitch extends LitElement {
     this._closeSoon(event.currentTarget);
   }
 
-  /** Pinning a tab also opens it; unpinning keeps the menu open for more changes. */
-  _onTogglePin(event, tab) {
-    formEvents.viewRequest.emit({ pin: tab.key, pinned: !tab.pinned });
-    if (tab.pinned) return;
-    formEvents.viewRequest.emit(tab.view);
-    this._closeSoon(event.currentTarget);
-  }
-
   _renderTrigger({ menu, label, className, content = CHEVRON_ICON, active = false }) {
     return html`<button type="button" class="form-view-segment ${className}"
       data-menu=${menu} aria-label=${label} title=${label}
@@ -179,14 +168,14 @@ class ViewSwitch extends LitElement {
     </div>`;
   }
 
-  _renderSegment({ view, label, title }) {
+  _renderSegment({ view, label, title, split = false }) {
     const current = this._state?.view ?? VIEW.CONTENT;
     return html`<button type="button" class="form-view-segment"
       ?disabled=${!this._state?.ready}
       aria-pressed=${String(current === view)}
       title=${title ?? nothing}
       @click=${() => formEvents.viewRequest.emit(view)}
-    >${label}</button>`;
+    >${viewLabel(label, split)}</button>`;
   }
 
   /** A tab of one view, or of a group with a caret menu that picks the group's view. */
@@ -197,7 +186,8 @@ class ViewSwitch extends LitElement {
     const items = tab.members.map((member) => html`<button type="button" role="menuitemradio"
       aria-checked=${String(member.id === tab.view)}
       @pointermove=${this._onItemPointerMove}
-      @click=${(e) => this._onPickMember(e, member.id)}>${member.label}</button>`);
+      @click=${(e) => this._onPickMember(e, member.id)}
+    >${viewLabel(member.label, member.split)}</button>`);
     const label = `Choose ${tab.name} view`;
     const trigger = { menu, label, className: 'form-view-menu-trigger', active: onTab };
     return html`<span class="form-view-split">
@@ -207,44 +197,11 @@ class ViewSwitch extends LitElement {
     </span>`;
   }
 
-  /** The Views menu, which pins and unpins tabs. */
-  _renderPins(tabs) {
-    const menu = this._menuId('pins');
-    const items = tabs.map((tab) => html`<button type="button" role="menuitemcheckbox"
-      aria-checked=${String(tab.pinned)}
-      @pointermove=${this._onItemPointerMove}
-      @click=${(e) => this._onTogglePin(e, tab)}>${tab.name}</button>`);
-    const content = html`Views${CHEVRON_ICON}`;
-    return html`
-      ${this._renderTrigger({ menu, label: 'Choose views', className: 'form-view-pins', content })}
-      ${this._renderMenu({ menu, label: 'Views in the header', items })}`;
-  }
-
-  /** Shows a view next to the fields or alone; fixed for views whose layout decides it. */
-  _renderSplit() {
-    const { view, mode, layout, tabs = [] } = this._state ?? {};
-    if (!this._state?.ready || !layout) return nothing;
-    const label = tabs.find((tab) => tab.view === view)?.label ?? '';
-    const fixed = FIXED_LAYOUT[layout];
-    const split = mode === 'split';
-    // Not `disabled`, so the reason still shows on hover and reaches keyboard users.
-    return html`<button type="button" class="form-view-segment form-view-split-toggle"
-      aria-pressed=${String(split)}
-      aria-disabled=${fixed ? 'true' : nothing}
-      title=${fixed ? fixed(label) : `Show ${label} next to the content`}
-      @click=${() => { if (!fixed) formEvents.viewRequest.emit({ split: !split }); }}
-    >${SPLIT_ICON}Split</button>`;
-  }
-
   render() {
     const tabs = this._state?.tabs ?? [];
-    return html`<div class="form-view-bar">
-      <div class="form-view-switch" role="group" aria-label="Editor view">
-        ${this._renderSegment({ view: VIEW.CONTENT, label: 'Content' })}
-        ${tabs.filter((tab) => tab.pinned).map((tab) => this._renderTab(tab))}
-      </div>
-      ${tabs.length ? this._renderPins(tabs) : nothing}
-      ${this._renderSplit()}
+    return html`<div class="form-view-switch" role="group" aria-label="Editor view">
+      ${this._renderSegment({ view: VIEW.CONTENT, label: 'Content' })}
+      ${tabs.filter((tab) => tab.pinned).map((tab) => this._renderTab(tab))}
     </div>`;
   }
 }

@@ -5,6 +5,7 @@ import '../../setup-nx.js';
 import { createEngine } from '../../../../deps/da-sc-sdk/dist/index.js';
 import '../../../../blocks/form/editor.js';
 import '../../../../blocks/form/views/view-switch.js';
+import '../../../../blocks/form/views/view-picker.js';
 import { VIEW, formEvents } from '../../../../blocks/form/events.js';
 
 // ew-form-preview lazy-imports the (heavy) Prism bundle on its first paint. Stub it
@@ -162,15 +163,24 @@ describe('ew-form-editor', () => {
 
   describe('views', () => {
     let control;
+    let picker;
 
     async function mountSwitch() {
       control = document.createElement('ew-form-view-switch');
-      document.body.append(control);
+      picker = document.createElement('ew-form-view-picker');
+      document.body.append(control, picker);
       await control.updateComplete;
+      await picker.updateComplete;
       return [...control.querySelectorAll('button')];
     }
 
-    afterEach(() => control?.remove());
+    afterEach(() => {
+      control?.remove();
+      picker?.remove();
+    });
+
+    const nxPicker = () => picker.querySelector('nx-picker');
+    const pick = (value, selected) => nxPicker().dispatchEvent(new CustomEvent('change', { detail: { value, selected } }));
 
     afterEach(() => window.localStorage.removeItem('ew-form-views:adobe/demo'));
 
@@ -179,31 +189,32 @@ describe('ew-form-editor', () => {
     const settle = async (form) => {
       await form.updateComplete;
       await control.updateComplete;
+      await picker.updateComplete;
     };
 
-    it('offers JSON Preview from the Views menu, unpinned by default', async () => {
+    it('offers JSON Preview from the Views picker, unpinned by default', async () => {
       await mountReady();
       await mountSwitch();
       expect(labels()).to.deep.equal(['Content']);
-      const pins = control.querySelector('.form-view-pins');
-      expect(pins.getAttribute('aria-haspopup')).to.equal('menu');
-      const items = [...control.querySelectorAll('[role="menuitemcheckbox"]')];
-      expect(items.map((item) => [item.textContent.trim(), item.getAttribute('aria-checked')]))
-        .to.deep.equal([['JSON Preview', 'false']]);
-      expect(control.querySelector('.form-view-split-toggle')).to.not.exist;
+      expect(nxPicker().hasAttribute('multiple')).to.equal(true);
+      expect(nxPicker().labelOverride).to.equal('Views');
+      expect(nxPicker().getAttribute('placement')).to.equal('below-end');
+      expect(nxPicker().items).to.deep.equal([{ value: 'json', label: 'JSON Preview' }]);
+      expect(nxPicker().values).to.deep.equal([]);
     });
 
-    it('pins a view from the Views menu, opens it and remembers the pin per site', async () => {
+    it('pins a view from the Views picker, opens it and remembers the pin per site', async () => {
       const form = await mountReady();
       await mountSwitch();
-      control.querySelector('[role="menuitemcheckbox"]').click();
+      pick('json', true);
       await settle(form);
       expect(labels()).to.deep.equal(['Content', 'JSON Preview']);
+      expect(nxPicker().values).to.deep.equal(['json']);
       expect(form._view).to.equal(VIEW.JSON);
       expect(JSON.parse(window.localStorage.getItem('ew-form-views:adobe/demo')).pinned)
         .to.deep.equal(['json']);
 
-      control.querySelector('[role="menuitemcheckbox"]').click();
+      pick('json', false);
       await settle(form);
       expect(labels()).to.deep.equal(['Content']);
       expect(form._view).to.equal(VIEW.CONTENT);
@@ -218,6 +229,8 @@ describe('ew-form-editor', () => {
       formEvents.viewRequest.emit({ pin: 'json' });
       const [content, json] = await mountSwitch();
       expect(json.textContent.trim()).to.equal('JSON Preview');
+      expect(json.querySelector('svg')).to.exist;
+      expect(content.querySelector('svg')).to.not.exist;
       expect(content.getAttribute('aria-pressed')).to.equal('true');
       expect(json.getAttribute('aria-pressed')).to.equal('false');
 
@@ -226,11 +239,6 @@ describe('ew-form-editor', () => {
       expect(json.getAttribute('aria-pressed')).to.equal('true');
       const preview = form.shadowRoot.querySelector('.ew-form-json-pane ew-form-preview');
       expect(preview.state).to.equal(form._state);
-      const split = control.querySelector('.form-view-split-toggle');
-      expect(split.getAttribute('aria-pressed')).to.equal('true');
-      expect(split.getAttribute('aria-disabled')).to.equal('true');
-      expect(split.title).to.equal('JSON Preview always shows next to the content');
-
       content.click();
       await form.updateComplete;
       expect(form.shadowRoot.querySelector('ew-form-preview')).to.not.exist;
@@ -240,7 +248,7 @@ describe('ew-form-editor', () => {
     });
 
     const kiosk = {
-      name: 'kiosk', title: 'Kiosk', sources: ['https://kiosk.example.com/'], experience: 'view', schemas: [], layout: 'both', group: 'Previews',
+      name: 'kiosk', title: 'Kiosk', sources: ['https://kiosk.example.com/'], experience: 'view', schemas: [], layout: 'split', group: 'Previews',
     };
     const wknd = { ...kiosk, name: 'wknd', title: 'WKND', sources: ['https://wknd.example.com/'] };
     const report = {
@@ -261,9 +269,8 @@ describe('ew-form-editor', () => {
     it('shares one tab per group, with a menu that picks the view', async () => {
       const ready = await mountWithViews([kiosk, report, wknd]);
       await mountSwitch();
-      const pins = [...control.querySelectorAll('[role="menuitemcheckbox"]')];
-      expect(pins.map((item) => item.textContent.trim())).to.deep.equal(['JSON Preview', 'Previews']);
-      pins[1].click();
+      expect(nxPicker().items.map((item) => item.label)).to.deep.equal(['JSON Preview', 'Previews']);
+      pick('group:Previews', true);
       await settle(ready);
       expect(ready._view).to.equal('extension:kiosk');
 
@@ -291,31 +298,36 @@ describe('ew-form-editor', () => {
       expect(main.getAttribute('aria-pressed')).to.equal('false');
     });
 
-    it('opens a both view alone, and next to the fields with Split, without reloading it', async () => {
-      const ready = await mountWithViews([kiosk]);
+    it('opens a split view next to the fields and a full view alone, without remounting fields', async () => {
+      const ready = await mountWithViews([kiosk, { ...report, schemas: [] }]);
       const fields = ready.shadowRoot.querySelector('ew-form-fields');
+      const workspace = ready.shadowRoot.querySelector('.ew-form-workspace');
+
       formEvents.viewRequest.emit('extension:kiosk');
       await ready.updateComplete;
-      const workspace = ready.shadowRoot.querySelector('.ew-form-workspace');
-      const host = ready.shadowRoot.querySelector('ew-panel-extension');
+      expect(workspace.dataset.mode).to.equal('split');
+      expect(ready.shadowRoot.querySelector('.ew-form-content').hidden).to.equal(false);
+      expect(ready.shadowRoot.querySelector('.ew-form-split-handle')).to.exist;
+
+      formEvents.viewRequest.emit('extension:report');
+      await ready.updateComplete;
       expect(workspace.dataset.mode).to.equal('full');
       expect(ready.shadowRoot.querySelector('.ew-form-content').hidden).to.equal(true);
       expect(ready.shadowRoot.querySelector('.ew-form-split-handle')).to.not.exist;
-
-      await mountSwitch();
-      const split = control.querySelector('.form-view-split-toggle');
-      expect(split.getAttribute('aria-pressed')).to.equal('false');
-      expect(split.hasAttribute('aria-disabled')).to.equal(false);
-      split.click();
-      await settle(ready);
-      expect(workspace.dataset.mode).to.equal('split');
-      expect(split.getAttribute('aria-pressed')).to.equal('true');
-      expect(ready.shadowRoot.querySelector('.ew-form-content').hidden).to.equal(false);
-      expect(ready.shadowRoot.querySelector('.ew-form-split-handle')).to.exist;
-      expect(ready.shadowRoot.querySelector('ew-panel-extension')).to.equal(host);
       expect(ready.shadowRoot.querySelector('ew-form-fields')).to.equal(fields);
-      expect(JSON.parse(window.localStorage.getItem('ew-form-views:adobe/demo')).split)
-        .to.deep.equal({ 'extension:kiosk': true });
+    });
+
+    it('shows the split icon only on tabs and menu items of split views', async () => {
+      const ready = await mountWithViews([kiosk, wknd, { ...report, schemas: [] }]);
+      formEvents.viewRequest.emit({ pin: 'group:Previews', pinned: true });
+      formEvents.viewRequest.emit({ pin: 'extension:report', pinned: true });
+      await mountSwitch();
+      await settle(ready);
+      const segments = [...control.querySelectorAll('.form-view-segment:not(.form-view-menu-trigger)')];
+      expect(segments.map((b) => [b.textContent.trim(), !!b.querySelector('svg')]))
+        .to.deep.equal([['Content', false], ['Kiosk', true], ['Report', false]]);
+      const items = [...control.querySelectorAll('[role="menuitemradio"]')];
+      expect(items.map((item) => !!item.querySelector('svg'))).to.deep.equal([true, true]);
     });
 
     it('makes room for the fields when an extension selects one in a full view', async () => {
@@ -330,7 +342,6 @@ describe('ew-form-editor', () => {
       expect(ask('/data/name')).to.deep.equal({ ok: true });
       expect(ready._navigation).to.include({ pointer: '/data/name', origin: 'extension' });
       expect(ready._view).to.equal('extension:kiosk');
-      expect(ready._prefs.split).to.deep.equal({ 'extension:kiosk': true });
 
       formEvents.viewRequest.emit('extension:report');
       expect(ask('/data/name')).to.deep.equal({ ok: true });

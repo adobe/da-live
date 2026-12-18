@@ -44,7 +44,7 @@ blocks/form/
     persistence.js        attachPersistence — single-flight save with re-queue
     model.js              shared predicates over SDK model nodes
     preview.js            preview login and origin for uploaded images
-    extensions-config.js  fetchFormExtensions, the rows of the structured-content-extensions sheet
+    extensions-config.js  fetchFormExtensions, the rows of the sc-library sheet
     views.js              the header views and tabs, and the remembered pins, picks and split choices
     field-value.js        which fields an extension can write, and the values they accept
     safe-href.js          safeHref — drops links that run script or local programs
@@ -127,7 +127,7 @@ The tools panel is the shared `da-tool-panel` from [`blocks/shared/tool-panel`](
 
 The form's host is `toolPanelHost` in `tool-panel/host.js`. It offers the **Outline**, [`createOutlineView()`](../tool-panel/outline/outline-view.js), which loads `ew-form-outline`. Canvas has its own Outline under the same name. Canvas's edits the page structure, while the form's navigates the groups of the document, so the two share no code.
 
-After the Outline come the panel extensions, the `structured-content-extensions` rows with the `panel` experience, in an **Extensions** section (`tool-panel/extensions.js`). They run on the extension host shared with canvas, [`blocks/shared/extensions/`](../../shared/extensions/), receive the document data on every edit, and can select and write fields. See [Structured content extensions](extensions.md).
+After the Outline come the panel extensions, the `sc-library` rows with an empty experience, in an **Extensions** section (`tool-panel/extensions.js`). They run on the extension host shared with canvas, [`blocks/shared/extensions/`](../../shared/extensions/), receive the document data on every edit, and can select and write fields. See [Structured content extensions](extensions.md).
 
 The outline (`tool-panel/outline/outline.js`) lives in the tools panel aside, outside the element's tree, so property bindings can't reach it. The two talk through `formEvents` ([`events.js`](../events.js)), built on `createChannel` from [`blocks/shared/channel.js`](../../shared/channel.js).
 
@@ -138,8 +138,8 @@ The outline (`tool-panel/outline/outline.js`) lives in the tools panel aside, ou
 | `jumpRequest` | outline, extension actions | `{ pointer, origin?, reply? }` of the group or field to reveal |
 | `valueRequest` | extension actions | `{ pointer, value, expected?, reply }`, a write into one field |
 | `flushRequest` | extension actions | none; applies the author's pending typing |
-| `viewState` | `ew-form-editor` | `{ view, ready, tabs, mode, layout }`, the shown view, its tabs and how it shows |
-| `viewRequest` | header view switch | a view id, `{ pin, pinned }` or `{ split }` |
+| `viewState` | `ew-form-editor` | `{ view, ready, tabs, mode }`, the shown view, its tabs and how it shows |
+| `viewRequest` | header view switch and Views picker | a view id or `{ pin, pinned }` |
 
 The `*State` channels replay their last value, so an outline that mounts later still renders right away. A jump becomes `onSelect(pointer, 'outline')`, and the editor scrolls the target to the top of its scroller at once.
 
@@ -147,7 +147,7 @@ The outline lists the groups of the model, which are the root and every object a
 
 ### Views
 
-The header's `ew-form-view-switch` toggles between views of the same editor. **Content** shows the fields alone. **JSON Preview** shows the read-only JSON of the document (`ew-form-preview`) next to the fields, each pane scrolling on its own, stacked below 800px. A separator between the panes resizes them: drag it, use the arrow keys, Home and End, or double-click it (or press Enter) to restore half and half. The side pane stays between 25% and 75% of the width, and the last width is kept in `localStorage` (`ew-form-split`, see `utils/split.js`). The header shows **Content** and the tabs the author pinned from its **Views** menu: the built-in **JSON Preview** and the `view` extensions of the document's schema, shown in `ew-panel-extension` in the same pane. An extension view's id is `extension:<name>`, and a view whose row is gone falls back to Content. Views with the same `group` share a tab with a menu that picks the member. **Split** shows a view that allows both layouts next to the fields or alone. Pins, picks and split choices are remembered per org and site (`utils/views.js`; see [extensions.md](extensions.md#views-in-the-header)). The fields stay mounted across switches, so the engine, unsaved edits and the scroll position are kept, and switching never saves. The switch is disabled until a document is ready.
+The header's `ew-form-view-switch` toggles between views of the same editor. **Content** shows the fields alone. **JSON Preview** shows the read-only JSON of the document (`ew-form-preview`) next to the fields, each pane scrolling on its own, stacked below 800px. A separator between the panes resizes them: drag it, use the arrow keys, Home and End, or double-click it (or press Enter) to restore half and half. The side pane stays between 25% and 75% of the width, and the last width is kept in `localStorage` (`ew-form-split`, see `utils/split.js`). The header shows **Content** and the tabs the author pinned from the **Views** picker (`ew-form-view-picker`, an `nx-picker` at the end of the header): the built-in **JSON Preview** and the `view` extensions of the document's schema, shown in `ew-panel-extension` in the same pane. An extension view's id is `extension:<name>`, and a view whose row is gone falls back to Content. Views with the same `group` share a tab with a menu that picks the member. A view shown next to the fields has the split icon before its label; a `full` view fills the editor. Pins and picks are remembered per org and site (`utils/views.js`; see [extensions.md](extensions.md#views-in-the-header)). The fields stay mounted across switches, so the engine, unsaved edits and the scroll position are kept, and switching never saves. The switch is disabled until a document is ready.
 
 `form.js` registers the `tools` panel section with the shared `da-tool-panel` and the Outline view. Like canvas and the chat, the panel reopens when it was open last time.
 

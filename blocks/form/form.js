@@ -1,6 +1,7 @@
 import { getNx2 } from '../../scripts/utils.js';
 import decorateEditor from './editor.js';
 import './views/view-switch.js';
+import './views/view-picker.js';
 import {
   TOOL_PANEL_SECTION,
   createToolPanelSection,
@@ -82,6 +83,7 @@ function createHeader(block) {
   const center = createGroup('form-header-center');
   center.append(document.createElement('ew-form-view-switch'));
   const end = createGroup('form-header-end');
+  end.append(document.createElement('ew-form-view-picker'));
   header.append(start, center, end);
   block.before(header);
   return { start, end };

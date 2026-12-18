@@ -4,34 +4,40 @@ import { setDaConfigs } from '../../../../fixtures/nx/utils/daConfig.js';
 import { appliesTo, fetchFormExtensions, toExtension } from '../../../../../blocks/form/utils/extensions-config.js';
 
 const ctx = { org: 'org', site: 'site' };
-const sheet = (data) => ({ 'structured-content-extensions': { data } });
+const sheet = (data) => ({ 'sc-library': { data } });
 
 describe('form extensions config', () => {
   afterEach(() => setDaConfigs([]));
 
-  it('reads views with their schemas, layout and group', () => {
+  it('reads the library columns, and views with their schemas, layout and group', () => {
     const ext = toExtension({
-      name: ' Kiosk Preview ', url: '/tools/kiosk.html', experience: 'view', schemas: 'roast, menu ,', layout: 'split', group: 'Previews',
+      title: ' Kiosk Preview ', path: '/tools/kiosk.html', icon: '/icons/kiosk.svg', experience: 'view', schemas: 'roast, menu ,', layout: 'full', group: 'Previews',
     }, ctx);
     expect(ext).to.deep.equal({
       name: 'kiosk-preview',
       title: 'Kiosk Preview',
       sources: ['https://main--site--org.aem.live/tools/kiosk.html'],
+      icon: '/icons/kiosk.svg',
       experience: 'view',
       schemas: ['roast', 'menu'],
       org: 'org',
-      layout: 'split',
+      layout: 'full',
       group: 'Previews',
     });
   });
 
-  it('defaults to a panel, and a view to both layouts', () => {
-    expect(toExtension({ name: 'A', url: 'https://a.example.com/', layout: 'full', group: 'G' }, ctx))
+  it('defaults to a panel, and a view to split', () => {
+    expect(toExtension({ title: 'A', path: 'https://a.example.com/', layout: 'full', group: 'G' }, ctx))
       .to.not.have.any.keys('layout', 'group');
-    expect(toExtension({ name: 'A', url: 'https://a.example.com/' }, ctx).experience).to.equal('inline');
-    expect(toExtension({ name: 'A', url: 'https://a.example.com/', experience: 'view', layout: 'wide' }, ctx).layout).to.equal('both');
-    expect(toExtension({ name: 'A' }, ctx)).to.equal(null);
-    expect(toExtension({ url: '/a' }, ctx)).to.equal(null);
+    expect(toExtension({ title: 'A', path: 'https://a.example.com/' }, ctx).experience).to.equal('inline');
+    expect(toExtension({ title: 'A', path: 'https://a.example.com/', experience: 'view', layout: 'both' }, ctx).layout).to.equal('split');
+    expect(toExtension({ title: 'A' }, ctx)).to.equal(null);
+    expect(toExtension({ path: '/a' }, ctx)).to.equal(null);
+  });
+
+  it('skips a row whose ref is not the editor ref', () => {
+    expect(toExtension({ title: 'A', path: '/a', ref: 'uat' }, ctx)).to.equal(null);
+    expect(toExtension({ title: 'A', path: '/a', ref: 'main' }, ctx)).to.not.equal(null);
   });
 
   it('offers an extension without schemas for every schema', () => {
@@ -40,10 +46,10 @@ describe('form extensions config', () => {
     expect(appliesTo({ schemas: ['menu'] }, 'menu')).to.equal(true);
   });
 
-  it('lets a site row replace the org row of the same name', async () => {
+  it('lets a site row replace the org row of the same title', async () => {
     setDaConfigs([
-      sheet([{ name: 'Preview', url: 'https://org.example.com/' }, { name: 'Org only', url: 'https://o.example.com/' }]),
-      { ':sheetname': 'structured-content-extensions', data: [{ name: 'preview', url: 'https://site.example.com/' }] },
+      sheet([{ title: 'Preview', path: 'https://org.example.com/' }, { title: 'Org only', path: 'https://o.example.com/' }]),
+      { ':sheetname': 'sc-library', data: [{ title: 'preview', path: 'https://site.example.com/' }] },
     ]);
     const exts = await fetchFormExtensions(ctx);
     expect(exts.map(({ name, sources }) => [name, sources[0]])).to.deep.equal([

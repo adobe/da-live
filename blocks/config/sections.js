@@ -14,7 +14,7 @@ import experienceWorkspace from './panels/experience-workspace.js';
 import { blocks, templates, icons, placeholders } from './panels/library.js';
 import plugins from './panels/plugins.js';
 import prepare from './panels/prepare.js';
-import scExtensions from './panels/structured-content-extensions.js';
+import scExtensions from './panels/sc-library.js';
 import translation from './panels/translation.js';
 
 export const ORG = 'org';
@@ -73,7 +73,7 @@ export const TABS = [
         panel: plugins,
       },
       {
-        id: 'structured-content-extensions',
+        id: 'sc-library',
         label: 'Structured content extensions',
         scopes: BOTH,
         store: config(SHEETS.scExtensions),

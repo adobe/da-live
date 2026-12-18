@@ -16,13 +16,13 @@ describe('toolPanelHost', () => {
     expect((await outline.load()).localName).to.equal('ew-form-outline');
   });
 
-  it('adds the panel extensions of the structured content extensions sheet', async () => {
+  it('adds the panel extensions of the sc-library sheet', async () => {
     setDaConfigs([{
       library: { data: [{ title: 'Commerce', path: 'https://commerce.example.com/' }] },
-      'structured-content-extensions': {
+      'sc-library': {
         data: [
-          { name: 'Validator', url: 'https://validator.example.com/app' },
-          { name: 'Kiosk preview', url: 'https://kiosk.example.com/', experience: 'view' },
+          { title: 'Validator', path: 'https://validator.example.com/app' },
+          { title: 'Kiosk preview', path: 'https://kiosk.example.com/', experience: 'view' },
         ],
       },
     }]);
@@ -36,8 +36,8 @@ describe('toolPanelHost', () => {
 
   it('shows a schema-limited panel only for its schemas', async () => {
     setDaConfigs([{
-      ':sheetname': 'structured-content-extensions',
-      data: [{ name: 'Roast check', url: 'https://check.example.com/', schemas: 'roast, menu' }],
+      ':sheetname': 'sc-library',
+      data: [{ title: 'Roast check', path: 'https://check.example.com/', schemas: 'roast, menu' }],
     }]);
     const [, view] = await toolPanelHost.getViews({ org: 'org', site: 'site' });
     const gate = await view.load();

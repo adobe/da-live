@@ -11,7 +11,7 @@ import { rowStates, rowErrors, rowsToSave, cellText, listColumns } from '../../.
 import plugins, { validateRow as validatePlugin } from '../../../../blocks/config/panels/plugins.js';
 import { validateBlock, validateTemplate, validateIcon, validatePlaceholder } from '../../../../blocks/config/panels/library.js';
 import { validateRow as validateApp } from '../../../../blocks/config/panels/apps.js';
-import scExtensions, { validateRow as validateScExtension } from '../../../../blocks/config/panels/structured-content-extensions.js';
+import scExtensions, { validateRow as validateScExtension } from '../../../../blocks/config/panels/sc-library.js';
 import translation, { validateOption, validateLanguage } from '../../../../blocks/config/panels/translation.js';
 import experienceWorkspace from '../../../../blocks/config/panels/experience-workspace.js';
 
@@ -112,30 +112,36 @@ describe('apps panel', () => {
   });
 });
 
-describe('structured content extensions panel', () => {
-  const VIEW = { name: 'Kiosk', url: 'https://kiosk.example.com/preview.html', experience: 'view' };
+describe('sc-library panel', () => {
+  const VIEW = { title: 'Kiosk', path: 'https://kiosk.example.com/preview.html', experience: 'view' };
 
-  it('requires a name and an https URL or site path', () => {
-    expect(validateScExtension({})).to.have.keys('name', 'url');
-    expect(validateScExtension({ name: 'A', url: '/tools/a.html' })).to.deep.equal({});
-    expect(validateScExtension({ name: 'A', url: 'http://localhost:3000/a.html' })).to.deep.equal({});
-    expect(validateScExtension({ name: 'A', url: 'http://example.com/a.html' })).to.have.keys('url');
-    expect(validateScExtension({ name: 'A', url: 'a.html' })).to.have.keys('url');
+  it('uses the library columns, plus schemas, layout and group', () => {
+    expect(scExtensions.columns.map((c) => c.key)).to.deep.equal(['title', 'path', 'icon', 'experience', 'schemas', 'layout', 'group', 'ref']);
   });
 
-  it('accepts a layout and a group on views only', () => {
+  it('requires a title and https URLs or site paths', () => {
+    expect(validateScExtension({})).to.have.keys('title', 'path');
+    expect(validateScExtension({ title: 'A', path: '/tools/a.html' })).to.deep.equal({});
+    expect(validateScExtension({ title: 'A', path: 'http://localhost:3000/a.html, /tools/a.html' })).to.deep.equal({});
+    expect(validateScExtension({ title: 'A', path: 'http://example.com/a.html' })).to.have.keys('path');
+    expect(validateScExtension({ title: 'A', path: 'a.html' })).to.have.keys('path');
+    expect(validateScExtension({ title: 'A', path: '/a', icon: 'a.svg', ref: 'u a t' })).to.have.keys('icon', 'ref');
+  });
+
+  it('accepts a full or split layout and a group on views only', () => {
     expect(validateScExtension({ ...VIEW, layout: 'full', group: 'Previews', schemas: 'roast, menu' })).to.deep.equal({});
-    expect(validateScExtension({ ...VIEW, layout: 'wide' })).to.have.keys('layout');
+    expect(validateScExtension({ ...VIEW, layout: 'split' })).to.deep.equal({});
+    expect(validateScExtension({ ...VIEW, layout: 'both' })).to.have.keys('layout');
     expect(validateScExtension({ ...VIEW, experience: 'dialog' })).to.have.keys('experience');
-    expect(validateScExtension({ name: 'A', url: '/a', layout: 'split', group: 'G' })).to.have.keys('layout', 'group');
+    expect(validateScExtension({ title: 'A', path: '/a', layout: 'split', group: 'G' })).to.have.keys('layout', 'group');
   });
 
-  it('matches org and site extensions by name, ignoring case and spaces', () => {
-    const site = { ...VIEW, name: 'kiosk', layout: 'split' };
-    const scoped = { own: multi('structured-content-extensions', [site]), inherited: multi('structured-content-extensions', [VIEW]), pending: null };
-    const { items } = rowStates(scExtensions, { ...scoped, sheet: 'structured-content-extensions' });
+  it('matches org and site extensions by title, ignoring case and spaces', () => {
+    const site = { ...VIEW, title: 'kiosk', layout: 'full' };
+    const scoped = { own: multi('sc-library', [site]), inherited: multi('sc-library', [VIEW]), pending: null };
+    const { items } = rowStates(scExtensions, { ...scoped, sheet: 'sc-library' });
     expect(items).to.deep.equal([{ row: site, index: 0, overrides: true }]);
-    expect(rowErrors(scExtensions, [VIEW, site], { index: 1, row: site })).to.have.keys('name');
+    expect(rowErrors(scExtensions, [VIEW, site], { index: 1, row: site })).to.have.keys('title');
   });
 });
 

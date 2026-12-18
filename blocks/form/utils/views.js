@@ -4,8 +4,8 @@ import { LAYOUT, appliesTo, isView } from './extensions-config.js';
 /**
  * The views of the header besides Content: the built-in JSON Preview and the configured view
  * extensions of the document's schema. Views sharing a `group` share one tab, labelled with its
- * active member. Nothing is pinned by default; the author's pins, picks and split choices are
- * remembered per org and site.
+ * active member. Nothing is pinned by default; the author's pins and picks are remembered per
+ * org and site.
  */
 
 /** How the view shows next to Content. */
@@ -18,8 +18,8 @@ export const extensionViewId = (name) => `extension:${name}`;
 
 const JSON_VIEW = Object.freeze({ id: VIEW.JSON, label: 'JSON Preview', layout: LAYOUT.SPLIT, group: '' });
 
-/** The empty preferences: nothing pinned, no picks, no split choices. */
-export const emptyPrefs = () => ({ pinned: [], active: {}, split: {} });
+/** The empty preferences: nothing pinned, no picks. */
+export const emptyPrefs = () => ({ pinned: [], active: {} });
 
 /**
  * The views of a document: JSON Preview, then the view extensions for its schema, in sheet
@@ -33,12 +33,20 @@ export function documentViews(extensions = [], schemaName = undefined) {
     .map((ext) => ({
       id: extensionViewId(ext.name),
       label: ext.title,
-      layout: ext.layout ?? LAYOUT.BOTH,
+      layout: ext.layout ?? LAYOUT.SPLIT,
       group: ext.group ?? '',
       ext,
     }));
   return [JSON_VIEW, ...configured];
 }
+
+/** How `view` shows: alone for a `full` layout, otherwise next to the fields. */
+export function viewMode(view) {
+  if (!view) return MODE.CONTENT;
+  return view.layout === LAYOUT.FULL ? MODE.FULL : MODE.SPLIT;
+}
+
+const isSplit = (view) => viewMode(view) === MODE.SPLIT;
 
 /** The tab a view belongs to: its group, or the view itself. */
 export const tabKey = (view) => (view.group ? `group:${view.group}` : view.id);
@@ -46,8 +54,9 @@ export const tabKey = (view) => (view.group ? `group:${view.group}` : view.id);
 /**
  * The tabs of the views, in the order of their first member. A tab shows its active member:
  * the view on screen, otherwise the last pick of the group, otherwise its first view.
+ * A tab, and each member, is `split` when its view shows next to the fields.
  * @returns {{ key: string, label: string, name: string, view: string, pinned: boolean,
- *   members: { id: string, label: string }[] }[]}
+ *   split: boolean, members: { id: string, label: string, split: boolean }[] }[]}
  */
 export function viewTabs(views, prefs = emptyPrefs(), current = VIEW.CONTENT) {
   const tabs = new Map();
@@ -66,17 +75,10 @@ export function viewTabs(views, prefs = emptyPrefs(), current = VIEW.CONTENT) {
       label: active.label,
       view: active.id,
       pinned: prefs.pinned?.includes(key) ?? false,
-      members: members.map(({ id, label }) => ({ id, label })),
+      split: isSplit(active),
+      members: members.map(({ id, label, ...view }) => ({ id, label, split: isSplit(view) })),
     };
   });
-}
-
-/** How `view` shows: its layout, or for `both` the author's split choice (full by default). */
-export function viewMode(view, prefs = emptyPrefs()) {
-  if (!view) return MODE.CONTENT;
-  if (view.layout === LAYOUT.FULL) return MODE.FULL;
-  if (view.layout === LAYOUT.SPLIT) return MODE.SPLIT;
-  return prefs.split?.[view.id] ? MODE.SPLIT : MODE.FULL;
 }
 
 /** Pins or unpins a tab. */
@@ -91,11 +93,6 @@ export function pickView(prefs, view) {
   return { ...prefs, active: { ...prefs.active, [tabKey(view)]: view.id } };
 }
 
-/** Remembers whether a `both` view shows next to the fields. */
-export function splitView(prefs, view, split) {
-  return { ...prefs, split: { ...prefs.split, [view.id]: split } };
-}
-
 const storageKey = ({ org, site }) => `${STORAGE_PREFIX}:${org}/${site}`;
 
 /** The author's view preferences for a site. */
@@ -105,7 +102,6 @@ export function loadViewPrefs(scope) {
     return {
       pinned: Array.isArray(saved?.pinned) ? saved.pinned.filter((k) => typeof k === 'string') : [],
       active: saved?.active && typeof saved.active === 'object' ? saved.active : {},
-      split: saved?.split && typeof saved.split === 'object' ? saved.split : {},
     };
   } catch {
     return emptyPrefs();

@@ -7,7 +7,7 @@ export const SHEETS = {
   library: 'library',
   apps: 'apps',
   prepare: 'prepare',
-  scExtensions: 'structured-content-extensions',
+  scExtensions: 'sc-library',
 };
 
 // Content sheet files (library lists, placeholders) are read by the editor from their first

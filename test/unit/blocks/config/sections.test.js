@@ -41,7 +41,7 @@ describe('config sections', () => {
     });
     expect(sectionById('experience-workspace').store).to.deep.equal({ type: 'config', sheet: 'flags', inherit: true });
     expect(sectionById('plugins').store.sheet).to.equal('library');
-    expect(sectionById('structured-content-extensions').store).to.deep.equal({ type: 'config', sheet: 'structured-content-extensions', inherit: true });
+    expect(sectionById('sc-library').store).to.deep.equal({ type: 'config', sheet: 'sc-library', inherit: true });
     expect(sectionById('apps').store.inherit).to.equal(false);
   });
 
@@ -63,7 +63,7 @@ describe('config sections', () => {
     it('shows only org-capable tabs and sections at org scope', () => {
       const tabs = tabsForScope(ORG);
       expect(ids(tabs)).to.deep.equal(['extensions', 'workspace', 'integrations']);
-      expect(ids(tabs[0].sections)).to.deep.equal(['plugins', 'structured-content-extensions', 'prepare']);
+      expect(ids(tabs[0].sections)).to.deep.equal(['plugins', 'sc-library', 'prepare']);
       expect(ids(tabs[2].sections)).to.deep.equal(['aem-assets']);
     });
 
