@@ -8,7 +8,8 @@ setNx('/test/fixtures/nx', { hostname: 'example.com' });
 
 const { setDaConfigs } = await import('../../../../fixtures/nx/utils/daConfig.js');
 const { createTestEditor, destroyEditor } = await import('../../edit/prose/test-helpers.js');
-const { resetBlockLibraryCache } = await import('../../../../../blocks/canvas/ew-panel-extensions/helpers.js');
+const { resetBlockLibraryCache, resetBlockOptionsCache } = await import('../../../../../blocks/canvas/ew-panel-extensions/helpers.js');
+const { PANEL_EVENT } = await import('../../../../fixtures/nx/utils/panel.js');
 const { default: EwBlockToolbar, collectLibraryVariants, nextVariants } = await import('../../../../../blocks/canvas/ew-block-toolbar/ew-block-toolbar.js');
 const { canvasBus } = await import('../../../../../blocks/canvas/utils/canvas-bus.js');
 const { setCommentsController } = await import('../../../../../blocks/canvas/editor-utils/comments-bridge.js');
@@ -374,6 +375,100 @@ describe('ew-block-toolbar', () => {
     const actions = [...toolbar.shadowRoot.querySelector('.toolbar-wrap').children];
     expect(actions.map((el) => el.getAttribute('aria-label') || el.className))
       .to.deep.equal(['Replace block', 'toolbar-sep', 'Delete block', 'toolbar-sep', 'Comment']);
+  });
+
+  describe('configured block editor', () => {
+    let fetchStub;
+    let loadEditor;
+    let opened;
+    const onOpen = (event) => opened.push(event.detail);
+    const editButton = () => toolbar.shadowRoot.querySelector('.block-edit');
+
+    beforeEach(() => {
+      loadEditor = sinon.spy(toolbar, '_loadBlockEditor');
+      resetBlockOptionsCache();
+      setDaConfigs([{ library: { data: [{ title: 'Blocks', path: '/editor-blocks.json' }] } }]);
+      fetchStub = sinon.stub(window, 'fetch').callsFake(async () => new Response(JSON.stringify({
+        data: [],
+        editor: {
+          data: [
+            { block: 'cards', property: 'multi' },
+            { block: 'Hero Banner', property: ' editor = edit-block ' },
+            { block: 'empty', property: 'editor= ' },
+          ],
+        },
+      })));
+      toolbar.org = 'editororg';
+      toolbar.site = 'editorsite';
+      opened = [];
+      document.addEventListener(PANEL_EVENT.OPEN, onOpen);
+    });
+
+    afterEach(() => {
+      document.removeEventListener(PANEL_EVENT.OPEN, onOpen);
+      fetchStub.restore();
+      setDaConfigs([]);
+      resetBlockOptionsCache();
+      resetBlockLibraryCache();
+    });
+
+    async function selectBlock(name) {
+      toolbar.show(name);
+      await toolbar.updateComplete;
+      expect(loadEditor.calledWith(name)).to.be.true;
+      await Promise.all(loadEditor.returnValues);
+      await toolbar.updateComplete;
+    }
+
+    it('shows the edit icon for the matching block and opens its extension without changing selection', async () => {
+      const selection = { from: 7 };
+      toolbar.view = { state: { selection } };
+      await selectBlock('hero-banner');
+      expect(editButton()).to.exist;
+      expect(editButton().querySelector('use').getAttribute('href'))
+        .to.equal('/img/icons/s2-icon-edit-20-n.svg#icon');
+      editButton().click();
+      expect(opened).to.deep.equal([{ section: 'tools', id: 'edit-block' }]);
+      expect(toolbar.view.state.selection).to.equal(selection);
+    });
+
+    it('hides the action for multi-only, unconfigured, or empty editor settings', async () => {
+      for (const name of ['cards', 'unknown', 'empty']) {
+        await selectBlock(name);
+        expect(editButton()).to.be.null;
+      }
+    });
+
+    it('clears the previous editor immediately when switching blocks', async () => {
+      await selectBlock('hero-banner');
+      toolbar.show('cards');
+      await toolbar.updateComplete;
+      expect(editButton()).to.be.null;
+      toolbar._onEditBlock();
+      expect(opened).to.deep.equal([]);
+    });
+
+    it('does not expose the action in a read-only document', async () => {
+      toolbar.view = { editable: false, state: { selection: { from: 7 } } };
+      await selectBlock('hero-banner');
+      expect(toolbar._blockEditor).to.equal('edit-block');
+      expect(editButton()).to.be.null;
+      toolbar._onEditBlock();
+      expect(opened).to.deep.equal([]);
+    });
+
+    it('ignores a late editor response after selecting another block', async () => {
+      await toolbar.updateComplete;
+      let resolve;
+      const response = new Promise((done) => { resolve = done; });
+      fetchStub.callsFake(() => response);
+      toolbar._blockName = 'hero-banner';
+      const pending = toolbar._loadBlockEditor('hero-banner');
+      toolbar._blockName = 'cards';
+      resolve(new Response(JSON.stringify({ editor: { data: [{ block: 'hero-banner', property: 'editor=edit-block' }] } })));
+      await pending;
+      expect(toolbar._blockEditor).to.be.null;
+    });
   });
 
   it('opens the comments composer for the block when the comment button is clicked', async () => {
