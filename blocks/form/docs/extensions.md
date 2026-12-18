@@ -26,7 +26,7 @@ Unknown `experience` values fall back to the tools panel, so a typo never hides 
 
 ### Views in the header
 
-The header shows **Content**, then the tabs the author pinned. **JSON Preview** is built in. Nothing is pinned by default: the author pins tabs from the **Views** picker at the end of the header, which works like the **Panels** picker of the tools panel, with a check after each pinned view. The choice is remembered per org and site. The picker lists every view offered for the document's schema; pinning one also opens it.
+The header shows **Editor**, then the tabs the author pinned. **JSON Preview** is built in. Nothing is pinned by default, and while nothing is pinned the header shows **Editor** as a plain title rather than a lone tab: the author pins tabs from the **Views** picker at the end of the header, which works like the **Panels** picker of the tools panel, with a check after each pinned view. The choice is remembered per org and site. The picker lists every view offered for the document's schema; pinning one also opens it.
 
 - A `group` tab is labelled with its active member: the view on screen, otherwise the last one picked, otherwise the first. Its menu button switches members. Pinning applies to the whole group; each member keeps its own split or full layout. A group with one member is a plain tab.
 - A view shown next to the fields has the split icon before its label, on its tab and in its group menu. Each pane scrolls on its own. A `full-view` view has no icon and fills the editor.
@@ -77,7 +77,7 @@ Both are requests: `{ action, requestId, details }`, answered with `{ action: 's
 
 | Action | `details` | Effect |
 |---|---|---|
-| `setSelection` | `{ pointer, path? }` | Selects the field or group, scrolls to it and focuses it. In a `full-view` view the editor first switches to **Content** |
+| `setSelection` | `{ pointer, path? }` | Selects the field or group, scrolls to it and focuses it. In a `full-view` view the editor first switches to **Editor** |
 | `setValue` | `{ pointer, value, expected?, path? }` | Writes a leaf field, as if the author typed it |
 
 `setValue` writes strings, numbers, integers, booleans, enum values and assets (`{ src, alt? }`); `null` or `''` clears the field. The author's pending typing in that field is applied first. With `expected`, the write is refused when the field no longer holds that value, and the answer carries the current one, so the extension can show it instead of overwriting the author. The write is an unsaved edit: the editor saves it as usual, and live data reports it with `source: 'self'`.

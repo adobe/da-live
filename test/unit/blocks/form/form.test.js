@@ -195,7 +195,8 @@ describe('ew-form-editor', () => {
     it('offers JSON Preview from the Views picker, unpinned by default', async () => {
       await mountReady();
       await mountSwitch();
-      expect(labels()).to.deep.equal(['Content']);
+      expect(labels()).to.deep.equal([]);
+      expect(control.querySelector('.form-view-title').textContent).to.equal('Editor');
       expect(nxPicker().hasAttribute('multiple')).to.equal(true);
       expect(nxPicker().labelOverride).to.equal('Views');
       expect(nxPicker().getAttribute('placement')).to.equal('below-end');
@@ -208,7 +209,7 @@ describe('ew-form-editor', () => {
       await mountSwitch();
       pick('json', true);
       await settle(form);
-      expect(labels()).to.deep.equal(['Content', 'JSON Preview']);
+      expect(labels()).to.deep.equal(['Editor', 'JSON Preview']);
       expect(nxPicker().values).to.deep.equal(['json']);
       expect(form._view).to.equal(VIEW.JSON);
       expect(JSON.parse(window.localStorage.getItem('ew-form-views:adobe/demo')).pinned)
@@ -216,7 +217,7 @@ describe('ew-form-editor', () => {
 
       pick('json', false);
       await settle(form);
-      expect(labels()).to.deep.equal(['Content']);
+      expect(labels()).to.deep.equal([]);
       expect(form._view).to.equal(VIEW.CONTENT);
     });
 
@@ -325,7 +326,7 @@ describe('ew-form-editor', () => {
       await settle(ready);
       const segments = [...control.querySelectorAll('.form-view-segment:not(.form-view-menu-trigger)')];
       expect(segments.map((b) => [b.textContent.trim(), !!b.querySelector('svg')]))
-        .to.deep.equal([['Content', false], ['Kiosk', true], ['Report', false]]);
+        .to.deep.equal([['Editor', false], ['Kiosk', true], ['Report', false]]);
       const items = [...control.querySelectorAll('[role="menuitemradio"]')];
       expect(items.map((item) => !!item.querySelector('svg'))).to.deep.equal([true, true]);
     });
@@ -368,25 +369,30 @@ describe('ew-form-editor', () => {
       expect(ready._view).to.equal(VIEW.CONTENT);
     });
 
-    it('is disabled until a document is ready and resets when the form leaves', async () => {
+    it('shows only the Editor title while a document loads and when the form leaves', async () => {
+      const title = () => control.querySelector('.form-view-title')?.textContent;
       const form = makeForm();
       form._context = { status: 'loading', schemas: {} };
       await form.updateComplete;
-      const buttons = await mountSwitch();
-      expect(buttons.every((button) => button.disabled)).to.equal(true);
+      await mountSwitch();
       formEvents.viewRequest.emit(VIEW.JSON);
       expect(form._view).to.equal(VIEW.CONTENT);
 
       form._context = { status: 'ready' };
-      await form.updateComplete;
-      await control.updateComplete;
-      expect(buttons.some((button) => button.disabled)).to.equal(false);
+      formEvents.viewRequest.emit({ pin: 'json' });
+      await settle(form);
+      expect(labels()).to.deep.equal(['Editor', 'JSON Preview']);
 
+      form._context = { status: 'loading', schemas: {} };
+      await settle(form);
+      expect(title()).to.equal('Editor');
+
+      form._context = { status: 'ready' };
+      await settle(form);
       formEvents.viewRequest.emit(VIEW.JSON);
       form.remove();
       await control.updateComplete;
-      expect(buttons[0].getAttribute('aria-pressed')).to.equal('true');
-      expect(buttons[0].disabled).to.equal(true);
+      expect(title()).to.equal('Editor');
     });
 
     it('shows the JSON next to the fields and stacks them on narrow screens', async () => {

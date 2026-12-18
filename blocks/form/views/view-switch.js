@@ -26,7 +26,7 @@ let instances = 0;
 const viewLabel = (label, split) => html`${split ? SPLIT_ICON : nothing}${label}`;
 
 /**
- * The header control that switches the editor view: Content, then the tabs the author pinned
+ * The header control that switches the editor view: Editor, then the tabs the author pinned
  * from the Views picker. Views sharing a group share one tab, whose caret menu picks the view.
  * A view shown next to the fields has the split icon before its label.
  */
@@ -175,7 +175,7 @@ class ViewSwitch extends LitElement {
       aria-pressed=${String(current === view)}
       title=${title ?? nothing}
       @click=${() => formEvents.viewRequest.emit(view)}
-    >${viewLabel(label, split)}</button>`;
+    >${split ? SPLIT_ICON : nothing}<span class="form-view-text" data-text=${label}>${label}</span></button>`;
   }
 
   /** A tab of one view, or of a group with a caret menu that picks the group's view. */
@@ -198,10 +198,12 @@ class ViewSwitch extends LitElement {
   }
 
   render() {
-    const tabs = this._state?.tabs ?? [];
+    const tabs = (this._state?.tabs ?? []).filter((tab) => tab.pinned);
+    // With no other view to switch to, Editor is a plain title rather than a lone button.
+    if (!tabs.length) return html`<span class="form-view-title">Editor</span>`;
     return html`<div class="form-view-switch" role="group" aria-label="Editor view">
-      ${this._renderSegment({ view: VIEW.CONTENT, label: 'Content' })}
-      ${tabs.filter((tab) => tab.pinned).map((tab) => this._renderTab(tab))}
+      ${this._renderSegment({ view: VIEW.CONTENT, label: 'Editor' })}
+      ${tabs.map((tab) => this._renderTab(tab))}
     </div>`;
   }
 }

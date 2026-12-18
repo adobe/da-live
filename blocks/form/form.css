@@ -72,6 +72,16 @@ aside.panel[data-position='before'] nx-chat {
   min-width: 0;
 }
 
+/* Editor alone: a title in the place of the switch, with the same text as its tabs. */
+.form-view-title {
+  display: inline-flex;
+  align-items: center;
+  min-height: 32px;
+  font-size: var(--s2-body-size-xs, 12px);
+  font-weight: 700;
+  color: var(--s2-gray-800);
+}
+
 /* The view switch, styled like canvas's segmented header control. */
 .form-view-switch {
   display: inline-flex;
@@ -96,6 +106,24 @@ aside.panel[data-position='before'] nx-chat {
   background: transparent;
   white-space: nowrap;
   cursor: pointer;
+}
+
+/* A hidden bold copy of the label keeps the tab as wide as when it is selected, so selecting a
+   tab never moves the others. */
+.form-view-text {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.form-view-text::after {
+  content: attr(data-text) / '';
+  height: 0;
+  overflow: hidden;
+  visibility: hidden;
+  font-weight: 700;
+  pointer-events: none;
+  user-select: none;
 }
 
 .form-view-segment svg {
