@@ -38,6 +38,7 @@ import mediaBusImage from './prose-plugins/mediaBusImage.js';
 import { MESSAGE_TYPES } from '../utils/quick-edit-messages.js';
 import { canvasBus } from '../utils/canvas-bus.js';
 import { createEditorComments } from './utils/editor-comments.js';
+import { createScrollSync } from '../ew-editor-split/scroll-sync.js';
 
 // Maps ew-page-outline's default-content `kind` to the PM node type(s) it can back,
 // so a matching node at proseIndex can be selected as a whole (see _scrollDocToProseIndex).
@@ -93,6 +94,8 @@ export class EwEditorDoc extends LitElement {
   }
 
   _clearControllerPort() {
+    this._scrollSync?.destroy();
+    this._scrollSync = undefined;
     const port = this._controllerCtx?.port;
     if (port) {
       port.onmessage = null;
@@ -310,8 +313,19 @@ export class EwEditorDoc extends LitElement {
       getToken: async () => (await loadIms())?.accessToken?.token ?? null,
     };
     wireQuickEditControllerPort(this._controllerCtx);
+    this._scrollSync = createScrollSync({
+      view,
+      port: this.quickEditPort,
+      root: this.shadowRoot,
+      getScroller: () => this.shadowRoot?.querySelector('.ew-editor-doc'),
+    });
+    this._syncScrollActive();
 
     this._comments.setupIframeBridge();
+  }
+
+  _syncScrollActive() {
+    this._scrollSync?.setActive(this._editorView === 'split' && !this._blockEditMode);
   }
 
   /** The doc surface owns the toolbar only while the ProseMirror DOM holds focus. */
@@ -504,6 +518,7 @@ export class EwEditorDoc extends LitElement {
     this._unsubscribeEditorActive = canvasBus.editorViewState.subscribe(({ view }) => {
       this._editorView = view;
       this.hidden = view === 'layout';
+      this._syncScrollActive();
     });
     this._unsubscribeWysiwygPortReady = canvasBus.wysiwygPortReady.subscribe(
       ({ port, iframe } = {}) => {
@@ -559,6 +574,7 @@ export class EwEditorDoc extends LitElement {
     setBlockFocus(view, pos);
     this._blockEditName = getTableBlockName(node);
     this._blockEditMode = true;
+    this._syncScrollActive();
     // Suppress controller redecoration so it can't rebuild the iframe DOM mid-edit.
     if (this._controllerCtx) this._controllerCtx.suppressRerender = true;
     // Un-hide the (layout-hidden) host, but collapse its box via `:host(.block-edit)`
@@ -593,6 +609,7 @@ export class EwEditorDoc extends LitElement {
     if (!this._blockEditMode) return;
     this._blockEditMode = false;
     this._blockEditName = undefined;
+    this._syncScrollActive();
     this.classList.remove('block-edit');
     this.hidden = this._editorView === 'layout';
     if (this._onBlockEditKeydown) {
