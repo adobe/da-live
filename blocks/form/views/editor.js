@@ -15,6 +15,23 @@ import { NAV_ORIGIN } from '../events.js';
 
 const { loadStyle } = await import(`${getNx2()}/utils/utils.js`);
 
+const FOCUSABLE = 'input:not([type=hidden]), textarea, select, button, [contenteditable="true"], [tabindex]:not([tabindex="-1"])';
+
+/**
+ * Finds the first enabled control of an element, looking into shadow roots.
+ * @param {Element} element The field or group.
+ * @returns {HTMLElement|null} The control, or null.
+ */
+function firstFocusable(element) {
+  if (element.matches(FOCUSABLE) && !element.disabled) return element;
+  const children = [...(element.shadowRoot?.children ?? []), ...element.children];
+  for (const child of children) {
+    const found = firstFocusable(child);
+    if (found) return found;
+  }
+  return null;
+}
+
 /** The stylesheet of the editor, adopted by its shadow root. */
 const style = await loadStyle(import.meta.url);
 
@@ -148,7 +165,7 @@ class Editor extends LitElement {
 
   /** Drops pending saves and the document listeners when the editor leaves the page. */
   disconnectedCallback() {
-    this._inputTimers.forEach((id) => clearTimeout(id));
+    this._inputTimers.forEach(({ id }) => clearTimeout(id));
     this._inputTimers.clear();
     document.removeEventListener('click', this._onDocumentClick);
     document.removeEventListener('keydown', this._onDocumentKeydown);
@@ -182,16 +199,33 @@ class Editor extends LitElement {
     if (!nextPointer || nextSequence === previousSequence) {
       return;
     }
-    if (nextOrigin !== NAV_ORIGIN.OUTLINE) {
-      return;
+    if (nextOrigin === NAV_ORIGIN.OUTLINE) {
+      this._scrollTo(nextPointer);
+    } else if (nextOrigin === NAV_ORIGIN.EXTENSION) {
+      this._focus(this._scrollTo(nextPointer));
     }
+  }
 
-    this._scrollTo(nextPointer);
+  /**
+   * Focuses the first control of a field or group without moving the selection to the group
+   * around it, so an extension's selection stays on the exact field.
+   * @param {Element} [element] The field or group.
+   */
+  _focus(element) {
+    const control = element && firstFocusable(element);
+    if (!control) return;
+    this._revealing = true;
+    try {
+      control.focus({ preventScroll: true });
+    } finally {
+      this._revealing = false;
+    }
   }
 
   /**
    * Scrolls the field of a pointer into view, if it is rendered.
    * @param {string} pointer The JSON pointer of the field.
+   * @returns {Element|null} The field, or null when it is not rendered.
    */
   _scrollTo(pointer) {
     const escapedPointer = typeof CSS !== 'undefined' && typeof CSS.escape === 'function'
@@ -199,6 +233,7 @@ class Editor extends LitElement {
       : pointer.replace(/"/g, '\\"');
     const element = this.shadowRoot?.querySelector(`[data-pointer="${escapedPointer}"]`);
     element?.scrollIntoView({ block: 'start', behavior: 'auto' });
+    return element ?? null;
   }
 
   /**
@@ -219,6 +254,7 @@ class Editor extends LitElement {
    */
   _onGroupActivate(pointer, event) {
     event.stopPropagation();
+    if (this._revealing) return;
     this._select(pointer);
   }
 
@@ -238,10 +274,26 @@ class Editor extends LitElement {
    */
   _mutateDebounced(pointer, mutation) {
     this._cancelDebounced(pointer);
-    this._inputTimers.set(pointer, setTimeout(() => {
+    const run = () => {
       this._inputTimers.delete(pointer);
       this._mutate(mutation);
-    }, DEBOUNCE_DELAY_MILLISECONDS));
+    };
+    this._inputTimers.set(pointer, { id: setTimeout(run, DEBOUNCE_DELAY_MILLISECONDS), run });
+  }
+
+  /**
+   * Applies the author's pending typing now instead of when typing pauses, so what the author
+   * typed is part of the document before something else reads or writes it.
+   * @param {string} [pointer] The JSON pointer of the field; all fields when left out.
+   */
+  flushPendingInput(pointer) {
+    const pending = pointer === undefined
+      ? [...this._inputTimers.values()]
+      : [this._inputTimers.get(pointer)].filter(Boolean);
+    pending.forEach(({ id, run }) => {
+      clearTimeout(id);
+      run();
+    });
   }
 
   /**
@@ -249,7 +301,7 @@ class Editor extends LitElement {
    * @param {string} pointer The JSON pointer of the field.
    */
   _cancelDebounced(pointer) {
-    clearTimeout(this._inputTimers.get(pointer));
+    clearTimeout(this._inputTimers.get(pointer)?.id);
     this._inputTimers.delete(pointer);
   }
 

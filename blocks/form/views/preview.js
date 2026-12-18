@@ -68,7 +68,6 @@ class Preview extends LitElement {
   render() {
     return html`
       <div class="vis-wrapper is-visible">
-        <p class="ew-form-preview-title">Preview</p>
         <pre><code class="language-json"></code></pre>
       </div>
     `;

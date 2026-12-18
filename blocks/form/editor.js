@@ -8,10 +8,16 @@ import { checkHelix6 } from './utils/da-api.js';
 import { syncDeliveryUrlMetas } from './utils/delivery-metas.js';
 import { attachPersistence, htmlSerializer, serializeJson } from './utils/persistence.js';
 import { loadPreviewOrigin } from './utils/preview.js';
+import { fetchFormExtensions, isView } from './utils/extensions-config.js';
+import {
+  MODE, documentViews, emptyPrefs, loadViewPrefs, pickView, pinTab, saveViewPrefs,
+  tabKey, viewMode, viewTabs,
+} from './utils/views.js';
+import { SPLIT, loadSplit, saveSplit, splitAfterKey, splitAtPointer } from './utils/split.js';
 import { detailsFromContext } from './utils/source.js';
 import { addRecentFile } from '../shared/recent-files.js';
-import { isJsonPreviewEnabled } from './utils/config.js';
-import { NAV_ORIGIN, formEvents } from './events.js';
+import { NAV_ORIGIN, VIEW, formEvents } from './events.js';
+import { fieldValue, isLeafField, sameValue } from './utils/field-value.js';
 
 import './views/editor.js';
 import './views/preview.js';
@@ -85,11 +91,145 @@ class Form extends LitElement {
     _state: { state: true },
     _navigation: { state: true },
     _pendingSchemaId: { state: true },
-    _previewEnabled: { state: true },
 
     _assetSources: { state: true },
     _previewOrigin: { state: true },
+    _view: { state: true },
+    _extensions: { state: true },
+    _prefs: { state: true },
+    _split: { state: true },
   };
+
+  constructor() {
+    super();
+    this._view = VIEW.CONTENT;
+    this._extensions = [];
+    this._prefs = emptyPrefs();
+    this._split = loadSplit();
+  }
+
+  /** The views of the document, see `documentViews`; none until a document is ready. */
+  _views() {
+    if (this._context?.status !== 'ready') return [];
+    return documentViews(this._extensions, this._context.schemaName);
+  }
+
+  /** The view on screen besides Content, if any. */
+  _currentView() {
+    return this._views().find((view) => view.id === this._view);
+  }
+
+  /**
+   * Handles a request of the header: a view id to show, or `{ pin, pinned }` to pin or unpin a
+   * tab. Ignored until a document is ready.
+   * @param {string|{ pin?: string, pinned?: boolean }} request The request.
+   */
+  _onViewRequest = (request) => {
+    if (this._context?.status !== 'ready') return;
+    if (typeof request === 'string') this._setView(request);
+    else if (request?.pin) this._pin(request.pin, request.pinned !== false);
+  };
+
+  /**
+   * Shows the fields alone or a view. The fields stay mounted, so switching keeps the engine,
+   * the unsaved state and the scroll. A view of a group becomes the group's active member.
+   * @param {string} id `VIEW.CONTENT` or the id of one of the document's views.
+   */
+  _setView(id) {
+    if (id === VIEW.CONTENT) {
+      this._view = id;
+      return;
+    }
+    const view = this._views().find((v) => v.id === id);
+    if (!view) return;
+    this._savePrefs(pickView(this._prefs, view));
+    this._view = id;
+  }
+
+  /** Pins or unpins a tab; unpinning the tab on screen goes back to Content. */
+  _pin(key, pinned) {
+    const views = this._views();
+    if (!views.some((view) => tabKey(view) === key)) return;
+    this._savePrefs(pinTab(this._prefs, key, pinned));
+    const current = views.find((view) => view.id === this._view);
+    if (!pinned && current && tabKey(current) === key) this._view = VIEW.CONTENT;
+  }
+
+  _savePrefs(prefs) {
+    if (prefs === this._prefs) return;
+    this._prefs = prefs;
+    saveViewPrefs({ org: this.ctx?.org, site: this.ctx?.repo }, prefs);
+  }
+
+  /**
+   * Resizes the split view while the author drags the separator. Pointer capture keeps the
+   * drag on the separator even over the preview frame, which would otherwise take the events.
+   * @param {PointerEvent} event The press on the separator.
+   */
+  _onSplitPointerDown = (event) => {
+    if (event.button !== 0) return;
+    event.preventDefault();
+    const handle = event.currentTarget;
+    const workspace = handle.parentElement;
+    const rect = workspace.getBoundingClientRect();
+    handle.setPointerCapture(event.pointerId);
+    workspace.toggleAttribute('data-resizing', true);
+    const move = (e) => { this._split = splitAtPointer(e.clientX, rect); };
+    handle.addEventListener('pointermove', move);
+    handle.addEventListener('lostpointercapture', () => {
+      handle.removeEventListener('pointermove', move);
+      workspace.removeAttribute('data-resizing');
+      saveSplit(this._split);
+    }, { once: true });
+  };
+
+  /** Resizes the split view with the arrow keys, Home and End; Enter restores half and half. */
+  _onSplitKeyDown = (event) => {
+    const split = splitAfterKey(event.key, this._split);
+    if (split === null) return;
+    event.preventDefault();
+    this._split = split;
+    saveSplit(split);
+  };
+
+  _onSplitReset = () => {
+    this._split = SPLIT.initial;
+    saveSplit(SPLIT.initial);
+  };
+
+  /** The site whose extensions are loaded, so the result of an older site is ignored. */
+  _extensionsKey = null;
+
+  /** Connects a view extension, see `connectFormExtension`; loaded with the first view. */
+  _connect = null;
+
+  /**
+   * Loads the site's extensions and the author's view preferences for the site. The header
+   * offers the extensions with the `split-view` or `full-view` experience as views.
+   * @param {{ org: string, repo: string }} ctx The editor context.
+   */
+  async _loadExtensions({ org, repo } = {}) {
+    const key = `${org}/${repo}`;
+    if (key === this._extensionsKey) return;
+    this._extensionsKey = key;
+    this._prefs = loadViewPrefs({ org, site: repo });
+    this._extensions = [];
+    let extensions = [];
+    try {
+      extensions = (await fetchFormExtensions({ org, site: repo })).filter(isView);
+      if (extensions.length) {
+        const [{ connectFormExtension }] = await Promise.all([
+          import('./tool-panel/extensions.js'),
+          import('../shared/extensions/ew-panel-extension.js'),
+        ]);
+        this._connect = connectFormExtension;
+      }
+    } catch {
+      extensions = [];
+    }
+    if (key !== this._extensionsKey) return;
+    this._extensions = extensions;
+  }
 
   // Reactive properties (declared in static properties) must NOT have class-
   // field initializers — they would shadow Lit's reactive setter. See
@@ -115,6 +255,15 @@ class Form extends LitElement {
 
   /** Stops the subscription to jump requests of the outline. */
   _unsubscribeJump = null;
+
+  /** Stops the subscription to the value writes of extensions. */
+  _unsubscribeValue = null;
+
+  /** Stops the subscription to the flush requests of extensions. */
+  _unsubscribeFlush = null;
+
+  /** Stops the subscription to view requests of the header. */
+  _unsubscribeView = null;
 
   /**
    * Re-renders on every engine state change. The engine has a single onChange slot, used
@@ -148,13 +297,86 @@ class Form extends LitElement {
     };
   };
 
+  /**
+   * Reveals a field the outline or an extension asked for. An extension's request is answered
+   * through `reply`: the field must exist in the open document. A view that hides the fields
+   * makes room for them: a view that fills the editor goes back to Content.
+   * @param {{ pointer: string, origin?: string, reply?: (result: object) => void }} request
+   */
+  _onJumpRequest = ({ pointer, origin = NAV_ORIGIN.OUTLINE, reply }) => {
+    if (origin !== NAV_ORIGIN.EXTENSION) {
+      this._onSelect(pointer, origin);
+      return;
+    }
+    if (this._context?.status !== 'ready' || !this._state) {
+      reply?.({ ok: false, error: 'not-open' });
+      return;
+    }
+    if (!this._state.model?.byPointer?.[pointer]) {
+      reply?.({ ok: false, error: 'not-found' });
+      return;
+    }
+    const view = this._currentView();
+    if (view && viewMode(view) === MODE.FULL) this._view = VIEW.CONTENT;
+    this._onSelect(pointer, origin);
+    reply?.({ ok: true });
+  };
+
+  /**
+   * Writes an extension's value into one field, as the author's input would: unsaved, then
+   * saved by the persistence. The author's pending typing in the field is applied first, so
+   * `expected` is checked against what the author sees and never silently overwritten.
+   * @param {{ pointer: string, value: unknown, expected?: unknown, reply: Function }} request
+   */
+  _onValueRequest = ({ pointer, value, reply, ...rest }) => {
+    const answer = (result) => reply?.(result);
+    if (this._context?.status !== 'ready' || !this._editor) {
+      answer({ ok: false, error: 'not-open' });
+      return;
+    }
+    this.shadowRoot?.querySelector('ew-form-fields')?.flushPendingInput?.(pointer);
+    const node = this._editor.getState().model?.byPointer?.[pointer];
+    if (!node) {
+      answer({ ok: false, error: 'not-found' });
+      return;
+    }
+    if (!isLeafField(node)) {
+      answer({ ok: false, error: 'unsupported' });
+      return;
+    }
+    if (node.readonly) {
+      answer({ ok: false, error: 'readonly' });
+      return;
+    }
+    const next = fieldValue(node, value);
+    if (next.error) {
+      answer({ ok: false, error: next.error });
+      return;
+    }
+    if ('expected' in rest && !sameValue(rest.expected, node.value)) {
+      answer({ ok: false, error: 'conflict', value: node.value ?? null });
+      return;
+    }
+    if (!sameValue(next.value, node.value)) this._editor.setField(pointer, next.value);
+    answer({ ok: true, document: this._editor.getState().document });
+  };
+
+  /**
+   * Applies the author's pending typing to the document, so it is saved before the form loads
+   * another document or the page leaves.
+   */
+  _flushInput = () => {
+    this.shadowRoot?.querySelector('ew-form-fields')?.flushPendingInput?.();
+  };
+
   /** Adopts the form stylesheet once the shadow root exists. */
   connectedCallback() {
     super.connectedCallback();
     this.shadowRoot.adoptedStyleSheets = [style];
-    this._unsubscribeJump = formEvents.jumpRequest.subscribe(({ pointer }) => {
-      this._onSelect(pointer, NAV_ORIGIN.OUTLINE);
-    });
+    this._unsubscribeJump = formEvents.jumpRequest.subscribe(this._onJumpRequest);
+    this._unsubscribeValue = formEvents.valueRequest.subscribe(this._onValueRequest);
+    this._unsubscribeFlush = formEvents.flushRequest.subscribe(this._flushInput);
+    this._unsubscribeView = formEvents.viewRequest.subscribe(this._onViewRequest);
   }
 
   /** Stops routing and saving when the form leaves the page. */
@@ -163,10 +385,17 @@ class Form extends LitElement {
     this._unsubscribe = null;
     this._unsubscribeJump?.();
     this._unsubscribeJump = null;
+    this._unsubscribeValue?.();
+    this._unsubscribeValue = null;
+    this._unsubscribeFlush?.();
+    this._unsubscribeFlush = null;
+    this._unsubscribeView?.();
+    this._unsubscribeView = null;
     this._persistence?.detach();
     this._persistence = null;
     syncDeliveryUrlMetas(false);
     formEvents.formState.emit(null);
+    formEvents.viewState.emit({ view: VIEW.CONTENT, ready: false });
     super.disconnectedCallback();
   }
 
@@ -185,6 +414,17 @@ class Form extends LitElement {
   }
 
   /**
+   * Leaves a view the document does not have, for example after navigating to a document of
+   * another schema or to another site.
+   * @param {Map<string, unknown>} changedProperties The properties that changed.
+   */
+  willUpdate(changedProperties) {
+    if (!['_context', '_extensions'].some((key) => changedProperties.has(key))) return;
+    if (this._view === VIEW.CONTENT || this._context?.status !== 'ready') return;
+    if (!this._currentView()) this._view = VIEW.CONTENT;
+  }
+
+  /**
    * Loads the document whenever the editor context changes and broadcasts the state and
    * selection to the outline.
    * @param {Map<string, unknown>} changedProperties The properties that changed, with their
@@ -193,6 +433,7 @@ class Form extends LitElement {
   updated(changedProperties) {
     if (changedProperties.has('ctx')) {
       this._loadContext();
+      if (this.ctx) this._loadExtensions(this.ctx);
     }
     // The outline in the tools panel lives outside this element's tree.
     if (changedProperties.has('_state')) {
@@ -200,6 +441,19 @@ class Form extends LitElement {
     }
     if (changedProperties.has('_navigation')) {
       formEvents.selectionState.emit(this._navigation);
+    }
+    // An update still pending when the form leaves must not undo the reset of the header.
+    const viewChanged = ['_view', '_context', '_extensions', '_prefs']
+      .some((key) => changedProperties.has(key));
+    if (viewChanged && this.isConnected) {
+      const views = this._views();
+      const current = views.find((view) => view.id === this._view);
+      formEvents.viewState.emit({
+        view: this._view,
+        ready: this._context?.status === 'ready',
+        tabs: viewTabs(views, this._prefs, this._view),
+        mode: viewMode(current),
+      });
     }
   }
 
@@ -260,6 +514,8 @@ class Form extends LitElement {
    * @returns {Promise<void>} Settles once the document and its asset sources are loaded.
    */
   async _loadContext() {
+    // The fields still hold the previous document's engine, so its typing saves there.
+    this._flushInput();
     this._loadVersion += 1;
     const version = this._loadVersion;
     this._pendingSchemaId = '';
@@ -295,15 +551,11 @@ class Form extends LitElement {
 
     this._context = { status: 'loading', schemas: {} };
 
-    const [context, previewEnabled] = await Promise.all([
-      loadFormContext({ details: this._details }),
-      isJsonPreviewEnabled({ org: this.ctx.org, site: this.ctx.repo }),
-    ]);
+    const context = await loadFormContext({ details: this._details });
     if (version !== this._loadVersion) {
       return;
     }
 
-    this._previewEnabled = previewEnabled;
     this._context = context;
     if (context.status === 'ready') {
       this._start({ schema: context.schema, json: context.json });
@@ -567,7 +819,7 @@ class Form extends LitElement {
   }
 
   /**
-   * Renders the editor and the optional preview of a started document.
+   * Renders the editor of a started document, with the view on screen next to it or alone.
    * @returns {import('da-lit').TemplateResult|typeof nothing} The form, a message when the
    *   document has no structured content, or nothing before the engine starts.
    */
@@ -585,20 +837,47 @@ class Form extends LitElement {
       );
     }
 
-    const showPreview = this._previewEnabled !== false;
+    const view = this._currentView();
+    const mode = viewMode(view);
+    let side = nothing;
+    if (view?.id === VIEW.JSON) {
+      side = html`<section class="ew-form-side-pane ew-form-json-pane" aria-label=${view.label}>
+        <ew-form-preview .state=${this._state}></ew-form-preview>
+      </section>`;
+    } else if (view) {
+      side = html`<section class="ew-form-side-pane ew-form-extension-pane"
+        aria-label=${view.label}>
+        <ew-panel-extension .extension=${view.ext} .connect=${this._connect}>
+        </ew-panel-extension>
+      </section>`;
+    }
 
+    // The view keeps its place in the template between full and split, so its frame never
+    // reloads when the author toggles Split.
     return html`
-      <div class="ew-form-wrapper">
-        <div class="ew-form-pane ${showPreview ? 'ew-form-pane-with-preview' : ''}">
-          <ew-form-fields
-            .editor=${this._editor}
-            .state=${this._state}
-            .nav=${this._navigation}
-            .onSelect=${this._onSelect}
-            .assetSources=${this._assetSources}
-            .previewOrigin=${this._previewOrigin}
-          ></ew-form-fields>
-          ${showPreview ? html`<ew-form-preview .state=${this._state}></ew-form-preview>` : nothing}
+      <div class="ew-form-workspace" data-mode=${mode}
+        style=${mode === MODE.SPLIT ? `--ew-form-split: ${this._split}%` : ''}>
+        ${side}
+        ${mode === MODE.SPLIT ? html`<div class="ew-form-split-handle" role="separator"
+          tabindex="0" aria-orientation="vertical" aria-label=${`Resize ${view.label}`}
+          aria-valuemin=${SPLIT.min} aria-valuemax=${SPLIT.max} aria-valuenow=${this._split}
+          aria-valuetext=${`${view.label} ${this._split}% wide`}
+          title="Drag to resize, double-click to reset"
+          @pointerdown=${this._onSplitPointerDown} @keydown=${this._onSplitKeyDown}
+          @dblclick=${this._onSplitReset}></div>` : nothing}
+        <div class="ew-form-content" ?hidden=${mode === MODE.FULL}>
+          <div class="ew-form-wrapper">
+            <div class="ew-form-pane">
+              <ew-form-fields
+                .editor=${this._editor}
+                .state=${this._state}
+                .nav=${this._navigation}
+                .onSelect=${this._onSelect}
+                .assetSources=${this._assetSources}
+                .previewOrigin=${this._previewOrigin}
+              ></ew-form-fields>
+            </div>
+          </div>
         </div>
       </div>
     `;

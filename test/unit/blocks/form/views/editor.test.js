@@ -398,6 +398,46 @@ describe('ew-form-fields outline jumps', () => {
   it('leaves the scroll alone for selections made in the editor', async () => {
     expect(await scrolledBy(NAV_ORIGIN.EDITOR)).to.equal(false);
   });
+
+  it('scrolls to and focuses the field an extension selects, keeping the selection on it', async () => {
+    const editor = await mountEditor(groupRoot());
+    const selected = [];
+    editor.onSelect = (pointer) => selected.push(pointer);
+    const field = editor.shadowRoot.querySelector('[data-pointer="/data/hero/heading"]');
+    let scrolled = false;
+    field.scrollIntoView = () => { scrolled = true; };
+    editor.nav = { pointer: '/data/hero/heading', origin: NAV_ORIGIN.EXTENSION, seq: 1 };
+    await editor.updateComplete;
+
+    expect(scrolled).to.equal(true);
+    expect(field.shadowRoot.activeElement ?? field.shadowRoot.querySelector('input')).to.exist;
+    expect(editor.shadowRoot.activeElement).to.equal(field);
+    expect(selected).to.deep.equal([]);
+    editor.remove();
+  });
+});
+
+describe('ew-form-fields pending input', () => {
+  it('applies pending typing at once, for one field or all of them', async () => {
+    const root = objectRoot([
+      { kind: 'string', pointer: '/data/a', label: 'A', value: '' },
+      { kind: 'string', pointer: '/data/b', label: 'B', value: '' },
+    ]);
+    const editor = await mountEditor(root);
+    const written = [];
+    editor.editor = { setField: (pointer, value) => written.push([pointer, value]) };
+    const [a, b] = root.children;
+    editor._onTextInput(a, { target: { value: 'one' } });
+    editor._onTextInput(b, { target: { value: 'two' } });
+
+    editor.flushPendingInput('/data/b');
+    expect(written).to.deep.equal([['/data/b', 'two']]);
+    editor.flushPendingInput('/data/b');
+    editor.flushPendingInput();
+    expect(written).to.deep.equal([['/data/b', 'two'], ['/data/a', 'one']]);
+    expect(editor._inputTimers.size).to.equal(0);
+    editor.remove();
+  });
 });
 
 describe('ew-form-fields schema issues', () => {

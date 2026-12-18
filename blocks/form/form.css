@@ -59,8 +59,224 @@ aside.panel[data-position='before'] nx-chat {
 .form-header-start,
 .form-header-end {
   display: flex;
+  flex: 1;
   align-items: center;
   gap: 4px;
+}
+
+.form-header-end {
+  justify-content: flex-end;
+}
+
+.form-header-center {
+  min-width: 0;
+}
+
+/* Editor alone: a title in the place of the switch, with the same text as its tabs. */
+.form-view-title {
+  display: inline-flex;
+  align-items: center;
+  min-height: 32px;
+  font-size: var(--s2-body-size-xs, 12px);
+  font-weight: 700;
+  color: var(--s2-gray-800);
+}
+
+/* The view switch, styled like canvas's segmented header control. */
+.form-view-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s2-spacing-50, 4px);
+  padding: var(--s2-spacing-50, 4px);
+  border-radius: var(--s2-corner-radius-400, 6px);
+  background: var(--s2-gray-100);
+}
+
+.form-view-segment {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 24px;
+  padding: 0 9px;
+  border: none;
+  border-radius: var(--s2-corner-radius-400, 6px);
+  font: inherit;
+  font-size: var(--s2-body-size-xs, 12px);
+  color: var(--s2-gray-800);
+  background: transparent;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+/* A hidden bold copy of the label keeps the tab as wide as when it is selected, so selecting a
+   tab never moves the others. */
+.form-view-text {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.form-view-text::after {
+  content: attr(data-text) / '';
+  height: 0;
+  overflow: hidden;
+  visibility: hidden;
+  font-weight: 700;
+  pointer-events: none;
+  user-select: none;
+}
+
+.form-view-segment svg {
+  width: 16px;
+  height: 16px;
+}
+
+.form-view-segment[aria-pressed='true'] {
+  background: var(--s2-gray-25);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 15%);
+  font-weight: 700;
+}
+
+.form-view-segment:focus-visible {
+  outline: 2px solid var(--s2-blue-900);
+  outline-offset: 2px;
+}
+
+.form-view-segment:is(:disabled, [aria-disabled='true']) {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.form-view-segment:hover:not(:disabled, [aria-disabled='true']) {
+  background: var(--s2-gray-200);
+}
+
+/* A group tab: the view button and the menu of the group's views read as one segment. */
+.form-view-split {
+  display: inline-flex;
+  align-items: center;
+  border-radius: var(--s2-corner-radius-400, 6px);
+}
+
+.form-view-split:has([aria-pressed='true']) {
+  background: var(--s2-gray-25);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 15%);
+}
+
+.form-view-split > .form-view-segment[aria-pressed='true'] {
+  box-shadow: none;
+}
+
+.form-view-split > .form-view-segment:first-child {
+  border-start-end-radius: 0;
+  border-end-end-radius: 0;
+}
+
+.form-view-menu-trigger {
+  padding-inline: 4px;
+  border-start-start-radius: 0;
+  border-end-start-radius: 0;
+  box-shadow: inset 1px 0 var(--s2-gray-300);
+}
+
+.form-view-menu-trigger[aria-expanded='true'] {
+  background: var(--s2-gray-200);
+}
+
+/* The menus of the group tabs, below their trigger, flipping when they would overflow. Without
+   anchor positioning, the view switch places them from script. */
+.form-view-menu {
+  margin: 0;
+  padding: 4px;
+  min-width: 180px;
+  border: 1px solid var(--s2-gray-200);
+  border-radius: var(--s2-corner-radius-500, 8px);
+  background: var(--s2-gray-25);
+  box-shadow: 0 4px 16px rgb(0 0 0 / 16%);
+  color: var(--s2-gray-800);
+  font-size: var(--s2-body-size-xs, 12px);
+}
+
+@supports (position-area: block-end) {
+  .form-view-menu {
+    inset: auto;
+    margin-block-start: 4px;
+    position-area: block-end span-inline-start;
+    position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline;
+  }
+}
+
+@supports not (position-area: block-end) {
+  .form-view-menu {
+    position: fixed;
+    inset: auto;
+  }
+}
+
+.form-view-menu [role='menuitemradio'] {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-height: 28px;
+  padding: 0 10px 0 6px;
+  border: none;
+  border-radius: var(--s2-corner-radius-300, 4px);
+  font: inherit;
+  color: inherit;
+  text-align: start;
+  white-space: nowrap;
+  background: transparent;
+  cursor: pointer;
+}
+
+.form-view-menu [role='menuitemradio'] svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+}
+
+.form-view-menu [role='menuitemradio']::before {
+  content: '';
+  flex: none;
+  inline-size: 16px;
+  text-align: center;
+}
+
+.form-view-menu [role='menuitemradio'][aria-checked='true']::before {
+  content: '✓' / '';
+}
+
+.form-view-menu [role='menuitemradio'][aria-checked='true'] {
+  font-weight: 700;
+}
+
+.form-view-menu [role='menuitemradio']:is(:hover, :focus) {
+  background: var(--s2-gray-100);
+  outline: none;
+}
+
+.form-view-menu [role='menuitemradio']:focus-visible {
+  outline: 2px solid var(--s2-blue-900);
+  outline-offset: -2px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .form-view-menu {
+    opacity: 0;
+    transition: opacity, display, overlay;
+    transition-duration: 0.12s;
+    transition-behavior: allow-discrete;
+  }
+
+  .form-view-menu:popover-open {
+    opacity: 1;
+    transition-duration: 0.08s;
+
+    @starting-style {
+      opacity: 0;
+    }
+  }
 }
 
 /* Each toggle hides while its panel is open, since the panel has its own close. */
