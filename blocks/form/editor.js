@@ -8,6 +8,7 @@ import { checkHelix6 } from './utils/da-api.js';
 import { syncDeliveryUrlMetas } from './utils/delivery-metas.js';
 import { attachPersistence, htmlSerializer, serializeJson } from './utils/persistence.js';
 import { loadPreviewOrigin } from './utils/preview.js';
+import { loadSchemaByName } from './utils/schemas.js';
 import { detailsFromContext } from './utils/source.js';
 import { addRecentFile } from '../shared/recent-files.js';
 import { isJsonPreviewEnabled } from './utils/config.js';
@@ -251,6 +252,24 @@ class Form extends LitElement {
   }
 
   /**
+   * Resolves the schema of a version from the loaded context cache or from the site.
+   * @param {string} schemaName The schema name from the version metadata.
+   * @returns {Promise<object|undefined>} The schema, or undefined when unavailable.
+   */
+  async _resolveRestoreSchema(schemaName) {
+    const schemas = this._context?.schemas;
+    if (schemas && Object.hasOwn(schemas, schemaName)) {
+      return schemas[schemaName];
+    }
+    const { owner, repo } = this._details ?? {};
+    if (!owner || !repo) {
+      return undefined;
+    }
+    const { schema } = await loadSchemaByName({ owner, repo, name: schemaName });
+    return schema;
+  }
+
+  /**
    * Replaces the document with a version. Persistence saves the version first, and only
    * then the form starts to edit it, so the form never shows a version that was not
    * stored. If saving fails, the form keeps the current document and saves any changes
@@ -260,13 +279,27 @@ class Form extends LitElement {
    */
   async _restore(json) {
     const schemaName = json?.metadata?.schemaName;
-    const schema = this._context?.schemas?.[schemaName];
     const persistence = this._persistence;
-    if (this._context?.status !== 'ready' || !schema || !persistence) {
+    if (
+      this._context?.status !== 'ready'
+      || typeof schemaName !== 'string'
+      || !schemaName
+      || !persistence
+    ) {
       return false;
     }
 
     const loadGeneration = this._loadVersion;
+    const schema = await this._resolveRestoreSchema(schemaName);
+    if (
+      !schema
+      || loadGeneration !== this._loadVersion
+      || persistence !== this._persistence
+      || this._context?.status !== 'ready'
+    ) {
+      return false;
+    }
+
     const state = createEngine({ schema, document: json }).getState();
     const saved = await persistence.replace(state);
     if (!saved || loadGeneration !== this._loadVersion || persistence !== this._persistence) {
@@ -275,6 +308,7 @@ class Form extends LitElement {
 
     this._context = {
       ...this._context,
+      schemas: { ...this._context.schemas, [schemaName]: schema },
       schemaName,
       schema,
       json,

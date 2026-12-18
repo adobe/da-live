@@ -330,7 +330,6 @@ describe('ew-form-editor version history', () => {
     while (cleanups.length) cleanups.pop()();
   });
 
-  const schemaDocumentHtml = `<body><main><div><code>${JSON.stringify(demoSchema)}</code></div></main></body>`;
   const createVersionDocument = (data = {}) => ({ metadata: { title: 'Demo', schemaName: 'demo' }, data });
   let siteCounter = 0;
 
@@ -364,7 +363,11 @@ describe('ew-form-editor version history', () => {
   });
 
   // Mounts a real form loaded through public `ctx` and `fetch`, recording POST bodies.
-  async function mountSaving({ onSave = () => new Response('', { status: 200 }) } = {}) {
+  async function mountSaving({
+    onSave = () => new Response('', { status: 200 }),
+    extraSchemas = {},
+    onSchemaFetch,
+  } = {}) {
     siteCounter += 1;
     const repo = `verhist-${siteCounter}`;
     const pagePath = `/adobe/${repo}/page.html`;
@@ -373,7 +376,13 @@ describe('ew-form-editor version history', () => {
       [pagePath]: convertJsonToHtml({ json: createVersionDocument({ name: 'Ada' }) }).html,
       [otherPath]: convertJsonToHtml({ json: createVersionDocument({ name: 'Other' }) }).html,
     };
-    const schemaPath = `/adobe/${repo}/.da/forms/schemas/demo.html`;
+    const schemaEntries = { demo: demoSchema, ...extraSchemas };
+    const schemaFiles = Object.entries(schemaEntries).map(([name, schema]) => ({
+      name,
+      ext: 'html',
+      path: `/adobe/${repo}/.da/forms/schemas/${name}.html`,
+      html: `<body><main><div><code>${JSON.stringify(schema)}</code></div></main></body>`,
+    }));
     const saves = [];
     sinon.stub(window, 'fetch').callsFake(async (input, options) => {
       const url = String(input?.url ?? input);
@@ -383,12 +392,16 @@ describe('ew-form-editor version history', () => {
       }
       if (url.includes('/list/') && url.endsWith('/.da/forms/schemas')) {
         return new Response(
-          JSON.stringify([{ name: 'demo', ext: 'html', path: schemaPath }]),
+          JSON.stringify(schemaFiles.map(({ name, ext, path }) => ({ name, ext, path }))),
           { status: 200, headers: { 'content-type': 'application/json' } },
         );
       }
-      if (url.endsWith(schemaPath)) {
-        return new Response(schemaDocumentHtml, { status: 200 });
+      const schemaMatch = schemaFiles.find(({ path }) => url.endsWith(path));
+      if (schemaMatch) {
+        if (onSchemaFetch) {
+          return onSchemaFetch(schemaMatch);
+        }
+        return new Response(schemaMatch.html, { status: 200 });
       }
       const match = Object.entries(documents).find(([path]) => url.endsWith(path));
       if (match) {
@@ -545,5 +558,68 @@ describe('ew-form-editor version history', () => {
     expect(restored).to.be.false;
     expect(saves).to.have.lengthOf(0);
     expect(latestFormState.document.data.name).to.equal('Ada');
+  });
+
+  it('rejects a version whose schemaName matches an inherited Object.prototype key', async () => {
+    const { saves } = await mountSaving();
+
+    const restored = await restore({ metadata: { title: 'Bad', schemaName: 'toString' }, data: {} });
+
+    expect(restored).to.be.false;
+    expect(saves).to.have.lengthOf(0);
+    expect(latestFormState.document.data.name).to.equal('Ada');
+  });
+
+  it('loads and restores a version that uses another valid site schema', async () => {
+    const articleSchema = {
+      type: 'object',
+      title: 'Article',
+      properties: { headline: { type: 'string', title: 'Headline' } },
+    };
+    const { saves } = await mountSaving({ extraSchemas: { article: articleSchema } });
+
+    const restored = await restore({
+      metadata: { title: 'Old article', schemaName: 'article' },
+      data: { headline: 'Restored headline' },
+    });
+
+    expect(restored).to.be.true;
+    expect(saves).to.have.lengthOf(1);
+    expect(saves[0]).to.include('Restored headline');
+    expect(latestFormState.document.metadata.schemaName).to.equal('article');
+    expect(latestFormState.document.data.headline).to.equal('Restored headline');
+  });
+
+  it('aborts restore when another document opens while an uncached schema loads', async () => {
+    const articleSchema = {
+      type: 'object',
+      title: 'Article',
+      properties: { headline: { type: 'string', title: 'Headline' } },
+    };
+    let releaseArticleSchema;
+    const { formEditor, saves, repo, otherPath } = await mountSaving({
+      extraSchemas: { article: articleSchema },
+      onSchemaFetch: (schemaFile) => {
+        if (schemaFile.name === 'article') {
+          return new Promise((resolve) => {
+            releaseArticleSchema = () => resolve(new Response(schemaFile.html, { status: 200 }));
+          });
+        }
+        return new Response(schemaFile.html, { status: 200 });
+      },
+    });
+
+    const pendingRestore = restore({
+      metadata: { title: 'Old article', schemaName: 'article' },
+      data: { headline: 'Restored headline' },
+    });
+    const switched = waitForDocumentState((state) => state?.path === otherPath && state.canWrite);
+    formEditor.ctx = { org: 'adobe', repo, path: `adobe/${repo}/other` };
+    await switched;
+    releaseArticleSchema();
+
+    expect(await pendingRestore).to.be.false;
+    expect(saves).to.have.lengthOf(0);
+    expect(latestFormState.document.data.name).to.equal('Other');
   });
 });
