@@ -1,4 +1,4 @@
-import { LitElement, html, nothing, repeat } from 'da-lit';
+import { LitElement, html, nothing } from 'da-lit';
 
 import { createEngine } from '../../deps/da-sc-sdk/dist/index.js';
 import { getNx2 } from '../../scripts/utils.js';
@@ -8,9 +8,11 @@ import { checkHelix6 } from './utils/da-api.js';
 import { syncDeliveryUrlMetas } from './utils/delivery-metas.js';
 import { attachPersistence, htmlSerializer, serializeJson } from './utils/persistence.js';
 import { loadPreviewOrigin } from './utils/preview.js';
+import { LAYOUT, fetchFormExtensions, isView } from './utils/extensions-config.js';
 import {
-  PROBE_TIMEOUT, SUPPORT, choosePreviewApps, loadPreviewChoice, savePreviewChoice, supportKey,
-} from './utils/preview-apps.js';
+  MODE, documentViews, emptyPrefs, loadViewPrefs, pickView, pinTab, saveViewPrefs, splitView,
+  tabKey, viewMode, viewTabs,
+} from './utils/views.js';
 import { SPLIT, loadSplit, saveSplit, splitAfterKey, splitAtPointer } from './utils/split.js';
 import { detailsFromContext } from './utils/source.js';
 import { addRecentFile } from '../shared/recent-files.js';
@@ -92,85 +94,79 @@ class Form extends LitElement {
     _assetSources: { state: true },
     _previewOrigin: { state: true },
     _view: { state: true },
-    _previews: { state: true },
-    _support: { state: true },
+    _extensions: { state: true },
+    _prefs: { state: true },
     _split: { state: true },
   };
 
   constructor() {
     super();
     this._view = VIEW.CONTENT;
-    this._previews = [];
-    this._support = {};
+    this._extensions = [];
+    this._prefs = emptyPrefs();
     this._split = loadSplit();
   }
 
+  /** The views of the document, see `documentViews`; none until a document is ready. */
+  _views() {
+    if (this._context?.status !== 'ready') return [];
+    return documentViews(this._extensions, this._context.schemaName);
+  }
+
+  /** The view on screen besides Content, if any. */
+  _currentView() {
+    return this._views().find((view) => view.id === this._view);
+  }
+
   /**
-   * Switches between the fields alone and the fields next to the JSON of the document or a
-   * preview extension. The fields stay mounted, so switching keeps the engine, the unsaved
-   * state and the scroll.
-   * @param {string} view One of `VIEW` or a preview view id; ignored until a document is ready.
+   * Handles a request of the header: a view id to show, `{ pin, pinned }` to pin or unpin a
+   * tab, or `{ split }` to show a `both` view next to the fields or alone. Ignored until a
+   * document is ready.
+   * @param {string|{ pin?: string, pinned?: boolean, split?: boolean }} request The request.
    */
-  _setView(view) {
+  _onViewRequest = (request) => {
     if (this._context?.status !== 'ready') return;
-    if (!Object.values(VIEW).includes(view)) {
-      const app = this._previewApps().apps.find((preview) => preview.view === view);
-      if (!app) return;
-      savePreviewChoice(this._previewScope(), app.ext.name);
-    }
-    this._view = view;
-  }
-
-  /** Where the author's pick of a preview app is remembered: per org, site and schema. */
-  _previewScope() {
-    return { org: this.ctx?.org, site: this.ctx?.repo, schemaName: this._context?.schemaName };
-  }
-
-  /** The preview apps of the document, see `choosePreviewApps`. */
-  _previewApps() {
-    const { schemaName } = this._context ?? {};
-    if (this._context?.status !== 'ready' || !schemaName) {
-      return { apps: [], probes: [], selected: null };
-    }
-    return choosePreviewApps({
-      previews: this._previews,
-      support: this._support,
-      schemaName,
-      current: this._view,
-      remembered: loadPreviewChoice(this._previewScope()),
-    });
-  }
-
-  /** Records whether an app shows a schema; `willUpdate` leaves an app that does not. */
-  _recordSupport(name, schemaName, status) {
-    const key = supportKey(name, schemaName);
-    if (!schemaName || this._support[key]) return;
-    this._support = { ...this._support, [key]: status };
-  }
+    if (typeof request === 'string') this._setView(request);
+    else if (request?.pin) this._pin(request.pin, request.pinned !== false);
+    else if (typeof request?.split === 'boolean') this._setSplitView(request.split);
+  };
 
   /**
-   * Connects a preview app and listens to its answer for the document's schema. Without an
-   * answer within `PROBE_TIMEOUT`, the app is kept.
+   * Shows the fields alone or a view. The fields stay mounted, so switching keeps the engine,
+   * the unsaved state and the scroll. A view of a group becomes the group's active member.
+   * @param {string} id `VIEW.CONTENT` or the id of one of the document's views.
    */
-  _connectPreview(ext, connect) {
-    return async (opts) => {
-      const schemaName = this._context?.schemaName;
-      const timer = setTimeout(() => {
-        this._recordSupport(ext.name, schemaName, SUPPORT.SUPPORTED);
-      }, PROBE_TIMEOUT);
-      const destroy = await connect({
-        ...opts,
-        onPreviewSupport: ({ supported, schemaName: answered }) => {
-          clearTimeout(timer);
-          const status = supported ? SUPPORT.SUPPORTED : SUPPORT.UNSUPPORTED;
-          this._recordSupport(ext.name, answered ?? schemaName, status);
-        },
-      });
-      return () => {
-        clearTimeout(timer);
-        destroy();
-      };
-    };
+  _setView(id) {
+    if (id === VIEW.CONTENT) {
+      this._view = id;
+      return;
+    }
+    const view = this._views().find((v) => v.id === id);
+    if (!view) return;
+    this._savePrefs(pickView(this._prefs, view));
+    this._view = id;
+  }
+
+  /** Pins or unpins a tab; unpinning the tab on screen goes back to Content. */
+  _pin(key, pinned) {
+    const views = this._views();
+    if (!views.some((view) => tabKey(view) === key)) return;
+    this._savePrefs(pinTab(this._prefs, key, pinned));
+    const current = views.find((view) => view.id === this._view);
+    if (!pinned && current && tabKey(current) === key) this._view = VIEW.CONTENT;
+  }
+
+  /** Shows the view on screen next to the fields, or alone; only for `both` views. */
+  _setSplitView(split) {
+    const view = this._currentView();
+    if (view?.layout !== LAYOUT.BOTH) return;
+    this._savePrefs(splitView(this._prefs, view, split));
+  }
+
+  _savePrefs(prefs) {
+    if (prefs === this._prefs) return;
+    this._prefs = prefs;
+    saveViewPrefs({ org: this.ctx?.org, site: this.ctx?.repo }, prefs);
   }
 
   /**
@@ -209,44 +205,38 @@ class Form extends LitElement {
     saveSplit(SPLIT.initial);
   };
 
-  /** The preview extension shown as `view`, if any. */
-  _findPreview(view) {
-    return this._previews.find((preview) => preview.view === view);
-  }
+  /** The site whose extensions are loaded, so the result of an older site is ignored. */
+  _extensionsKey = null;
 
-  /** Counts preview loads, so the result of an older site is ignored. */
-  _previewsKey = null;
+  /** Connects a view extension, see `connectFormExtension`; loaded with the first view. */
+  _connect = null;
 
   /**
-   * Loads the site's view extensions, `structured-content-extensions` rows with the `view`
-   * experience, which the header offers as views next to the fields. A view whose extension is
-   * gone falls back to Content.
+   * Loads the site's extensions and the author's view preferences for the site. The header
+   * offers the extensions with the `view` experience as views.
    * @param {{ org: string, repo: string }} ctx The editor context.
    */
-  async _loadPreviews({ org, repo } = {}) {
+  async _loadExtensions({ org, repo } = {}) {
     const key = `${org}/${repo}`;
-    if (key === this._previewsKey) return;
-    this._previewsKey = key;
-    let previews = [];
+    if (key === this._extensionsKey) return;
+    this._extensionsKey = key;
+    this._prefs = loadViewPrefs({ org, site: repo });
+    this._extensions = [];
+    let extensions = [];
     try {
-      const { connectFormExtension: connect, getPreviewExtensions } = await import(
-        './tool-panel/extensions.js'
-      );
-      const extensions = await getPreviewExtensions({ org, site: repo });
-      if (extensions.length) await import('../shared/extensions/ew-panel-extension.js');
-      previews = extensions.map((ext) => ({
-        view: `extension:${ext.name}`,
-        ext,
-        connect: this._connectPreview(ext, connect),
-      }));
+      extensions = (await fetchFormExtensions({ org, site: repo })).filter(isView);
+      if (extensions.length) {
+        const [{ connectFormExtension }] = await Promise.all([
+          import('./tool-panel/extensions.js'),
+          import('../shared/extensions/ew-panel-extension.js'),
+        ]);
+        this._connect = connectFormExtension;
+      }
     } catch {
-      previews = [];
+      extensions = [];
     }
-    if (key !== this._previewsKey) return;
-    this._previews = previews;
-    if (!Object.values(VIEW).includes(this._view) && !this._findPreview(this._view)) {
-      this._view = VIEW.CONTENT;
-    }
+    if (key !== this._extensionsKey) return;
+    this._extensions = extensions;
   }
 
   // Reactive properties (declared in static properties) must NOT have class-
@@ -316,7 +306,7 @@ class Form extends LitElement {
     this._unsubscribeJump = formEvents.jumpRequest.subscribe(({ pointer }) => {
       this._onSelect(pointer, NAV_ORIGIN.OUTLINE);
     });
-    this._unsubscribeView = formEvents.viewRequest.subscribe((view) => this._setView(view));
+    this._unsubscribeView = formEvents.viewRequest.subscribe(this._onViewRequest);
   }
 
   /** Stops routing and saving when the form leaves the page. */
@@ -350,18 +340,14 @@ class Form extends LitElement {
   }
 
   /**
-   * Leaves a preview app that does not show the document's schema, for example after
-   * navigating to a document of another schema.
+   * Leaves a view the document does not have, for example after navigating to a document of
+   * another schema or to another site.
    * @param {Map<string, unknown>} changedProperties The properties that changed.
    */
   willUpdate(changedProperties) {
-    const watched = ['_context', '_support', '_previews'];
-    if (!watched.some((key) => changedProperties.has(key))) return;
-    if (!this._findPreview(this._view) || this._context?.status !== 'ready') return;
-    const { apps, selected } = this._previewApps();
-    if (!apps.some((preview) => preview.view === this._view)) {
-      this._view = selected?.view ?? VIEW.CONTENT;
-    }
+    if (!['_context', '_extensions'].some((key) => changedProperties.has(key))) return;
+    if (this._view === VIEW.CONTENT || this._context?.status !== 'ready') return;
+    if (!this._currentView()) this._view = VIEW.CONTENT;
   }
 
   /**
@@ -373,7 +359,7 @@ class Form extends LitElement {
   updated(changedProperties) {
     if (changedProperties.has('ctx')) {
       this._loadContext();
-      if (this.ctx) this._loadPreviews(this.ctx);
+      if (this.ctx) this._loadExtensions(this.ctx);
     }
     // The outline in the tools panel lives outside this element's tree.
     if (changedProperties.has('_state')) {
@@ -383,18 +369,17 @@ class Form extends LitElement {
       formEvents.selectionState.emit(this._navigation);
     }
     // An update still pending when the form leaves must not undo the reset of the header.
-    const viewChanged = ['_view', '_context', '_previews', '_support']
+    const viewChanged = ['_view', '_context', '_extensions', '_prefs']
       .some((key) => changedProperties.has(key));
     if (viewChanged && this.isConnected) {
-      const { apps, probes, selected } = this._previewApps();
-      const toView = ({ view, ext }) => ({ view, label: ext.title });
+      const views = this._views();
+      const current = views.find((view) => view.id === this._view);
       formEvents.viewState.emit({
         view: this._view,
         ready: this._context?.status === 'ready',
-        previews: apps.map(toView),
-        preview: selected ? toView(selected) : null,
-        checking: probes.length > 0,
-        configured: this._previews.length > 0,
+        tabs: viewTabs(views, this._prefs, this._view),
+        mode: viewMode(current, this._prefs),
+        layout: current?.layout ?? null,
       });
     }
   }
@@ -759,7 +744,7 @@ class Form extends LitElement {
   }
 
   /**
-   * Renders the editor of a started document, next to its JSON in the JSON view.
+   * Renders the editor of a started document, with the view on screen next to it or alone.
    * @returns {import('da-lit').TemplateResult|typeof nothing} The form, a message when the
    *   document has no structured content, or nothing before the engine starts.
    */
@@ -777,36 +762,35 @@ class Form extends LitElement {
       );
     }
 
-    const preview = this._findPreview(this._view);
+    const view = this._currentView();
+    const mode = viewMode(view, this._prefs);
     let side = nothing;
-    let sideLabel = '';
-    if (this._view === VIEW.JSON) {
-      sideLabel = 'JSON preview';
-      side = html`<section class="ew-form-side-pane ew-form-json-pane" aria-label="JSON preview">
+    if (view?.id === VIEW.JSON) {
+      side = html`<section class="ew-form-side-pane ew-form-json-pane" aria-label=${view.label}>
         <ew-form-preview .state=${this._state}></ew-form-preview>
       </section>`;
-    } else if (preview) {
-      sideLabel = preview.ext.title;
+    } else if (view) {
       side = html`<section class="ew-form-side-pane ew-form-extension-pane"
-        aria-label=${preview.ext.title}>
-        <ew-panel-extension .extension=${preview.ext} .connect=${preview.connect}>
+        aria-label=${view.label}>
+        <ew-panel-extension .extension=${view.ext} .connect=${this._connect}>
         </ew-panel-extension>
       </section>`;
     }
 
+    // The view keeps its place in the template between full and split, so its frame never
+    // reloads when the author toggles Split.
     return html`
-      <div class="ew-form-workspace" data-view=${preview ? 'extension' : this._view}
-        style=${side === nothing ? '' : `--ew-form-split: ${this._split}%`}>
-        ${this._renderProbes()}
+      <div class="ew-form-workspace" data-mode=${mode}
+        style=${mode === MODE.SPLIT ? `--ew-form-split: ${this._split}%` : ''}>
         ${side}
-        ${side === nothing ? nothing : html`<div class="ew-form-split-handle" role="separator"
-          tabindex="0" aria-orientation="vertical" aria-label=${`Resize ${sideLabel}`}
+        ${mode === MODE.SPLIT ? html`<div class="ew-form-split-handle" role="separator"
+          tabindex="0" aria-orientation="vertical" aria-label=${`Resize ${view.label}`}
           aria-valuemin=${SPLIT.min} aria-valuemax=${SPLIT.max} aria-valuenow=${this._split}
-          aria-valuetext=${`${sideLabel} ${this._split}% wide`}
+          aria-valuetext=${`${view.label} ${this._split}% wide`}
           title="Drag to resize, double-click to reset"
           @pointerdown=${this._onSplitPointerDown} @keydown=${this._onSplitKeyDown}
-          @dblclick=${this._onSplitReset}></div>`}
-        <div class="ew-form-content">
+          @dblclick=${this._onSplitReset}></div>` : nothing}
+        <div class="ew-form-content" ?hidden=${mode === MODE.FULL}>
           <div class="ew-form-wrapper">
             <div class="ew-form-pane">
               <ew-form-fields
@@ -822,21 +806,6 @@ class Form extends LitElement {
         </div>
       </div>
     `;
-  }
-
-  /**
-   * Loads the preview apps that have not answered for the document's schema yet, out of
-   * sight, so the header offers only the apps that show the document. Each probe leaves once
-   * its app answers or times out.
-   */
-  _renderProbes() {
-    const { probes } = this._previewApps();
-    if (!probes.length) return nothing;
-    return html`<div class="ew-form-preview-probes" aria-hidden="true" inert>
-      ${repeat(probes, (probe) => probe.view, (probe) => html`
-        <ew-panel-extension .extension=${probe.ext} .connect=${probe.connect}>
-        </ew-panel-extension>`)}
-    </div>`;
   }
 
   /**

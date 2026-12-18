@@ -72,7 +72,14 @@ aside.panel[data-position='before'] nx-chat {
   min-width: 0;
 }
 
-/* The view switch, styled like canvas's segmented header control. */
+/* The view switch, styled like canvas's segmented header control, followed by the Views menu
+   and the Split toggle. */
+.form-view-bar {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s2-spacing-100, 8px);
+}
+
 .form-view-switch {
   display: inline-flex;
   align-items: center;
@@ -123,7 +130,7 @@ aside.panel[data-position='before'] nx-chat {
   background: var(--s2-gray-200);
 }
 
-/* Several preview apps: the app button and the menu of apps read as one segment. */
+/* A group tab: the view button and the menu of the group's views read as one segment. */
 .form-view-split {
   display: inline-flex;
   align-items: center;
@@ -155,26 +162,16 @@ aside.panel[data-position='before'] nx-chat {
   background: var(--s2-gray-200);
 }
 
-.form-view-spinner {
-  width: 10px;
-  height: 10px;
-  border: 1.5px solid currentcolor;
-  border-block-start-color: transparent;
-  border-radius: 50%;
+.form-view-pins {
+  padding-inline-end: 4px;
 }
 
-@media (prefers-reduced-motion: no-preference) {
-  .form-view-spinner {
-    animation: form-view-spin 0.8s linear infinite;
-  }
+.form-view-pins[aria-expanded='true'] {
+  background: var(--s2-gray-200);
 }
 
-@keyframes form-view-spin {
-  to { rotate: 1turn; }
-}
-
-/* The menu of preview apps, below its trigger, flipping when it would overflow. Without
-   anchor positioning, the view switch places it from script. */
+/* The menus of the header, below their trigger, flipping when they would overflow. Without
+   anchor positioning, the view switch places them from script. */
 .form-view-menu {
   margin: 0;
   padding: 4px;
@@ -203,7 +200,7 @@ aside.panel[data-position='before'] nx-chat {
   }
 }
 
-.form-view-menu [role='menuitemradio'] {
+.form-view-menu :is([role='menuitemradio'], [role='menuitemcheckbox']) {
   display: flex;
   align-items: center;
   gap: 6px;
@@ -220,27 +217,27 @@ aside.panel[data-position='before'] nx-chat {
   cursor: pointer;
 }
 
-.form-view-menu [role='menuitemradio']::before {
+.form-view-menu :is([role='menuitemradio'], [role='menuitemcheckbox'])::before {
   content: '';
   flex: none;
   inline-size: 16px;
   text-align: center;
 }
 
-.form-view-menu [role='menuitemradio'][aria-checked='true']::before {
+.form-view-menu :is([role='menuitemradio'], [role='menuitemcheckbox'])[aria-checked='true']::before {
   content: '✓' / '';
 }
 
-.form-view-menu [role='menuitemradio'][aria-checked='true'] {
+.form-view-menu :is([role='menuitemradio'], [role='menuitemcheckbox'])[aria-checked='true'] {
   font-weight: 700;
 }
 
-.form-view-menu [role='menuitemradio']:is(:hover, :focus) {
+.form-view-menu :is([role='menuitemradio'], [role='menuitemcheckbox']):is(:hover, :focus) {
   background: var(--s2-gray-100);
   outline: none;
 }
 
-.form-view-menu [role='menuitemradio']:focus-visible {
+.form-view-menu :is([role='menuitemradio'], [role='menuitemcheckbox']):focus-visible {
   outline: 2px solid var(--s2-blue-900);
   outline-offset: -2px;
 }

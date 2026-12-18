@@ -55,16 +55,20 @@
   max-width: 560px;
 }
 
-/* The split views: the JSON or a preview extension next to the fields, each scrolling on its
-   own. The content view keeps the single scroll of the form block. */
-.ew-form-workspace:not([data-view='content']) {
+/* A view next to the fields (split) or alone (full), each pane scrolling on its own. Content
+   keeps the single scroll of the form block; in full, the fields stay mounted but hidden. */
+.ew-form-workspace:not([data-mode='content']) {
   display: grid;
   grid-template-columns: minmax(0, var(--ew-form-split, 50%)) auto minmax(0, 1fr);
   height: 100%;
   overflow: hidden;
 }
 
-.ew-form-workspace:not([data-view='content']) > :is(.ew-form-side-pane, .ew-form-content) {
+.ew-form-workspace[data-mode='full'] {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.ew-form-workspace:not([data-mode='content']) > :is(.ew-form-side-pane, .ew-form-content) {
   min-width: 0;
   height: 100%;
   overflow: auto;
@@ -113,36 +117,28 @@
   pointer-events: none;
 }
 
-.ew-form-workspace:not([data-view='content']) .ew-form-wrapper {
+.ew-form-workspace:not([data-mode='content']) .ew-form-wrapper {
   padding-inline: 16px;
 }
 
 /* The extension scrolls inside its own frame. */
-.ew-form-workspace[data-view='extension'] > .ew-form-extension-pane {
+.ew-form-workspace > .ew-form-extension-pane {
   overflow: hidden;
 }
 
-/* Preview apps loaded only to learn whether they show the document: out of the layout and
-   out of sight, but still running so they can answer. */
-.ew-form-preview-probes {
-  position: fixed;
-  inset: 0 auto auto 0;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-  pointer-events: none;
+.ew-form-workspace > .ew-form-content[hidden] {
+  display: none;
 }
 
 /* Too narrow for two columns: stack the panes, each still scrolling on its own. */
 @media (width < 800px) {
-  .ew-form-workspace:not([data-view='content']) {
+  .ew-form-workspace[data-mode='split'] {
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: repeat(2, minmax(360px, 70%));
     overflow: auto;
   }
 
-  .ew-form-workspace:not([data-view='content']) > .ew-form-content {
+  .ew-form-workspace[data-mode='split'] > .ew-form-content {
     border-top: 1px solid var(--s2-gray-200);
   }
 

@@ -6,7 +6,7 @@ export const NAV_ORIGIN = Object.freeze({
   OUTLINE: 'outline',
 });
 
-/** The editor views: the fields alone, or the fields next to the document JSON. */
+/** The built-in views: the fields alone, or the JSON. Extension views are `extension:<name>`. */
 export const VIEW = Object.freeze({
   CONTENT: 'content',
   JSON: 'json',
@@ -24,8 +24,14 @@ export const formEvents = Object.freeze({
   formState: createChannel({ replay: true }),
   /** The current selection and where it came from. */
   selectionState: createChannel({ replay: true }),
-  /** The view to show, see `VIEW`. */
+  /**
+   * A view id to show (see `VIEW`), `{ pin, pinned }` to pin or unpin a header tab, or
+   * `{ split }` to show the current view next to the fields or alone.
+   */
   viewRequest: createChannel(),
-  /** The view shown and whether a document is ready to switch it. */
+  /**
+   * `{ view, ready, tabs, mode, layout }`: the view shown, whether a document is ready to
+   * switch it, the header tabs (see `viewTabs` in `utils/views.js`), and how it shows.
+   */
   viewState: createChannel({ replay: true }),
 });

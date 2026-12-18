@@ -172,23 +172,64 @@ describe('ew-form-editor', () => {
 
     afterEach(() => control?.remove());
 
+    afterEach(() => window.localStorage.removeItem('ew-form-views:adobe/demo'));
+
+    const labels = () => [...control.querySelectorAll('.form-view-switch button')]
+      .map((button) => button.textContent.trim());
+    const settle = async (form) => {
+      await form.updateComplete;
+      await control.updateComplete;
+    };
+
+    it('offers JSON Preview from the Views menu, unpinned by default', async () => {
+      await mountReady();
+      await mountSwitch();
+      expect(labels()).to.deep.equal(['Content']);
+      const pins = control.querySelector('.form-view-pins');
+      expect(pins.getAttribute('aria-haspopup')).to.equal('menu');
+      const items = [...control.querySelectorAll('[role="menuitemcheckbox"]')];
+      expect(items.map((item) => [item.textContent.trim(), item.getAttribute('aria-checked')]))
+        .to.deep.equal([['JSON Preview', 'false']]);
+      expect(control.querySelector('.form-view-split-toggle')).to.not.exist;
+    });
+
+    it('pins a view from the Views menu, opens it and remembers the pin per site', async () => {
+      const form = await mountReady();
+      await mountSwitch();
+      control.querySelector('[role="menuitemcheckbox"]').click();
+      await settle(form);
+      expect(labels()).to.deep.equal(['Content', 'JSON Preview']);
+      expect(form._view).to.equal(VIEW.JSON);
+      expect(JSON.parse(window.localStorage.getItem('ew-form-views:adobe/demo')).pinned)
+        .to.deep.equal(['json']);
+
+      control.querySelector('[role="menuitemcheckbox"]').click();
+      await settle(form);
+      expect(labels()).to.deep.equal(['Content']);
+      expect(form._view).to.equal(VIEW.CONTENT);
+    });
+
     it('switches from the header without remounting the fields or saving', async () => {
       const form = await mountReady();
       const fields = form.shadowRoot.querySelector('ew-form-fields');
       const engine = form._editor;
       const notify = sinon.spy();
       form._persistence = { notify, detach() {} };
+      formEvents.viewRequest.emit({ pin: 'json' });
       const [content, json] = await mountSwitch();
       expect(json.textContent.trim()).to.equal('JSON Preview');
       expect(content.getAttribute('aria-pressed')).to.equal('true');
       expect(json.getAttribute('aria-pressed')).to.equal('false');
 
       json.click();
-      await form.updateComplete;
-      await control.updateComplete;
+      await settle(form);
       expect(json.getAttribute('aria-pressed')).to.equal('true');
       const preview = form.shadowRoot.querySelector('.ew-form-json-pane ew-form-preview');
       expect(preview.state).to.equal(form._state);
+      const split = control.querySelector('.form-view-split-toggle');
+      expect(split.getAttribute('aria-pressed')).to.equal('true');
+      expect(split.getAttribute('aria-disabled')).to.equal('true');
+      expect(split.title).to.equal('JSON Preview always shows next to the content');
 
       content.click();
       await form.updateComplete;
@@ -198,158 +239,101 @@ describe('ew-form-editor', () => {
       expect(notify.called).to.equal(false);
     });
 
-    const kiosk = { name: 'kiosk-preview', title: 'Kiosk preview', sources: ['https://kiosk.example.com/'] };
-    const wknd = { name: 'wknd', title: 'WKND', sources: ['https://wknd.example.com/'] };
-    const other = { name: 'other', title: 'Other', sources: ['https://other.example.com/'] };
-    const asPreview = (ext, connect = () => () => {}) => ({ view: `extension:${ext.name}`, ext, connect });
+    const kiosk = {
+      name: 'kiosk', title: 'Kiosk', sources: ['https://kiosk.example.com/'], experience: 'view', schemas: [], layout: 'both', group: 'Previews',
+    };
+    const wknd = { ...kiosk, name: 'wknd', title: 'WKND', sources: ['https://wknd.example.com/'] };
+    const report = {
+      ...kiosk, name: 'report', title: 'Report', layout: 'full', group: '', schemas: ['menu'],
+    };
 
-    async function mountWithApps(exts, support = {}) {
+    async function mountWithViews(exts) {
       const form = makeForm();
-      // The previews are seeded below, so skip the site's real load.
-      form._previewsKey = 'adobe/demo';
+      // The extensions are seeded below, so skip the site's real load.
+      form._extensionsKey = 'adobe/demo';
       const ready = await mountReady(form);
-      ready._previews = exts.map((ext) => asPreview(ext));
-      ready._support = Object.fromEntries(Object.entries(support)
-        .map(([name, status]) => [`${name}\ndemo`, status]));
+      ready._extensions = exts;
+      ready._connect = sinon.stub().resolves(() => {});
       await ready.updateComplete;
       return ready;
     }
 
-    afterEach(() => window.localStorage.removeItem('ew-form-preview-app:adobe/demo/demo'));
-
-    it('opens a preview app next to the fields', async () => {
-      const ready = await mountWithApps([kiosk], { 'kiosk-preview': 'supported' });
-      const fields = ready.shadowRoot.querySelector('ew-form-fields');
-      const buttons = await mountSwitch();
-      expect(buttons.map((button) => button.textContent.trim()))
-        .to.deep.equal(['Content', 'JSON Preview', 'Kiosk preview']);
-      expect(buttons[2].title).to.equal('Preview in Kiosk preview');
-
-      buttons[2].click();
-      await ready.updateComplete;
-      await control.updateComplete;
-      expect(buttons[2].getAttribute('aria-pressed')).to.equal('true');
-      const pane = ready.shadowRoot.querySelector('.ew-form-extension-pane');
-      expect(pane.getAttribute('aria-label')).to.equal('Kiosk preview');
-      const host = pane.querySelector('ew-panel-extension');
-      expect(host.extension).to.equal(kiosk);
-      expect(host.connect).to.equal(ready._previews[0].connect);
-      expect(ready.shadowRoot.querySelector('ew-form-fields')).to.equal(fields);
-      expect(ready.shadowRoot.querySelector('.ew-form-preview-probes')).to.not.exist;
-
-      formEvents.viewRequest.emit('extension:unknown');
-      expect(ready._view).to.equal('extension:kiosk-preview');
-    });
-
-    it('offers the apps that show the schema in a menu and remembers the pick', async () => {
-      const ready = await mountWithApps([kiosk, wknd, other], { 'kiosk-preview': 'supported', wknd: 'supported', other: 'unsupported' });
+    it('shares one tab per group, with a menu that picks the view', async () => {
+      const ready = await mountWithViews([kiosk, report, wknd]);
       await mountSwitch();
+      const pins = [...control.querySelectorAll('[role="menuitemcheckbox"]')];
+      expect(pins.map((item) => item.textContent.trim())).to.deep.equal(['JSON Preview', 'Previews']);
+      pins[1].click();
+      await settle(ready);
+      expect(ready._view).to.equal('extension:kiosk');
+
       const main = control.querySelector('.form-view-split > .form-view-segment');
       const trigger = control.querySelector('.form-view-menu-trigger');
-      const menu = control.querySelector('.form-view-menu');
-      expect(main.textContent.trim()).to.equal('Kiosk preview');
-      expect(trigger.getAttribute('aria-haspopup')).to.equal('menu');
-      const items = [...menu.querySelectorAll('[role="menuitemradio"]')];
-      expect(items.map((item) => item.textContent.trim())).to.deep.equal(['Kiosk preview', 'WKND']);
+      expect(main.textContent.trim()).to.equal('Kiosk');
+      expect(main.getAttribute('aria-pressed')).to.equal('true');
+      expect(trigger.getAttribute('aria-label')).to.equal('Choose Previews view');
+      const items = [...control.querySelectorAll('[role="menuitemradio"]')];
       expect(items.map((item) => item.getAttribute('aria-checked'))).to.deep.equal(['true', 'false']);
 
-      menu.showPopover();
-      await new Promise((resolve) => { setTimeout(resolve); });
-      expect(trigger.getAttribute('aria-expanded')).to.equal('true');
       items[1].click();
-      await ready.updateComplete;
-      await control.updateComplete;
+      await settle(ready);
       expect(ready._view).to.equal('extension:wknd');
       expect(main.textContent.trim()).to.equal('WKND');
-      expect(main.getAttribute('aria-pressed')).to.equal('true');
-      expect(items[1].getAttribute('aria-checked')).to.equal('true');
-      expect(window.localStorage.getItem('ew-form-preview-app:adobe/demo/demo')).to.equal('wknd');
-      menu.hidePopover();
+      const pane = ready.shadowRoot.querySelector('.ew-form-extension-pane');
+      expect(pane.getAttribute('aria-label')).to.equal('WKND');
+      expect(pane.querySelector('ew-panel-extension').extension).to.equal(wknd);
+      expect(pane.querySelector('ew-panel-extension').connect).to.equal(ready._connect);
 
-      // Back on Content, the Preview button opens the remembered app.
+      // Back on Content, the group tab keeps the last pick.
       formEvents.viewRequest.emit(VIEW.CONTENT);
-      await ready.updateComplete;
-      await control.updateComplete;
+      await settle(ready);
       expect(main.textContent.trim()).to.equal('WKND');
       expect(main.getAttribute('aria-pressed')).to.equal('false');
     });
 
-    it('probes the apps that have not answered, out of sight', async () => {
-      const ready = await mountWithApps([kiosk, wknd]);
-      await mountSwitch();
-      const checking = control.querySelector('[aria-busy="true"]');
-      expect(checking.textContent.trim()).to.equal('Preview');
-      expect(checking.disabled).to.equal(true);
-      const probes = ready.shadowRoot.querySelector('.ew-form-preview-probes');
-      expect(probes.hasAttribute('inert')).to.equal(true);
-      expect([...probes.querySelectorAll('ew-panel-extension')].map((el) => el.extension))
-        .to.deep.equal([kiosk, wknd]);
-
-      ready._recordSupport('kiosk-preview', 'demo', 'supported');
-      ready._recordSupport('wknd', 'demo', 'unsupported');
+    it('opens a both view alone, and next to the fields with Split, without reloading it', async () => {
+      const ready = await mountWithViews([kiosk]);
+      const fields = ready.shadowRoot.querySelector('ew-form-fields');
+      formEvents.viewRequest.emit('extension:kiosk');
       await ready.updateComplete;
-      await control.updateComplete;
-      expect(ready.shadowRoot.querySelector('.ew-form-preview-probes')).to.not.exist;
-      expect([...control.querySelectorAll('button')].map((b) => b.textContent.trim()))
-        .to.deep.equal(['Content', 'JSON Preview', 'Kiosk preview']);
+      const workspace = ready.shadowRoot.querySelector('.ew-form-workspace');
+      const host = ready.shadowRoot.querySelector('ew-panel-extension');
+      expect(workspace.dataset.mode).to.equal('full');
+      expect(ready.shadowRoot.querySelector('.ew-form-content').hidden).to.equal(true);
+      expect(ready.shadowRoot.querySelector('.ew-form-split-handle')).to.not.exist;
+
+      await mountSwitch();
+      const split = control.querySelector('.form-view-split-toggle');
+      expect(split.getAttribute('aria-pressed')).to.equal('false');
+      expect(split.hasAttribute('aria-disabled')).to.equal(false);
+      split.click();
+      await settle(ready);
+      expect(workspace.dataset.mode).to.equal('split');
+      expect(split.getAttribute('aria-pressed')).to.equal('true');
+      expect(ready.shadowRoot.querySelector('.ew-form-content').hidden).to.equal(false);
+      expect(ready.shadowRoot.querySelector('.ew-form-split-handle')).to.exist;
+      expect(ready.shadowRoot.querySelector('ew-panel-extension')).to.equal(host);
+      expect(ready.shadowRoot.querySelector('ew-form-fields')).to.equal(fields);
+      expect(JSON.parse(window.localStorage.getItem('ew-form-views:adobe/demo')).split)
+        .to.deep.equal({ 'extension:kiosk': true });
     });
 
-    it('disables Preview, with the reason, when no app shows the schema', async () => {
-      const ready = await mountWithApps([kiosk], { 'kiosk-preview': 'unsupported' });
-      const buttons = await mountSwitch();
-      expect(buttons.map((button) => button.textContent.trim()))
-        .to.deep.equal(['Content', 'JSON Preview', 'Preview']);
-      const preview = buttons[2];
-      expect(preview.getAttribute('aria-disabled')).to.equal('true');
-      expect(preview.disabled).to.equal(false);
-      expect(preview.title).to.equal('No preview available for this document');
-      preview.click();
+    it('offers only the views of the document schema and leaves a view it does not have', async () => {
+      const ready = await mountWithViews([report]);
+      formEvents.viewRequest.emit('extension:report');
+      expect(ready._view).to.equal(VIEW.CONTENT);
+
+      ready._context = { ...ready._context, schemaName: 'menu' };
+      await ready.updateComplete;
+      formEvents.viewRequest.emit('extension:report');
+      await ready.updateComplete;
+      expect(ready.shadowRoot.querySelector('.ew-form-workspace').dataset.mode).to.equal('full');
+
+      ready._context = { ...ready._context, schemaName: 'demo' };
       await ready.updateComplete;
       expect(ready._view).to.equal(VIEW.CONTENT);
-    });
-
-    it('shows no Preview on a site without preview apps', async () => {
-      await mountWithApps([]);
-      const buttons = await mountSwitch();
-      expect(buttons.map((button) => button.textContent.trim()))
-        .to.deep.equal(['Content', 'JSON Preview']);
-    });
-
-    it('keeps the app on screen until it answers, then leaves it if it does not show the schema', async () => {
-      const ready = await mountWithApps([kiosk, wknd], { wknd: 'supported' });
-      ready._view = 'extension:kiosk-preview';
-      await ready.updateComplete;
-      expect(ready.shadowRoot.querySelector('.ew-form-extension-pane ew-panel-extension').extension)
-        .to.equal(kiosk);
-      expect(ready.shadowRoot.querySelector('.ew-form-preview-probes')).to.not.exist;
-
-      ready._recordSupport('kiosk-preview', 'demo', 'unsupported');
-      await ready.updateComplete;
-      expect(ready._view).to.equal('extension:wknd');
-    });
-
-    it('records the answer of an app, or keeps it when it does not answer', async () => {
-      const clock = sinon.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-      const ready = await mountWithApps([]);
-      let answer;
-      const destroy = sinon.spy();
-      const connect = sinon.stub().callsFake(async ({ onPreviewSupport }) => {
-        answer = onPreviewSupport;
-        return destroy;
-      });
-
-      const stop = await ready._connectPreview(kiosk, connect)({ hashState: {} });
-      answer({ supported: false, schemaName: 'demo' });
-      clock.tick(10000);
-      expect(ready._support['kiosk-preview\ndemo']).to.equal('unsupported');
-      stop();
-      expect(destroy.calledOnce).to.equal(true);
-
-      await ready._connectPreview(wknd, connect)({ hashState: {} });
-      clock.tick(7999);
-      expect(ready._support['wknd\ndemo']).to.equal(undefined);
-      clock.tick(1);
-      expect(ready._support['wknd\ndemo']).to.equal('supported');
+      formEvents.viewRequest.emit('extension:unknown');
+      expect(ready._view).to.equal(VIEW.CONTENT);
     });
 
     it('is disabled until a document is ready and resets when the form leaves', async () => {
