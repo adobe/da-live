@@ -1,3 +1,16 @@
+# [1.52.0](https://github.com/adobe/da-live/compare/v1.51.1...v1.52.0) (2026-12-18)
+
+
+### Bug Fixes
+
+* remove edit block toolbar action and unused modal ([#1648](https://github.com/adobe/da-live/issues/1648)) ([2e9757f](https://github.com/adobe/da-live/commit/2e9757f7180a5e7eb0f2cd35c13e7df3b2b7b056))
+
+
+### Features
+
+* **canvas:** load quick edit from the canvas da-nx branch ([#1907](https://github.com/adobe/da-live/issues/1907)) ([e07cefd](https://github.com/adobe/da-live/commit/e07cefd0d911b4d58c48ff76368be520ca4dabf8))
+* open configured block editor extensions from toolbar ([#1838](https://github.com/adobe/da-live/issues/1838)) ([df35654](https://github.com/adobe/da-live/commit/df3565487db7a50784193eb9c709e2c53ce311e2))
+
 ## [1.51.1](https://github.com/adobe/da-live/compare/v1.51.0...v1.51.1) (2026-12-17)
 
 
