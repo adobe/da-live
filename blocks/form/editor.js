@@ -299,13 +299,39 @@ class Form extends LitElement {
     };
   };
 
+  /**
+   * Reveals a field the outline or an extension asked for. An extension's request is answered
+   * through `reply`: the field must exist in the open document. A view that hides the fields
+   * makes room for them: Split when the view allows it, Content otherwise.
+   * @param {{ pointer: string, origin?: string, reply?: (result: object) => void }} request
+   */
+  _onJumpRequest = ({ pointer, origin = NAV_ORIGIN.OUTLINE, reply }) => {
+    if (origin !== NAV_ORIGIN.EXTENSION) {
+      this._onSelect(pointer, origin);
+      return;
+    }
+    if (this._context?.status !== 'ready' || !this._state) {
+      reply?.({ ok: false, error: 'not-open' });
+      return;
+    }
+    if (!this._state.model?.byPointer?.[pointer]) {
+      reply?.({ ok: false, error: 'not-found' });
+      return;
+    }
+    const view = this._currentView();
+    if (view && viewMode(view, this._prefs) === MODE.FULL) {
+      if (view.layout === LAYOUT.BOTH) this._setSplitView(true);
+      else this._view = VIEW.CONTENT;
+    }
+    this._onSelect(pointer, origin);
+    reply?.({ ok: true });
+  };
+
   /** Adopts the form stylesheet once the shadow root exists. */
   connectedCallback() {
     super.connectedCallback();
     this.shadowRoot.adoptedStyleSheets = [style];
-    this._unsubscribeJump = formEvents.jumpRequest.subscribe(({ pointer }) => {
-      this._onSelect(pointer, NAV_ORIGIN.OUTLINE);
-    });
+    this._unsubscribeJump = formEvents.jumpRequest.subscribe(this._onJumpRequest);
     this._unsubscribeView = formEvents.viewRequest.subscribe(this._onViewRequest);
   }
 

@@ -12,24 +12,27 @@ function getSiteBranch() {
 
 /**
  * Wires a form extension iframe to the shared extension channel, plus `liveData`: the form's
- * document data and selection, pushed on every change. Panels and header views connect the same
- * way, and the handshake names the structured content editor.
+ * document data and selection, pushed on every change, and the actions of `actions.js`. Panels
+ * and header views connect the same way, and the handshake names the structured content editor.
  */
 export async function connectFormExtension({ iframe, hashState, onClose }) {
   const { org, site } = hashState;
   if (!org || !site || !iframe.contentWindow) return () => { };
-  const [{ createExtensionChannel }, { createLiveData }] = await Promise.all([
+  const modules = await Promise.all([
     import('../../shared/extensions/channel.js'),
     import('./live-data.js'),
+    import('./actions.js'),
   ]);
+  const [{ createExtensionChannel }, { createLiveData }, { createFormActions }] = modules;
   const liveData = createLiveData({ path: hashState.path });
+  const actions = createFormActions({ path: hashState.path });
   const { destroy } = await createExtensionChannel({
     iframe,
     hashState,
     getBranch: getSiteBranch,
-    capabilities: { liveData: 1 },
+    capabilities: { liveData: 1, setSelection: 1 },
     editor: 'structured-content',
-    onMessage: liveData.onMessage,
+    onMessage: (data, port) => liveData.onMessage(data, port) || actions.onMessage(data, port),
     onClose,
   });
   return () => {

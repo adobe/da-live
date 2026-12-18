@@ -15,6 +15,23 @@ import { NAV_ORIGIN } from '../events.js';
 
 const { loadStyle } = await import(`${getNx2()}/utils/utils.js`);
 
+const FOCUSABLE = 'input:not([type=hidden]), textarea, select, button, [contenteditable="true"], [tabindex]:not([tabindex="-1"])';
+
+/**
+ * Finds the first enabled control of an element, looking into shadow roots.
+ * @param {Element} element The field or group.
+ * @returns {HTMLElement|null} The control, or null.
+ */
+function firstFocusable(element) {
+  if (element.matches(FOCUSABLE) && !element.disabled) return element;
+  const children = [...(element.shadowRoot?.children ?? []), ...element.children];
+  for (const child of children) {
+    const found = firstFocusable(child);
+    if (found) return found;
+  }
+  return null;
+}
+
 /** The stylesheet of the editor, adopted by its shadow root. */
 const style = await loadStyle(import.meta.url);
 
@@ -182,16 +199,33 @@ class Editor extends LitElement {
     if (!nextPointer || nextSequence === previousSequence) {
       return;
     }
-    if (nextOrigin !== NAV_ORIGIN.OUTLINE) {
-      return;
+    if (nextOrigin === NAV_ORIGIN.OUTLINE) {
+      this._scrollTo(nextPointer);
+    } else if (nextOrigin === NAV_ORIGIN.EXTENSION) {
+      this._focus(this._scrollTo(nextPointer));
     }
+  }
 
-    this._scrollTo(nextPointer);
+  /**
+   * Focuses the first control of a field or group without moving the selection to the group
+   * around it, so an extension's selection stays on the exact field.
+   * @param {Element} [element] The field or group.
+   */
+  _focus(element) {
+    const control = element && firstFocusable(element);
+    if (!control) return;
+    this._revealing = true;
+    try {
+      control.focus({ preventScroll: true });
+    } finally {
+      this._revealing = false;
+    }
   }
 
   /**
    * Scrolls the field of a pointer into view, if it is rendered.
    * @param {string} pointer The JSON pointer of the field.
+   * @returns {Element|null} The field, or null when it is not rendered.
    */
   _scrollTo(pointer) {
     const escapedPointer = typeof CSS !== 'undefined' && typeof CSS.escape === 'function'
@@ -199,6 +233,7 @@ class Editor extends LitElement {
       : pointer.replace(/"/g, '\\"');
     const element = this.shadowRoot?.querySelector(`[data-pointer="${escapedPointer}"]`);
     element?.scrollIntoView({ block: 'start', behavior: 'auto' });
+    return element ?? null;
   }
 
   /**
@@ -219,6 +254,7 @@ class Editor extends LitElement {
    */
   _onGroupActivate(pointer, event) {
     event.stopPropagation();
+    if (this._revealing) return;
     this._select(pointer);
   }
 

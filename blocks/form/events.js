@@ -4,6 +4,7 @@ import { createChannel } from '../shared/channel.js';
 export const NAV_ORIGIN = Object.freeze({
   EDITOR: 'editor',
   OUTLINE: 'outline',
+  EXTENSION: 'extension',
 });
 
 /** The built-in views: the fields alone, or the JSON. Extension views are `extension:<name>`. */
@@ -18,7 +19,11 @@ export const VIEW = Object.freeze({
  * value to late subscribers, and the views emit `*Request` commands.
  */
 export const formEvents = Object.freeze({
-  /** The group to reveal in the editor. */
+  /**
+   * `{ pointer, origin, reply }`: the field or group to reveal in the editor. `origin` defaults
+   * to the outline; an extension's request also gets the field focused and is answered through
+   * `reply({ ok })` or `reply({ ok: false, error })`.
+   */
   jumpRequest: createChannel(),
   /** The engine state, or null without a document. */
   formState: createChannel({ replay: true }),

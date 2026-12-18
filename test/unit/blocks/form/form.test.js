@@ -318,6 +318,27 @@ describe('ew-form-editor', () => {
         .to.deep.equal({ 'extension:kiosk': true });
     });
 
+    it('makes room for the fields when an extension selects one in a full view', async () => {
+      const ready = await mountWithViews([kiosk, { ...report, schemas: [] }]);
+      const ask = (pointer) => {
+        let answer;
+        formEvents.jumpRequest.emit({ pointer, origin: 'extension', reply: (r) => { answer = r; } });
+        return answer;
+      };
+
+      formEvents.viewRequest.emit('extension:kiosk');
+      expect(ask('/data/name')).to.deep.equal({ ok: true });
+      expect(ready._navigation).to.include({ pointer: '/data/name', origin: 'extension' });
+      expect(ready._view).to.equal('extension:kiosk');
+      expect(ready._prefs.split).to.deep.equal({ 'extension:kiosk': true });
+
+      formEvents.viewRequest.emit('extension:report');
+      expect(ask('/data/name')).to.deep.equal({ ok: true });
+      expect(ready._view).to.equal(VIEW.CONTENT);
+
+      expect(ask('/data/nope')).to.deep.equal({ ok: false, error: 'not-found' });
+    });
+
     it('offers only the views of the document schema and leaves a view it does not have', async () => {
       const ready = await mountWithViews([report]);
       formEvents.viewRequest.emit('extension:report');
