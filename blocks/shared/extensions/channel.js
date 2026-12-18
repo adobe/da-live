@@ -21,12 +21,14 @@ const normalizePath = (value) => (value || '').replace(/^\/+/, '');
  * @param {() => string|undefined} [opts.getBranch] the site's code branch, read when `ready` is
  *   sent and reported next to the plugin `ref`
  * @param {object} [opts.capabilities] editor capabilities; `chatTurnCompleted` is always added
+ * @param {string} [opts.editor] names the editor in the `ready` message; left out by default,
+ *   so canvas sends none and an extension that finds no `editor` is in canvas
  * @param {(data: object, port: MessagePort) => boolean} [opts.onMessage]
  * @param {Function} [opts.onClose]
  * @returns {Promise<{ channel: MessageChannel, destroy: () => void }>}
  */
 export async function createExtensionChannel({
-  iframe, hashState, getBranch, capabilities = {}, onMessage, onClose,
+  iframe, hashState, getBranch, capabilities = {}, editor, onMessage, onClose,
 }) {
   const { org, site, path, view } = hashState;
   const targetOrigin = getPostMessageTargetOrigin(iframe.src);
@@ -104,6 +106,7 @@ export async function createExtensionChannel({
         context,
         token,
         capabilities: { ...capabilities, chatTurnCompleted: 1 },
+        ...(editor && { editor }),
       },
       targetOrigin,
       [channel.port2],

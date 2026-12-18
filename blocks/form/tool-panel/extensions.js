@@ -12,7 +12,8 @@ function getSiteBranch() {
 
 /**
  * Wires a form extension iframe to the shared extension channel, plus `liveData`: the form's
- * document data, pushed on every edit. Panels and header views connect the same way.
+ * document data and selection, pushed on every change. Panels and header views connect the same
+ * way, and the handshake names the structured content editor.
  */
 export async function connectFormExtension({ iframe, hashState, onClose }) {
   const { org, site } = hashState;
@@ -27,6 +28,7 @@ export async function connectFormExtension({ iframe, hashState, onClose }) {
     hashState,
     getBranch: getSiteBranch,
     capabilities: { liveData: 1 },
+    editor: 'structured-content',
     onMessage: liveData.onMessage,
     onClose,
   });

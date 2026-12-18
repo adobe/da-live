@@ -14,12 +14,14 @@ describe('form live data', () => {
     clock = sinon.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     port = { postMessage: sinon.spy() };
     formEvents.formState.emit(state({ name: 'Kona' }));
+    formEvents.selectionState.emit({ pointer: '/data/name', origin: null, seq: 0 });
     liveData = createLiveData({ path: 'forms/roast' });
   });
 
   afterEach(() => {
     liveData.destroy();
     formEvents.formState.emit(null);
+    formEvents.selectionState.emit(null);
     clock.restore();
   });
 
@@ -33,6 +35,7 @@ describe('form live data', () => {
       action: 'liveData',
       path: '/forms/roast',
       json: { metadata: { schemaName: 'roast' }, data: { name: 'Kona' } },
+      selection: { pointer: '/data/name' },
     }]);
   });
 
@@ -74,6 +77,34 @@ describe('form live data', () => {
     clock.tick(150);
     expect(sent().map((message) => message.json?.data ?? null)).to.deep.equal([{ name: 'Kona' }, { name: 'Arabica' }]);
     expect(formEvents.formState.subscriberCount).to.equal(0);
+    expect(formEvents.selectionState.subscriberCount).to.equal(0);
+  });
+
+  it('sends a change of selection alone, and no selection without a document', () => {
+    subscribe();
+    formEvents.selectionState.emit({ pointer: '/data/tags/0', origin: 'outline', seq: 1 });
+    clock.tick(150);
+    formEvents.selectionState.emit({ pointer: '/data/tags/0', origin: null, seq: 2 });
+    clock.tick(150);
+    formEvents.formState.emit(null);
+    clock.tick(150);
+
+    expect(sent().map((message) => message.selection)).to.deep.equal([
+      { pointer: '/data/name' }, { pointer: '/data/tags/0' }, null,
+    ]);
+    expect(sent()[1].json).to.equal(sent()[0].json);
+  });
+
+  it('marks the document of its own write with source self', () => {
+    subscribe();
+    const own = state({ name: 'Kona Extra' });
+    liveData.markOwn(own.document);
+    formEvents.formState.emit(own);
+    clock.tick(150);
+    formEvents.formState.emit(state({ name: 'Kona Extra!' }));
+    clock.tick(150);
+
+    expect(sent().map((message) => message.source)).to.deep.equal([undefined, 'self', undefined]);
   });
 
   it('leaves other actions to the shared channel', () => {
