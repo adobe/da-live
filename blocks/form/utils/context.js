@@ -109,7 +109,7 @@ function emptyDocument({ schemas, outdated, details }) {
 
 // Parses the text of a `.json` document. An empty text or object is an empty document,
 // which leads to schema selection. Returns `undefined` for invalid JSON.
-function parseJsonText(text) {
+export function parseJsonText(text) {
   if (!text?.trim()) return {};
   try {
     const json = JSON.parse(text);

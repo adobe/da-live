@@ -15,7 +15,7 @@ const schema = {
   },
 };
 
-const doc = (data) => ({ metadata: { schemaName: 'demo' }, data });
+const createDocument = (data) => ({ metadata: { title: 'Demo', schemaName: 'demo' }, data });
 
 /** Opens a document in the stand-in form. */
 function open(json, path = '/org/site/page.html') {
@@ -31,52 +31,107 @@ const close = () => {
 };
 
 describe('formVersionAdapter', () => {
+  const cleanups = [];
+  const registerCleanup = (cleanup) => {
+    cleanups.push(cleanup);
+    return cleanup;
+  };
+
   beforeEach(() => {
     close();
   });
+
   afterEach(() => {
+    while (cleanups.length) cleanups.pop()();
     close();
     sinon.restore();
   });
 
-  it('follows the open document and whether it can be written', () => {
+  it('tracks the path and write access when a document opens', () => {
     const paths = [];
-    const unsubscribe = adapter.subscribePath((path) => paths.push(path));
-    open(doc({}));
-    expect(adapter.canWrite()).to.be.true;
-    formEvents.documentState.emit(null);
-    unsubscribe();
+    registerCleanup(adapter.subscribePath((path) => paths.push(path)));
 
-    expect(paths).to.deep.equal(['', '/org/site/page.html', '']);
+    open(createDocument({}));
+
+    expect(paths).to.deep.equal(['', '/org/site/page.html']);
+    expect(adapter.canWrite()).to.be.true;
+  });
+
+  it('clears the path and write access when a document closes', () => {
+    open(createDocument({}));
+    const paths = [];
+    registerCleanup(adapter.subscribePath((path) => paths.push(path)));
+
+    formEvents.documentState.emit(null);
+
+    expect(paths).to.deep.equal(['/org/site/page.html', '']);
     expect(adapter.canWrite()).to.be.false;
   });
 
-  it('loads a version stored as HTML or as JSON', async () => {
-    const json = doc({ name: 'Ada' });
-    const { html } = convertJsonToHtml({ json });
-    const stored = { '.html': html, '.json': JSON.stringify(json) };
-    sinon.stub(window, 'fetch').callsFake(async (input) => {
-      const ext = String(input).endsWith('.json') ? '.json' : '.html';
-      return new Response(stored[ext], { status: 200 });
-    });
+  it('notifies write-access subscribers when the document state changes', () => {
+    const writeStates = [];
+    registerCleanup(adapter.subscribeCanWrite(() => writeStates.push(adapter.canWrite())));
 
-    const entry = { url: '/versionsource/org/site/v1' };
-    const fromHtml = await adapter.loadVersion('/org/site/page.html', { url: `${entry.url}.html` });
-    const fromJson = await adapter.loadVersion('/org/site/page.json', { url: `${entry.url}.json` });
+    formEvents.documentState.emit({ path: '/org/site/page.html', canWrite: true });
 
-    expect(fromHtml.json.data).to.deep.equal({ name: 'Ada' });
-    expect(fromJson.json).to.deep.equal(json);
+    expect(writeStates).to.deep.equal([false, true]);
   });
 
-  it('does not load a version that is not structured content', async () => {
+  it('loads a version stored as HTML', async () => {
+    const json = createDocument({ name: 'Ada' });
+    const { html } = convertJsonToHtml({ json });
+    sinon.stub(window, 'fetch').resolves(new Response(html, { status: 200 }));
+
+    const loaded = await adapter.loadVersion('/org/site/page.html', { url: '/versionsource/org/site/v1.html' });
+
+    expect(loaded.json.data).to.deep.equal({ name: 'Ada' });
+  });
+
+  it('loads a version stored as JSON', async () => {
+    const json = createDocument({ name: 'Ada' });
+    sinon.stub(window, 'fetch').resolves(new Response(JSON.stringify(json), { status: 200 }));
+
+    const loaded = await adapter.loadVersion('/org/site/page.json', { url: '/versionsource/org/site/v1.json' });
+
+    expect(loaded.json).to.deep.equal(json);
+  });
+
+  it('rejects a JSON version that cannot be parsed', async () => {
     sinon.stub(window, 'fetch').resolves(new Response('not json', { status: 200 }));
-    expect(await adapter.loadVersion('/org/site/page.json', { versionId: 'v1' })).to.be.null;
+
+    const loaded = await adapter.loadVersion('/org/site/page.json', { versionId: 'v1' });
+
+    expect(loaded).to.be.null;
+  });
+
+  it('rejects a JSON version without a schemaName', async () => {
+    sinon.stub(window, 'fetch').resolves(new Response('{}', { status: 200 }));
+
+    const loaded = await adapter.loadVersion('/org/site/page.json', { versionId: 'v1' });
+
+    expect(loaded).to.be.null;
+  });
+
+  it('rejects a plain HTML version that is not structured content', async () => {
+    sinon.stub(window, 'fetch').resolves(new Response('<main><div><p>Hello</p></div></main>', { status: 200 }));
+
+    const loaded = await adapter.loadVersion('/org/site/page.html', { url: '/versionsource/org/site/v1.html' });
+
+    expect(loaded).to.be.null;
+  });
+
+  it('renders a version preview in its stored shape without empty values', () => {
+    const dom = adapter.previewDom({ json: createDocument({ name: 'Ada', tags: [''] }) });
+
+    const text = dom.textContent;
+    expect(text).to.include('"name": "Ada"');
+    expect(text).to.not.include('"tags"');
   });
 
   it('compares the stored content only, not the empty rows the form adds', async () => {
-    open(doc({ name: 'Ada', tags: [''] }));
+    open(createDocument({ name: 'Ada', tags: [''] }));
 
-    const { dom } = await adapter.buildDiff({ json: doc({ name: 'Grace' }) });
+    const { dom } = await adapter.buildDiff({ json: createDocument({ name: 'Grace' }) });
 
     expect(dom.querySelector('.sc-json-whole')).to.be.null;
     expect(dom.querySelector('del').textContent).to.equal('Ada');
@@ -84,66 +139,73 @@ describe('formVersionAdapter', () => {
   });
 
   it('restores through the form, which saves the version', async () => {
-    open(doc({ name: 'Ada' }));
+    open(createDocument({ name: 'Ada' }));
     const requests = [];
-    const unsubscribe = formEvents.restoreRequest.subscribe(({ json, resolve }) => {
+    registerCleanup(formEvents.restoreRequest.subscribe(({ json, resolve }) => {
       requests.push(json);
       resolve(true);
-    });
-    const restored = await adapter.restore({ json: doc({ name: 'Grace' }), path: '/org/site/page.html' });
-    unsubscribe();
+    }));
 
-    expect(requests).to.deep.equal([doc({ name: 'Grace' })]);
+    const restored = await adapter.restore({ json: createDocument({ name: 'Grace' }), path: '/org/site/page.html' });
+
+    expect(requests).to.deep.equal([createDocument({ name: 'Grace' })]);
     expect(restored).to.equal(true);
   });
 
   it('does not restore while the document is not ready to edit', async () => {
     formEvents.documentState.emit({ path: '/org/site/page.html', canWrite: true });
-    const restored = await adapter.restore({ json: doc({ name: 'Grace' }), path: '/org/site/page.html' });
+
+    const restored = await adapter.restore({ json: createDocument({ name: 'Grace' }), path: '/org/site/page.html' });
+
     expect(restored).to.equal(false);
   });
 
   it('reports a restore the form could not save', async () => {
-    open(doc({ name: 'Ada' }));
-    const unsubscribe = formEvents.restoreRequest.subscribe(({ resolve }) => resolve(false));
-    const restored = await adapter.restore({ json: doc({ name: 'Grace' }), path: '/org/site/page.html' });
-    unsubscribe();
+    open(createDocument({ name: 'Ada' }));
+    registerCleanup(formEvents.restoreRequest.subscribe(({ resolve }) => resolve(false)));
+
+    const restored = await adapter.restore({ json: createDocument({ name: 'Grace' }), path: '/org/site/page.html' });
 
     expect(restored).to.equal(false);
   });
 
-  it('does not restore into another document opened while the version loaded', async () => {
-    open(doc({ name: 'Ada' }), '/org/site/other.html');
+  it('returns false without restoring when another document opened while the version loaded', async () => {
+    open(createDocument({ name: 'Ada' }), '/org/site/other.html');
     const requests = [];
-    const unsubscribe = formEvents.restoreRequest.subscribe(({ json }) => requests.push(json));
-    const restored = await adapter.restore({ json: doc({ name: 'Grace' }), path: '/org/site/page.html' });
-    unsubscribe();
+    registerCleanup(formEvents.restoreRequest.subscribe(({ json }) => requests.push(json)));
+
+    const restored = await adapter.restore({ json: createDocument({ name: 'Grace' }), path: '/org/site/page.html' });
 
     expect(requests).to.have.length(0);
-    expect(restored).to.equal(true);
+    expect(restored).to.equal(false);
   });
 
-  it('does not report a restore left behind for another document', async () => {
-    open(doc({ name: 'Ada' }));
-    const unsubscribe = formEvents.restoreRequest.subscribe(({ resolve }) => {
-      open(doc({ name: 'Other' }), '/org/site/other.html');
-      resolve(false);
-    });
-    const restored = await adapter.restore({ json: doc({ name: 'Grace' }), path: '/org/site/page.html' });
-    unsubscribe();
+  it('returns false when another document opens before a restore settles', async () => {
+    open(createDocument({ name: 'Ada' }));
+    registerCleanup(formEvents.restoreRequest.subscribe(({ resolve }) => {
+      open(createDocument({ name: 'Other' }), '/org/site/other.html');
+      resolve(true);
+    }));
 
-    expect(restored).to.equal(true);
+    const restored = await adapter.restore({ json: createDocument({ name: 'Grace' }), path: '/org/site/page.html' });
+
+    expect(restored).to.equal(false);
   });
 
-  it('ignores spaces HTML does not store, but not in a JSON document', async () => {
-    const changes = async (path) => {
-      open(doc({ name: ' Ada ' }), path);
-      const { dom } = await adapter.buildDiff({ json: doc({ name: 'Ada' }) });
-      return dom.querySelectorAll('del, ins').length;
-    };
+  it('ignores spaces that HTML does not store when comparing HTML documents', async () => {
+    open(createDocument({ name: ' Ada ' }), '/org/site/page.html');
 
-    expect(await changes('/org/site/page.html')).to.equal(0);
-    expect(await changes('/org/site/page.json')).to.be.above(0);
+    const { dom } = await adapter.buildDiff({ json: createDocument({ name: 'Ada' }) });
+
+    expect(dom.querySelectorAll('del, ins')).to.have.lengthOf(0);
+  });
+
+  it('keeps space differences when comparing JSON documents', async () => {
+    open(createDocument({ name: ' Ada ' }), '/org/site/page.json');
+
+    const { dom } = await adapter.buildDiff({ json: createDocument({ name: 'Ada' }) });
+
+    expect(dom.querySelectorAll('del, ins').length).to.be.above(0);
   });
 
   it('covers the scrolling form block, not the editor inside it', () => {
@@ -151,9 +213,11 @@ describe('formVersionAdapter', () => {
     block.className = 'form';
     block.append(document.createElement('ew-form-editor'));
     document.body.append(block);
+    registerCleanup(() => block.remove());
 
-    expect(adapter.getCompareArea()[0]).to.equal(block);
-    block.remove();
+    const area = adapter.getCompareArea();
+
+    expect(area[0]).to.equal(block);
   });
 
   it('has no compare area without the form editor, even with the chat open', () => {
@@ -161,8 +225,10 @@ describe('formVersionAdapter', () => {
     chat.className = 'panel';
     chat.dataset.position = 'before';
     document.body.append(chat);
+    registerCleanup(() => chat.remove());
 
-    expect(adapter.getCompareArea()).to.deep.equal([]);
-    chat.remove();
+    const area = adapter.getCompareArea();
+
+    expect(area).to.deep.equal([]);
   });
 });
