@@ -40,7 +40,9 @@ function makeSave() {
   return {
     save,
     calls,
-    release: (i = calls.length - 1, result = { ok: true }) => resolvers[i].resolve(result),
+    release: (callIndex = calls.length - 1, result = { ok: true }) => {
+      resolvers[callIndex].resolve(result);
+    },
     fail: (i = calls.length - 1, err = new Error('boom')) => resolvers[i].reject(err),
     settledCount: () => resolvers.length,
   };
@@ -147,27 +149,42 @@ describe('attachPersistence', () => {
     expect(calls).to.have.lengthOf(1);
   });
 
-  it('replace() waits for the save in flight and saves the replacement state', async () => {
+  it('replace() holds saving the replacement state while an autosave is in flight', async () => {
+    const editor = makeEditor();
+    const { save, calls } = makeSave();
+    const persistence = attachPersistence(editor, { path: '/x', save });
+    const replacementState = { document: { metadata: { schemaName: 'demo' }, data: { restored: 'v1' } } };
+    editor.setValues({ a: 1 });
+    persistence.notify();
+    editor.setValues({ a: 2 });
+    persistence.notify();
+
+    persistence.replace(replacementState);
+    await tick();
+
+    expect(calls).to.have.lengthOf(1);
+    persistence.detach();
+  });
+
+  it('replace() saves the replacement state once the in-flight autosave settles', async () => {
     const editor = makeEditor();
     const { save, calls, release } = makeSave();
     const persistence = attachPersistence(editor, { path: '/x', save });
     const replacementState = { document: { metadata: { schemaName: 'demo' }, data: { restored: 'v1' } } };
-
     editor.setValues({ a: 1 });
     persistence.notify();
     editor.setValues({ a: 2 });
     persistence.notify();
     const replacing = persistence.replace(replacementState);
     await tick();
-    expect(calls).to.have.lengthOf(1);
 
     release(0);
     await tick();
-    expect(calls).to.have.lengthOf(2);
-    expect(calls[1].body).to.include('v1');
     release(1);
 
     expect(await replacing).to.be.true;
+    expect(calls).to.have.lengthOf(2);
+    expect(calls[1].body).to.include('v1');
   });
 
   it('replace() detaches on success so later edits are not saved', async () => {

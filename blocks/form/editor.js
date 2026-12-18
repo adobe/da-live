@@ -225,7 +225,7 @@ class Form extends LitElement {
    * form starts.
    * @returns {Function} The serializer, see `attachPersistence`.
    */
-  _serializer() {
+  _createSerializer() {
     return this._details?.hlx6
       ? serializeJson
       : htmlSerializer(() => this._writerConfig);
@@ -246,7 +246,7 @@ class Form extends LitElement {
     this._state = this._editor.getState();
     this._persistence = attachPersistence(this._editor, {
       path: this._details?.fullpath,
-      serialize: this._serializer(),
+      serialize: this._createSerializer(),
     });
     this._navigation = { pointer: DATA_POINTER, origin: null, seq: 0 };
   }

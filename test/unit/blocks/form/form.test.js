@@ -330,6 +330,7 @@ describe('ew-form-editor version history', () => {
     while (cleanups.length) cleanups.pop()();
   });
 
+  const DEBOUNCE_DELAY_MILLISECONDS = 350;
   const createVersionDocument = (data = {}) => ({ metadata: { title: 'Demo', schemaName: 'demo' }, data });
   let siteCounter = 0;
 
@@ -349,17 +350,6 @@ describe('ew-form-editor version history', () => {
     } else {
       registerCleanup(unsubscribe);
     }
-  });
-
-  const waitForCount = (items, expectedCount) => new Promise((resolve) => {
-    const check = () => {
-      if (items.length >= expectedCount) {
-        resolve();
-      } else {
-        setTimeout(check, 0);
-      }
-    };
-    check();
   });
 
   // Mounts a real form loaded through public `ctx` and `fetch`, recording POST bodies.
@@ -384,10 +374,27 @@ describe('ew-form-editor version history', () => {
       html: `<body><main><div><code>${JSON.stringify(schema)}</code></div></main></body>`,
     }));
     const saves = [];
+    const saveWaiters = [];
+    const notifySaveWaiters = () => {
+      for (let index = saveWaiters.length - 1; index >= 0; index -= 1) {
+        if (saves.length >= saveWaiters[index].expectedCount) {
+          saveWaiters.splice(index, 1)[0].resolve();
+        }
+      }
+    };
+    const waitForSaves = (expectedCount) => {
+      if (saves.length >= expectedCount) {
+        return Promise.resolve();
+      }
+      return new Promise((resolve) => {
+        saveWaiters.push({ expectedCount, resolve });
+      });
+    };
     sinon.stub(window, 'fetch').callsFake(async (input, options) => {
       const url = String(input?.url ?? input);
       if (options?.method === 'POST') {
         saves.push(await options.body.get('data').text());
+        notifySaveWaiters();
         return onSave(options, saves);
       }
       if (url.includes('/list/') && url.endsWith('/.da/forms/schemas')) {
@@ -418,7 +425,9 @@ describe('ew-form-editor version history', () => {
     formEditor.ctx = { org: 'adobe', repo, path: `adobe/${repo}/page` };
     await ready;
     await formEditor.updateComplete;
-    return { formEditor, saves, repo, pagePath, otherPath };
+    return {
+      formEditor, saves, waitForSaves, repo, pagePath, otherPath,
+    };
   }
 
   const restore = (json) => new Promise((resolve) => {
@@ -428,9 +437,12 @@ describe('ew-form-editor version history', () => {
   const commitNameField = async (formEditor, value) => {
     const fields = formEditor.shadowRoot.querySelector('ew-form-fields');
     await fields.updateComplete;
+    const clock = sinon.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    registerCleanup(() => clock.restore());
     const input = fields.shadowRoot.querySelector('ew-form-input');
     input.value = value;
     input.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
+    clock.tick(DEBOUNCE_DELAY_MILLISECONDS);
   };
 
   it('broadcasts the open document once the form is ready', async () => {
@@ -468,14 +480,14 @@ describe('ew-form-editor version history', () => {
 
   it('rejects a second restore while a restore save is already in flight', async () => {
     let releaseSave;
-    const { saves } = await mountSaving({
+    const { saves, waitForSaves } = await mountSaving({
       onSave: () => new Promise((resolve) => {
         releaseSave = () => resolve(new Response('', { status: 200 }));
       }),
     });
 
     const firstRestore = restore(createVersionDocument({ name: 'Grace' }));
-    await waitForCount(saves, 1);
+    await waitForSaves(1);
     const secondRestore = await restore(createVersionDocument({ name: 'Linus' }));
     releaseSave();
 
@@ -497,11 +509,11 @@ describe('ew-form-editor version history', () => {
 
   it('keeps saving later edits after a failed restore', async () => {
     const onSave = (options, saved) => new Response('', { status: saved.length === 1 ? 500 : 200 });
-    const { formEditor, saves } = await mountSaving({ onSave });
+    const { formEditor, saves, waitForSaves } = await mountSaving({ onSave });
     await restore(createVersionDocument({ name: 'Grace' }));
 
     await commitNameField(formEditor, 'Ada Lovelace');
-    await waitForCount(saves, 2);
+    await waitForSaves(2);
 
     expect(latestFormState.document.data.name).to.equal('Ada Lovelace');
     expect(saves[1]).to.include('Ada Lovelace');
@@ -509,14 +521,14 @@ describe('ew-form-editor version history', () => {
 
   it('does not save the version when another document opens while an autosave is in flight', async () => {
     let releaseAutosave;
-    const { formEditor, saves, repo, otherPath } = await mountSaving({
+    const { formEditor, saves, waitForSaves, repo, otherPath } = await mountSaving({
       onSave: () => new Promise((resolve) => {
         releaseAutosave = () => resolve(new Response('', { status: 200 }));
       }),
     });
 
     await commitNameField(formEditor, 'Ada Edit');
-    await waitForCount(saves, 1);
+    await waitForSaves(1);
     const pendingRestore = restore(createVersionDocument({ name: 'Grace' }));
 
     const switched = waitForDocumentState((state) => state?.path === otherPath && state.canWrite);

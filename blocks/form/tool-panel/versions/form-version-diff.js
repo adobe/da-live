@@ -68,8 +68,12 @@ function buildKeyOrder(values) {
  * @returns {unknown} The value with its keys ordered.
  */
 function orderKeys(value, order) {
-  if (Array.isArray(value)) return value.map((item) => orderKeys(item, order?.items));
-  if (!isObject(value)) return value;
+  if (Array.isArray(value)) {
+    return value.map((item) => orderKeys(item, order?.items));
+  }
+  if (!isObject(value)) {
+    return value;
+  }
   const keys = [...(order?.keys.keys() ?? [])].filter((key) => Object.hasOwn(value, key));
   return Object.fromEntries(keys.map((key) => [key, orderKeys(value[key], order.keys.get(key))]));
 }
@@ -101,7 +105,9 @@ function toLines(json) {
  */
 function diffItems(current, version, { comparator, deadline }) {
   const timeout = deadline - Date.now();
-  if (timeout <= 0) return undefined;
+  if (timeout <= 0) {
+    return undefined;
+  }
   const options = comparator ? { comparator, timeout } : { timeout };
   return diffArrays(current, version, options);
 }
@@ -217,8 +223,11 @@ function highlight(tokens) {
   const groups = [];
   tokens.forEach(({ kind, text }) => {
     const last = groups.at(-1);
-    if (last?.kind === kind) last.text += text;
-    else groups.push({ kind, text });
+    if (last?.kind === kind) {
+      last.text += text;
+    } else {
+      groups.push({ kind, text });
+    }
   });
   return groups.map(({ kind, text }) => (kind
     ? `<span class="${kind}">${escapeHtml(text)}</span>`
@@ -236,9 +245,15 @@ const highlightLine = (line) => highlight(tokenize(line));
 function renderSideComma(current, version) {
   const comma = '<span class="token punctuation">,</span>';
   const [inCurrent, inVersion] = [current.endsWith(','), version.endsWith(',')];
-  if (inCurrent && inVersion) return comma;
-  if (inCurrent) return `<del class="sc-json-side">${comma}</del>`;
-  if (inVersion) return `<ins class="sc-json-side">${comma}</ins>`;
+  if (inCurrent && inVersion) {
+    return comma;
+  }
+  if (inCurrent) {
+    return `<del class="sc-json-side">${comma}</del>`;
+  }
+  if (inVersion) {
+    return `<ins class="sc-json-side">${comma}</ins>`;
+  }
   return '';
 }
 
@@ -258,8 +273,12 @@ function renderWordDiff(current, version, deadline) {
   }) ?? [{ removed: true, value: currentTokens }, { added: true, value: versionTokens }];
   const markup = edits.filter(({ value }) => value.length).map(({ added, removed, value }) => {
     const content = highlight(value);
-    if (removed) return `<del class="diffdel">${content}</del>`;
-    if (added) return `<ins class="diffins">${content}</ins>`;
+    if (removed) {
+      return `<del class="diffdel">${content}</del>`;
+    }
+    if (added) {
+      return `<ins class="diffins">${content}</ins>`;
+    }
     return content;
   });
   return markup.join('') + renderSideComma(current, version);
@@ -275,7 +294,9 @@ const renderLine = (content) => `<code class="sc-json-line language-json">${cont
  * @returns {string} The HTML.
  */
 function renderSameLine(current, version) {
-  if (current === version) return renderLine(highlightLine(current));
+  if (current === version) {
+    return renderLine(highlightLine(current));
+  }
   return renderLine(highlightLine(stripTrailingComma(current)) + renderSideComma(current, version));
 }
 
