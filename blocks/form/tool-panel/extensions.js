@@ -1,5 +1,5 @@
-import { fetchConfiguredExtensions, isPreviewExtension } from '../../shared/extensions/config.js';
-import { isFormExperience } from '../../shared/extensions/experiences.js';
+import { formEvents } from '../events.js';
+import { appliesTo, fetchFormExtensions, isView } from '../utils/extensions-config.js';
 import { createExtensionView } from '../../shared/extensions/panel-view.js';
 import { normalizeBranch } from '../../shared/preview-url.js';
 
@@ -54,28 +54,54 @@ export async function connectFormExtension({ iframe, hashState, onClose, onPrevi
   };
 }
 
+const schemaOf = (state) => state?.document?.metadata?.schemaName;
+
 /**
- * The configured extensions (`library` sheet plugin rows) of the form: only the rows with an
- * `sc-*` experience, so the document plugins and library content stay out of it.
+ * Shows a panel extension only while the open document's schema is one of its `schemas`. The
+ * shared tool panel lists its views once per site, so the form gates the content instead.
  */
-async function getFormExtensions({ org, site }) {
-  if (!org || !site) return [];
-  try {
-    const { extensions } = await fetchConfiguredExtensions(org, site);
-    return extensions.filter(isFormExperience);
-  } catch {
-    return [];
+class SchemaGate extends HTMLElement {
+  connectedCallback() {
+    this._unsubscribe = formEvents.formState.subscribe((state) => this._show(schemaOf(state)));
+  }
+
+  disconnectedCallback() {
+    this._unsubscribe?.();
+    this.replaceChildren();
+  }
+
+  _show(schemaName) {
+    if (schemaName && appliesTo(this.extension, schemaName)) {
+      if (!this.content.isConnected) this.replaceChildren(this.content);
+      return;
+    }
+    const note = document.createElement('p');
+    note.className = 'ew-form-extension-note';
+    note.textContent = schemaName
+      ? `${this.extension.title} is not set up for the ${schemaName} schema.`
+      : `Open a document to use ${this.extension.title}.`;
+    this.replaceChildren(note);
   }
 }
+if (!customElements.get('ew-form-schema-gate')) customElements.define('ew-form-schema-gate', SchemaGate);
 
-/** The `sc-toolbar` extensions, as tool panel views. */
+/** The panel extensions of the `structured-content-extensions` sheet, as tool panel views. */
 export async function getExtensionViews(context) {
-  return (await getFormExtensions(context))
-    .filter((ext) => !isPreviewExtension(ext))
-    .map((ext) => createExtensionView(ext, { section: 'Extensions', connect: connectFormExtension }));
+  return (await fetchFormExtensions(context))
+    .filter((ext) => !isView(ext))
+    .map((ext) => {
+      const view = createExtensionView(ext, { section: 'Extensions', connect: connectFormExtension });
+      if (!ext.schemas.length) return view;
+      const { load } = view;
+      view.load = async () => Object.assign(document.createElement('ew-form-schema-gate'), {
+        extension: ext,
+        content: await load(),
+      });
+      return view;
+    });
 }
 
-/** The `sc-live-preview` extensions, which the form shows as views of its own. */
+/** The view extensions, which the form shows in its header switch. */
 export async function getPreviewExtensions(context) {
-  return (await getFormExtensions(context)).filter(isPreviewExtension);
+  return (await fetchFormExtensions(context)).filter(isView);
 }

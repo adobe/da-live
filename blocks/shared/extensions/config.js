@@ -1,5 +1,4 @@
 import { getNx, sanitizeName } from '../../../scripts/utils.js';
-import { SC_LIVE_PREVIEW } from './experiences.js';
 
 const { fetchDaConfigs } = await import(`${getNx()}/utils/daConfig.js`);
 
@@ -15,10 +14,6 @@ export function isLibraryExtension(ext) {
   return LIBRARY_PLUGIN_NAMES.has(ext.name);
 }
 
-export function isPreviewExtension(ext) {
-  return ext.experience === SC_LIVE_PREVIEW;
-}
-
 function getIsPluginAllowed(plugRef) {
   const pluginRef = plugRef || 'main';
   if (pluginRef === 'main') return true;
@@ -26,7 +21,8 @@ function getIsPluginAllowed(plugRef) {
   return pluginRef === ref;
 }
 
-function calculateSources(org, site, sheetPath) {
+/** The URLs of a row's comma-separated paths; a site path resolves on the site's branch. */
+export function calculateSources(org, site, sheetPath) {
   return sheetPath.split(',').map((p) => {
     const trimmed = p.trim();
     if (!trimmed.startsWith('/')) return trimmed;
