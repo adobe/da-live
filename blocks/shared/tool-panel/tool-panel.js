@@ -1,6 +1,7 @@
 import { LitElement, html, nothing, repeat } from 'da-lit';
 import { getNx, getNx2 } from '../../../scripts/utils.js';
 import { TOOL_PANEL_TAG } from './tool-panel-section.js';
+import { openExternalUrl } from '../external-url.js';
 import DragHandler from '../drag-handler.js';
 import drawDragPreview from '../drag-preview.js';
 
@@ -40,12 +41,6 @@ const EXTERNAL_EXPERIENCE = Object.freeze({
 });
 const EXTERNAL_EXPERIENCES = new Set(Object.values(EXTERNAL_EXPERIENCE));
 
-const ROOT_RELATIVE_PATH_PATTERN = /^\/(?![/\\\s])/;
-const LOCAL_HTTP_HOSTS = new Set(['localhost', '127.0.0.1']);
-
-const EXTERNAL_WINDOW_TARGET = '_blank';
-const EXTERNAL_WINDOW_FEATURES = 'noopener,noreferrer';
-
 const opensOutsidePanel = (view) => EXTERNAL_EXPERIENCES.has(view.experience);
 
 const canPin = (view) => !!view && !opensOutsidePanel(view);
@@ -53,32 +48,6 @@ const canPin = (view) => !!view && !opensOutsidePanel(view);
 const labelOf = (view) => view.getLabel?.() ?? view.label;
 
 const isShown = (view) => !view.isHidden?.();
-
-function resolveExternalUrl(source) {
-  if (typeof source !== 'string') {
-    return undefined;
-  }
-
-  const trimmed = source.trim();
-  if (!trimmed) {
-    return undefined;
-  }
-
-  if (ROOT_RELATIVE_PATH_PATTERN.test(trimmed)) {
-    return trimmed;
-  }
-
-  let parsed;
-  try {
-    parsed = new URL(trimmed);
-  } catch {
-    return undefined;
-  }
-
-  const isHttps = parsed.protocol === 'https:';
-  const isLocalHttp = parsed.protocol === 'http:' && LOCAL_HTTP_HOSTS.has(parsed.hostname);
-  return isHttps || isLocalHttp ? parsed.href : undefined;
-}
 
 class DaToolPanel extends LitElement {
   static properties = {
@@ -557,17 +526,9 @@ class DaToolPanel extends LitElement {
 
   async _openExternally(view) {
     switch (view.experience) {
-      case EXTERNAL_EXPERIENCE.WINDOW: {
-        const source = view.sources?.[0];
-        const url = resolveExternalUrl(source);
-        if (!url) {
-          // eslint-disable-next-line no-console
-          console.warn('Skipped external view with invalid URL.', { id: view.id, source });
-          return;
-        }
-        window.open(url, EXTERNAL_WINDOW_TARGET, EXTERNAL_WINDOW_FEATURES);
+      case EXTERNAL_EXPERIENCE.WINDOW:
+        openExternalUrl(view.sources?.[0], { id: view.id });
         return;
-      }
       case EXTERNAL_EXPERIENCE.FULLSIZE_DIALOG:
         this._fullsizeDialogViewId = view.id;
         return;

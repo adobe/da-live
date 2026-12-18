@@ -4,6 +4,7 @@ import { htmlToProse } from '../utils/helpers.js';
 import { getNx, sanitizePathParts } from '../../../scripts/utils.js';
 import { getPostMessageTargetOrigin, isValidHref, replyToGetSelection } from '../../shared/utils.js';
 import { ensurePreviewProxySession, toPreviewProxyUrl } from '../../shared/preview-proxy.js';
+import { openExternalUrl } from '../../shared/external-url.js';
 import getSheet from '../../shared/sheet.js';
 import inlinesvg from '../../shared/inlinesvg.js';
 import searchFor from './helpers/search.js';
@@ -128,9 +129,7 @@ class DaLibrary extends LitElement {
     }
 
     if (plugin.experience === 'window') {
-      const href = plugin.sources?.[0];
-      if (!href) return;
-      window.open(href, href);
+      openExternalUrl(plugin.sources?.[0], { name: plugin.name });
       return;
     }
 

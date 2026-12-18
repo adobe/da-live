@@ -146,6 +146,11 @@ describe('DaToolPanel window experience', () => {
       expected: 'http://127.0.0.1:3000/tools/plugin',
     },
     {
+      label: 'an IPv6 loopback http URL',
+      source: 'http://[::1]:3000/tools/plugin',
+      expected: 'http://[::1]:3000/tools/plugin',
+    },
+    {
       label: 'a relative path',
       source: '/tools/plugin?mode=edit',
       expected: '/tools/plugin?mode=edit',
