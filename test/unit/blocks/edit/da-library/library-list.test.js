@@ -23,28 +23,6 @@ describe('da-library/helpers getLibraryList', () => {
     window.history.replaceState({}, '', initialUrl);
   });
 
-  it('Leaves the structured content form plugins out', async () => {
-    // The configs are cached per site, so this test uses a site of its own.
-    window.history.replaceState({}, '', '#/reforg/previewsite/index');
-    window.fetch = async (url) => {
-      if (!String(url).includes('/config/reforg/previewsite')) {
-        return new Response(JSON.stringify({}), { status: 200 });
-      }
-      const data = [
-        { title: 'Report', path: 'https://report.example.com/' },
-        { title: 'Tagger', path: 'https://tagger.example.com/', experience: 'dialog' },
-        { title: 'Form tool', path: 'https://form.example.com/', experience: 'sc-toolbar' },
-        { title: 'Kiosk preview', path: 'https://kiosk.example.com/', experience: 'sc-live-preview' },
-      ];
-      const body = { ':type': 'multi-sheet', ':names': ['library'], library: { data } };
-      return new Response(JSON.stringify(body), { status: 200 });
-    };
-
-    const plugins = await getLibraryList();
-    window.history.replaceState({}, '', testUrl);
-    expect(plugins.map((plugin) => plugin.name)).to.deep.equal(['report', 'tagger']);
-  });
-
   it('Sanitizes a config row ref before using it as the preview proxy branch', async () => {
     window.fetch = async (url) => {
       if (String(url).includes('/config/reforg/refsite')) {

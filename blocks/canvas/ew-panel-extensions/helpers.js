@@ -12,7 +12,6 @@ import { htmlToProse } from '../../edit/utils/helpers.js';
 import { getExtensionsBridge } from '../editor-utils/extensions-bridge.js';
 import { getBlockPositions } from '../editor-utils/blocks.js';
 import { fetchConfiguredExtensions, isLibraryExtension } from '../../shared/extensions/config.js';
-import { isFormExperience } from '../../shared/extensions/experiences.js';
 import { createExtensionView } from '../../shared/extensions/panel-view.js';
 import {
   getCommentsBridge,
@@ -959,8 +958,7 @@ export function extensionToPanelView(ext, section) {
  * Extensions (other plugins).
  */
 export async function getCanvasToolPanelViews({ org, site }) {
-  const extensions = (await fetchExtensions(org, site))
-    .filter((ext) => !isFormExperience(ext));
+  const extensions = await fetchExtensions(org, site);
   const library = sortLibraryExtensions(extensions.filter(
     (ext) => isLibraryExtension(ext) && ext.name !== 'aem-assets',
   ));

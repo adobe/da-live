@@ -1,13 +1,11 @@
-// Plugin rows of the `library` sheet, read by the canvas, classic and form editors: org + site
-// rows, matched by name, site wins. The `sc-*` experiences are for the structured content form
-// only (blocks/shared/extensions/experiences.js). The built-in library entries in the same sheet
-// belong to the Library tab and are left alone.
+// Plugin rows of the `library` sheet, read by blocks/canvas/ew-panel-extensions: org + site rows,
+// matched by name, site wins. The built-in library entries in the same sheet belong to the Library
+// tab and are left alone.
 
 import {
   all, validator, required, isPath, icon, ref,
 } from '../editors/validators.js';
 import { VALIDATION } from '../messages.js';
-import { SC_LIVE_PREVIEW, SC_TOOLBAR } from '../../shared/extensions/experiences.js';
 
 // The canvas names each row from its title, so "My Tool" and "my tool" are the same plugin.
 const nameOf = (row) => (row.title ?? '').trim().toLowerCase().replaceAll(' ', '-');
@@ -62,14 +60,11 @@ export default {
       label: 'Opens in',
       hint: 'How the plugin opens.',
       // The classic editor opens any value containing "dialog" in a dialog; the canvas only knows
-      // fullsize-dialog and window and shows everything else in the side panel. The structured
-      // content form shows only the sc-* experiences, which the document editors leave out.
+      // fullsize-dialog and window and shows everything else in the side panel.
       options: [
         { value: 'dialog', label: 'Dialog (classic editor)' },
         { value: 'fullsize-dialog', label: 'Full-size dialog' },
         { value: 'window', label: 'New window' },
-        { value: SC_LIVE_PREVIEW, label: 'Structured content: preview next to the form' },
-        { value: SC_TOOLBAR, label: 'Structured content: tools panel' },
       ],
       emptyLabel: 'Side panel (default)',
     },

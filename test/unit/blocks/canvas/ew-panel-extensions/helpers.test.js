@@ -1665,19 +1665,6 @@ describe('getCanvasToolPanelViews', () => {
     expect(views.map((v) => v.id)).to.include('metadata');
   });
 
-  it('leaves the structured content form plugins out', async () => {
-    const data = [
-      { title: 'Report', path: 'https://report.example.com/' },
-      { title: 'Tagger', path: 'https://tagger.example.com/', experience: 'fullsize-dialog' },
-      { title: 'Form tool', path: 'https://form.example.com/', experience: 'sc-toolbar' },
-      { title: 'Kiosk preview', path: 'https://kiosk.example.com/', experience: 'sc-live-preview' },
-    ];
-    setDaConfigs([{ library: { data } }]);
-    const ids = (await getCanvasToolPanelViews({ org: 'org', site: 'site' })).map((v) => v.id);
-    expect(ids).to.include.members(['report', 'tagger']);
-    expect(ids).to.not.include.members(['form-tool', 'kiosk-preview']);
-  });
-
   it('ignores a custom Preflight configured in the prepare sheet', async () => {
     setDaConfigs([{ prepare: { data: [{ title: 'Preflight', path: 'https://example.com/pf' }] } }]);
     const views = await getCanvasToolPanelViews({ org: 'org', site: 'site' });

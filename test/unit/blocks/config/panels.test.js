@@ -117,7 +117,7 @@ describe('plugins panel', () => {
 
   it('offers the opening modes the editors understand', () => {
     const opensIn = plugins.columns.find((c) => c.key === 'experience');
-    expect(opensIn.options.map((o) => o.value)).to.deep.equal(['dialog', 'fullsize-dialog', 'window', 'sc-live-preview', 'sc-toolbar']);
+    expect(opensIn.options.map((o) => o.value)).to.deep.equal(['dialog', 'fullsize-dialog', 'window']);
   });
 
   it('validates title, comma-separated paths, icon and ref, and reserves library names', () => {
