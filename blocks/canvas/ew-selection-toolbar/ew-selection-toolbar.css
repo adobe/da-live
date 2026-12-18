@@ -133,3 +133,8 @@
   outline-offset: 2px;
   border-radius: var(--s2-corner-radius-100);
 }
+
+.link-picker {
+  --nx-dialog-min-width: 480px;
+  --nx-dialog-max-width: 560px;
+}

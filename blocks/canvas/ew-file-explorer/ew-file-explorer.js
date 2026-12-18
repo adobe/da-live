@@ -1,12 +1,13 @@
 import { LitElement, html, nothing } from 'da-lit';
 import { getNx, getNx2, getNx2Api } from '../../../scripts/utils.js';
-import { listFolder, itemHashPath, getAemUrl } from '../../shared/daFiles.js';
+import { itemHashPath, getAemUrl, getSitePath } from '../../shared/daFiles.js';
 import { iconPathForExt } from '../../shared/icons.js';
 import { EMPTY_DOC, fetchDaConfigs, getEditorConfigs } from '../../shared/utils.js';
 import getEditPath, { EDITOR, getConfiguredEditor, toEditorName } from '../../shared/da-file-item/edit-path.js';
 import getSheet from '../../shared/sheet.js';
 import { chatTurnCompleted } from '../../shared/chat-panel.js';
 import '../../shared/da-name-dialog/da-name-dialog.js';
+import { listFolderCached } from './folder-cache.js';
 
 const { loadStyle, hashChange } = await import(`${getNx()}/utils/utils.js`);
 const { CHAT_EVENT } = await import(`${getNx()}/utils/chat.js`);
@@ -89,6 +90,13 @@ class EwFileExplorer extends LitElement {
     _matchingFolders: { state: true },
     _categoryCrawling: { state: true },
     _createDialog: { state: true },
+    // Set by a host that uses the explorer to pick a page: called with the page's
+    // site-relative URL instead of opening it, and hides the file actions.
+    onPick: { attribute: false },
+    // Site-relative URL of the current link (e.g. `/docs/page`), selected in pick mode
+    // when it exists; otherwise the open page stays selected.
+    pickTarget: { type: String },
+    _pickSelectedPath: { state: true },
   };
 
   _loadGen = 0;
@@ -125,13 +133,63 @@ class EwFileExplorer extends LitElement {
 
   updated() {
     treegridEnsureTabStop(this.shadowRoot);
+    if (!this.onPick || !this._treeRoot) return;
+    if (!this._pickTargetLoad) {
+      this._pickTargetLoad = this._selectPickTarget().catch(() => {}).then(() => {
+        this._pickReady = true;
+        this.requestUpdate();
+      });
+    }
+    // Focus the tree rather than the filter: focusing the filter warms the site crawl.
+    if (this._pickReady && !this._pickFocused) {
+      const row = this.shadowRoot.querySelector('[role="row"].selected')
+        ?? this.shadowRoot.querySelector('[role="row"][tabindex="0"]');
+      if (row) {
+        this._pickFocused = true;
+        row.focus({ preventScroll: true });
+        row.scrollIntoView({ block: 'nearest' });
+      }
+    }
+  }
+
+  // Expands the tree down to `pickTarget` if that page exists under the tree root,
+  // listing only its ancestor folders.
+  async _selectPickTarget() {
+    const target = this.pickTarget?.replace(/[?#].*$/, '');
+    if (!target?.startsWith('/') || target.startsWith('//')) return;
+    let rel = target.slice(1).toLowerCase().replace(/\.html$/, '');
+    if (!rel || rel.endsWith('/')) rel += 'index';
+    const gen = this._loadGen;
+    const orgSite = `${this._org}/${this._site}`;
+    const parts = rel.split('/');
+    const folders = parts.map((_, i) => `/${[orgSite, ...parts.slice(0, i)].join('/')}`)
+      .filter((fp) => fp === this._treeRoot || fp.startsWith(`${this._treeRoot}/`));
+    if (folders.at(-1) !== `/${[orgSite, ...parts.slice(0, -1)].join('/')}`) return;
+    const listings = await Promise.all(folders.map((fp) => listFolderCached(fp)));
+    if (gen !== this._loadGen || !listings.every(Array.isArray)) return;
+    const pagePath = `/${orgSite}/${rel}.html`;
+    if (!listings.at(-1).some((item) => item.path === pagePath)) return;
+    const listed = Object.fromEntries(folders.map((fp, i) => [fp, listings[i]]));
+    this._cache = { ...this._cache, ...listed };
+    this._expanded = new Set([...(this._expanded ?? []), ...folders.map((fp) => fp.slice(1))]);
+    this._pickSelectedPath = `${orgSite}/${rel}`;
+  }
+
+  get _highlightPath() {
+    return (this.onPick && this._pickSelectedPath) || this._selectedPath;
+  }
+
+  // Pick mode only searches for pages; the tree itself stays unfiltered, since
+  // filtering it by category would crawl the whole site.
+  get _searchCategory() {
+    return this.onPick ? 'page' : this._category ?? 'all';
   }
 
   async _refreshFolders(paths) {
     if (!paths.length) return;
     const gen = this._loadGen;
     const updates = await Promise.all(paths.map(async (path) => {
-      const result = await listFolder(path);
+      const result = await listFolderCached(path, { fresh: true });
       return Array.isArray(result) ? [path, result] : null;
     }));
     if (gen !== this._loadGen) return;
@@ -191,7 +249,7 @@ class EwFileExplorer extends LitElement {
       : `/${orgSite}`;
 
     if (!this._cache?.[parentFp]) {
-      const result = await listFolder(parentFp);
+      const result = await listFolderCached(parentFp);
       if (gen !== this._loadGen) return;
       if (!Array.isArray(result)) {
         this._cache = {};
@@ -214,7 +272,7 @@ class EwFileExplorer extends LitElement {
 
     if (!toFetch.length) return;
     const results = await Promise.all(toFetch.map(async (fp) => {
-      const result = await listFolder(fp);
+      const result = await listFolderCached(fp);
       return Array.isArray(result) ? [fp, result] : null;
     }));
     if (gen !== this._loadGen) return;
@@ -251,7 +309,7 @@ class EwFileExplorer extends LitElement {
       for (let i = 0; i < pathsToFetch.length; i += 1) {
         const fp = pathsToFetch[i];
         // eslint-disable-next-line no-await-in-loop
-        const result = await listFolder(fp);
+        const result = await listFolderCached(fp);
         if (gen !== this._loadGen) return;
         if (Array.isArray(result)) {
           cache[fp] = result;
@@ -277,7 +335,7 @@ class EwFileExplorer extends LitElement {
   async _loadAndExpand(pathKey) {
     const gen = this._loadGen;
     this._loading = true;
-    const result = await listFolder(`/${pathKey}`);
+    const result = await listFolderCached(`/${pathKey}`);
     if (gen !== this._loadGen) return;
     if (Array.isArray(result)) {
       this._cache = { ...this._cache, [`/${pathKey}`]: result };
@@ -288,7 +346,7 @@ class EwFileExplorer extends LitElement {
 
   async _refreshPath(fullpath) {
     const gen = this._loadGen;
-    const result = await listFolder(fullpath);
+    const result = await listFolderCached(fullpath, { fresh: true });
     if (gen !== this._loadGen || !Array.isArray(result)) return false;
     this._cache = { ...this._cache, [fullpath]: result };
     this._expanded = new Set([...(this._expanded ?? []), fullpath.replace(/^\//, '')]);
@@ -357,6 +415,10 @@ class EwFileExplorer extends LitElement {
   _onItemClick(item) {
     if (item.type === 'directory') {
       this._toggle(item.pathKey, item.path);
+      return;
+    }
+    if (this.onPick) {
+      if (item.ext === 'html') this.onPick(getSitePath(item));
       return;
     }
     if (item.ext === 'link') return;
@@ -435,7 +497,7 @@ class EwFileExplorer extends LitElement {
     }
     const entry = this._getCrawlEntry();
     const lower = term.toLowerCase();
-    const category = this._category ?? 'all';
+    const category = this._searchCategory;
     const matchesFilter = (f) => f.name?.toLowerCase().includes(lower)
       && (category === 'all' || categoryForFile(f) === category);
     // On a large, still-crawling site entry.files can reach into the thousands —
@@ -563,10 +625,11 @@ class EwFileExplorer extends LitElement {
     item, depth, posinset, setsize, expanded, hint, description,
   }) {
     const isDir = item.type === 'directory';
-    const selected = !isDir && item.ext === 'html' && this._selectedPath === itemHashPath(item);
+    const selected = !isDir && item.ext === 'html' && this._highlightPath === itemHashPath(item);
+    const unpickable = this.onPick && !isDir && item.ext !== 'html';
 
     return html`
-      <div role="row" class="row${isDir ? '' : ' file'}${selected ? ' selected' : ''}"
+      <div role="row" class="row${isDir ? '' : ' file'}${selected ? ' selected' : ''}${unpickable ? ' unpickable' : ''}"
         style="--depth: ${depth}"
         tabindex="-1"
         aria-label="${hint ? `${item.name}, ${hint}` : item.name}"
@@ -575,6 +638,7 @@ class EwFileExplorer extends LitElement {
         aria-expanded="${isDir ? expanded : nothing}"
         aria-selected="${selected}"
         aria-description="${description || nothing}"
+        aria-disabled="${unpickable || nothing}"
         @click="${() => this._onItemClick(item)}">
         <div class="row-cell" role="gridcell">
           <svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><use href="${iconPathForExt(item.ext)}#icon"></use></svg>
@@ -582,14 +646,14 @@ class EwFileExplorer extends LitElement {
             ${item.name}
             ${hint === undefined ? nothing : html`<span class="path-hint">${hint}</span>`}
           </span>
-          ${COPYABLE_EXTS.has(item.ext) ? html`
+          ${COPYABLE_EXTS.has(item.ext) && !this.onPick ? html`
             <button type="button" class="nx-action-btn-icon nx-btn-sm action-btn copy-url" tabindex="-1"
               title="Copy URL" aria-label="Copy URL for ${item.name}"
               @click="${(e) => this._onCopyUrl(e, item)}">
               <svg class="icon-paste" viewBox="0 0 20 20" aria-hidden="true"><use href="${COPY_ICON_SRC}#icon"></use></svg>
               <svg class="icon-checkmark" viewBox="0 0 20 20" aria-hidden="true"><use href="${CHECKMARK_ICON_SRC}#icon"></use></svg>
             </button>` : nothing}
-          ${isDir ? html`
+          ${isDir && !this.onPick ? html`
             <button type="button" class="nx-action-btn-icon nx-btn-sm action-btn new-page-btn" tabindex="-1"
               draggable="false" aria-label="New page in ${item.name}"
               @pointerdown=${(e) => e.stopPropagation()}
@@ -609,15 +673,16 @@ class EwFileExplorer extends LitElement {
       </ul>`;
   }
 
-  _categoryLabel() {
-    return CATEGORIES.find((c) => c.value === this._category)?.label;
+  _categoryLabel(category = this._category) {
+    return CATEGORIES.find((c) => c.value === category)?.label;
   }
 
   _renderSearchList() {
     const count = this._searchResults?.length ?? 0;
     const hasResults = count > 0;
-    const categoryLabel = this._categoryLabel();
-    const scope = this._category !== 'all' && categoryLabel ? ` in ${categoryLabel}` : '';
+    const category = this._searchCategory;
+    const categoryLabel = this._categoryLabel(category);
+    const scope = category !== 'all' && categoryLabel ? ` in ${categoryLabel}` : '';
     let statusText;
     if (this._searching) statusText = 'Searching…';
     else if (hasResults) statusText = `${count} result${count === 1 ? '' : 's'} found`;
@@ -715,7 +780,8 @@ class EwFileExplorer extends LitElement {
           @input="${(e) => this._onSearchInput(e)}"></nx-search>
         <nx-picker
           .items="${CATEGORIES}"
-          .value="${this._category ?? 'all'}"
+          .value="${this.onPick ? 'page' : this._category ?? 'all'}"
+          ?inert=${!!this.onPick}
           placement="below-end"
           @change="${(e) => this._onCategoryChange(e)}">
         </nx-picker>

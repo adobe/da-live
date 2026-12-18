@@ -411,6 +411,57 @@ describe('ew-selection-toolbar buttons', () => {
     expect(mark.attrs.title).to.equal('Tip');
   });
 
+  describe('browsing for a link target', () => {
+    let browsed;
+
+    beforeEach(async () => {
+      setText('hello');
+      selectText(1, 6);
+      toolbar.openLinkDialog(editor.view);
+      await toolbar.updateComplete;
+      browsed = toolbar.shadowRoot.querySelector('da-link-dialog').browse();
+      await toolbar.updateComplete;
+    });
+
+    afterEach(async () => {
+      toolbar._closeLinkPicker();
+      toolbar._linkDialogOpen = false;
+      await toolbar.updateComplete;
+    });
+
+    const picker = () => toolbar.shadowRoot.querySelector('nx-dialog.link-picker');
+
+    it('opens a page picker on top of the still-open link dialog', () => {
+      expect(toolbar.linkDialogOpen).to.be.true;
+      expect(picker()).to.exist;
+      expect(picker().querySelector('ew-link-picker').onPick).to.be.a('function');
+    });
+
+    it('resolves with the picked URL and closes the picker', async () => {
+      picker().querySelector('ew-link-picker').onPick('/docs/page');
+      expect(await browsed).to.equal('/docs/page');
+      await toolbar.updateComplete;
+      expect(picker()).to.be.null;
+      expect(toolbar.linkDialogOpen).to.be.true;
+    });
+
+    it('closes the picker and the link dialog on navigation', async () => {
+      window.dispatchEvent(new HashChangeEvent('hashchange'));
+      expect(await browsed).to.be.undefined;
+      await toolbar.updateComplete;
+      expect(picker()).to.be.null;
+      expect(toolbar.linkDialogOpen).to.be.false;
+    });
+
+    it('resolves with nothing when the picker is closed', async () => {
+      picker().dispatchEvent(new CustomEvent('close'));
+      expect(await browsed).to.be.undefined;
+      await toolbar.updateComplete;
+      expect(picker()).to.be.null;
+      expect(toolbar.linkDialogOpen).to.be.true;
+    });
+  });
+
   it('shows block-level controls in the doc surface', async () => {
     setText('hello');
     selectText(1, 6);

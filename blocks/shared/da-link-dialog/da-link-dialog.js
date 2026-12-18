@@ -5,8 +5,9 @@ const nx = getNx();
 await import(`${nx}/blocks/shared/dialog/dialog.js`);
 
 const { loadStyle } = await import(`${nx}/utils/utils.js`);
-const [formStyle, styles] = await Promise.all([
+const [formStyle, buttonStyle, styles] = await Promise.all([
   loadStyle(`${getNx2()}/styles/form.css`),
+  loadStyle(`${getNx2()}/styles/buttons.css`),
   loadStyle(import.meta.url),
 ]);
 
@@ -17,6 +18,9 @@ class DaLinkDialog extends LitElement {
     text: { type: String },
     title: { type: String, attribute: 'dialog-title' },
     showTitle: { type: Boolean, attribute: 'show-title' },
+    // Optional async picker, given the field's current URL; resolves to a new URL,
+    // or nothing if cancelled.
+    browse: { attribute: false },
     anchorTitle: { type: String },
     saveLabel: { type: String },
     _urlError: { state: true },
@@ -24,7 +28,7 @@ class DaLinkDialog extends LitElement {
 
   connectedCallback() {
     super.connectedCallback();
-    this.shadowRoot.adoptedStyleSheets = [formStyle, styles];
+    this.shadowRoot.adoptedStyleSheets = [formStyle, buttonStyle, styles];
   }
 
   _onSave() {
@@ -51,6 +55,19 @@ class DaLinkDialog extends LitElement {
     }));
   }
 
+  async _onBrowse(e) {
+    // The button sits inside the URL label; don't let the click activate the input.
+    e.preventDefault();
+    const input = this.shadowRoot.querySelector('input[name="link-href"]');
+    const href = await this.browse(input.value.trim());
+    if (!input.isConnected) return;
+    if (href) {
+      input.value = href;
+      this._urlError = '';
+    }
+    input.focus();
+  }
+
   _onCancel() {
     this.shadowRoot.querySelector('nx-dialog').close();
   }
@@ -66,9 +83,18 @@ class DaLinkDialog extends LitElement {
         <form class="link-form">
           <label class="nx-form-field ${this._urlError ? 'nx-field-error' : ''}">
             <span>URL</span>
-            <input class="nx-input" name="link-href" type="text" autofocus placeholder="https://…"
-                   autocomplete="off" .value=${this.href ?? ''}
-                   @input=${() => { this._urlError = ''; }} />
+            <span class="link-href-row">
+              <input class="nx-input" name="link-href" type="text" autofocus placeholder="https://…"
+                     aria-label="URL" autocomplete="off" .value=${this.href ?? ''}
+                     @input=${() => { this._urlError = ''; }} />
+              ${this.browse ? html`
+                <button type="button" class="nx-action-btn-icon link-browse"
+                  aria-label="Browse" title="Browse" @click=${this._onBrowse}>
+                  <svg aria-hidden="true" class="icon" viewBox="0 0 20 20">
+                    <use href="/img/icons/s2-icon-files-20-n.svg#icon"></use>
+                  </svg>
+                </button>` : nothing}
+            </span>
             <span class="nx-input-error-msg" role="alert">${this._urlError}</span>
           </label>
           <label class="nx-form-field">
