@@ -130,9 +130,8 @@ export const VALIDATION = {
   scExtensions: {
     url: 'Enter the app URL.',
     urlFormat: 'Enter an https:// URL or a site path, e.g. /tools/preview.html.',
-    experience: 'Use view, or leave empty for the tools panel.',
-    layout: 'Use full, or leave empty for split.',
-    viewOnly: 'Only header views have a layout and a group.',
+    experience: 'Use split-view or full-view, or leave empty for the tools panel.',
+    viewOnly: 'Only header views have a group.',
   },
   prepare: { urlOrBuiltIn: (builtIns) => `Enter the plugin URL, or use a built-in title: ${builtIns.join(', ')}.` },
   library: {

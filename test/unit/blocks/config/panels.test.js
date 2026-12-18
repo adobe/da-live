@@ -113,10 +113,10 @@ describe('apps panel', () => {
 });
 
 describe('sc-library panel', () => {
-  const VIEW = { title: 'Kiosk', path: 'https://kiosk.example.com/preview.html', experience: 'view' };
+  const VIEW = { title: 'Kiosk', path: 'https://kiosk.example.com/preview.html', experience: 'split-view' };
 
-  it('uses the library columns, plus schemas, layout and group', () => {
-    expect(scExtensions.columns.map((c) => c.key)).to.deep.equal(['title', 'path', 'icon', 'experience', 'schemas', 'layout', 'group', 'ref']);
+  it('uses the library columns, plus schemas and group', () => {
+    expect(scExtensions.columns.map((c) => c.key)).to.deep.equal(['title', 'path', 'icon', 'experience', 'schemas', 'group', 'ref']);
   });
 
   it('requires a title and https URLs or site paths', () => {
@@ -128,16 +128,16 @@ describe('sc-library panel', () => {
     expect(validateScExtension({ title: 'A', path: '/a', icon: 'a.svg', ref: 'u a t' })).to.have.keys('icon', 'ref');
   });
 
-  it('accepts a full or split layout and a group on views only', () => {
-    expect(validateScExtension({ ...VIEW, layout: 'full', group: 'Previews', schemas: 'roast, menu' })).to.deep.equal({});
-    expect(validateScExtension({ ...VIEW, layout: 'split' })).to.deep.equal({});
-    expect(validateScExtension({ ...VIEW, layout: 'both' })).to.have.keys('layout');
+  it('accepts split and full views, and a group on views only', () => {
+    expect(validateScExtension({ ...VIEW, group: 'Previews', schemas: 'roast, menu' })).to.deep.equal({});
+    expect(validateScExtension({ ...VIEW, experience: 'full-view' })).to.deep.equal({});
+    expect(validateScExtension({ ...VIEW, experience: 'view' })).to.have.keys('experience');
     expect(validateScExtension({ ...VIEW, experience: 'dialog' })).to.have.keys('experience');
-    expect(validateScExtension({ title: 'A', path: '/a', layout: 'split', group: 'G' })).to.have.keys('layout', 'group');
+    expect(validateScExtension({ title: 'A', path: '/a', group: 'G' })).to.have.keys('group');
   });
 
   it('matches org and site extensions by title, ignoring case and spaces', () => {
-    const site = { ...VIEW, title: 'kiosk', layout: 'full' };
+    const site = { ...VIEW, title: 'kiosk', experience: 'full-view' };
     const scoped = { own: multi('sc-library', [site]), inherited: multi('sc-library', [VIEW]), pending: null };
     const { items } = rowStates(scExtensions, { ...scoped, sheet: 'sc-library' });
     expect(items).to.deep.equal([{ row: site, index: 0, overrides: true }]);

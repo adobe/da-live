@@ -5,12 +5,16 @@ const { fetchDaConfigs } = await import(`${getNx()}/utils/daConfig.js`);
 
 /**
  * The config sheet of the structured content editor's extensions. Its rows use the columns of the
- * `library` sheet plus schemas, layout and group. Canvas never reads it.
+ * `library` sheet plus schemas and group; `experience` also says how a header view shows.
+ * Canvas never reads it.
  */
 export const EXTENSIONS_SHEET = 'sc-library';
 
 /** Where an extension opens: the tools panel, or a view of the header switch. */
 export const EXPERIENCE = Object.freeze({ PANEL: 'panel', VIEW: 'view' });
+
+/** The `experience` values of header views, by the layout they show in. */
+export const VIEW_EXPERIENCES = Object.freeze({ 'split-view': 'split', 'full-view': 'full' });
 
 /** How a view shows: next to the fields, or in place of them. */
 export const LAYOUT = Object.freeze({ FULL: 'full', SPLIT: 'split' });
@@ -27,14 +31,15 @@ function getRows(conf) {
 
 /**
  * One sheet row as an extension, or null when it has no title or path, or its `ref` doesn't match
- * the editor's. Unknown experiences and layouts fall back to the defaults, so a typo never hides
+ * the editor's. Unknown experiences fall back to the tools panel, so a typo never hides
  * the app.
  */
 export function toExtension(row, { org, site }) {
   const title = text(row?.title);
   const path = text(row?.path);
   if (!title || !path || !getIsPluginAllowed(text(row.ref))) return null;
-  const view = text(row.experience) === EXPERIENCE.VIEW;
+  const layout = VIEW_EXPERIENCES[text(row.experience)];
+  const view = Boolean(layout);
   const ext = {
     name: nameOf(title),
     title,
@@ -46,12 +51,7 @@ export function toExtension(row, { org, site }) {
     org,
   };
   if (!view) return ext;
-  const layout = text(row.layout);
-  return {
-    ...ext,
-    layout: layout === LAYOUT.FULL ? LAYOUT.FULL : LAYOUT.SPLIT,
-    group: text(row.group),
-  };
+  return { ...ext, layout, group: text(row.group) };
 }
 
 /** Whether the extension is offered for documents of `schemaName`; no schemas means all. */

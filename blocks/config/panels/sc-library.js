@@ -1,14 +1,13 @@
 // `sc-library` sheet: apps of the structured content editor (blocks/form), read by
 // blocks/form/utils/extensions-config.js. The columns of the `library` sheet (title, path, icon,
-// experience, ref) mean the same here; schemas, layout and group are added for the editor's
-// views. Org + site rows, matched by name, site wins. Canvas and the classic editor never read
-// this sheet.
+// experience, ref) mean the same here; `experience` adds split-view and full-view for the
+// editor's header views, and schemas and group are added. Org + site rows, matched by name,
+// site wins. Canvas and the classic editor never read this sheet.
 
 import { all, validator, required, icon, ref } from '../editors/validators.js';
 import { VALIDATION } from '../messages.js';
 
-export const EXPERIENCES = ['view'];
-export const LAYOUTS = ['full', 'split'];
+export const EXPERIENCES = ['split-view', 'full-view'];
 
 // The editor names each row from its title, so "My App" and "my app" are the same extension.
 export const nameOf = (row) => (row.title ?? '').trim().toLowerCase().replaceAll(' ', '-');
@@ -17,7 +16,7 @@ export const nameOf = (row) => (row.title ?? '').trim().toLowerCase().replaceAll
 const isExtensionUrl = (value) => (
   /^(https:\/\/\S+|\/\S*|http:\/\/localhost(:\d+)?(\/\S*)?)$/i.test(value));
 
-const isView = (row) => String(row.experience ?? '').trim() === 'view';
+const isView = (row) => EXPERIENCES.includes(String(row.experience ?? '').trim());
 
 export const validateRow = validator({
   title: required(VALIDATION.title),
@@ -29,11 +28,6 @@ export const validateRow = validator({
   icon,
   experience: (value) => value && !EXPERIENCES.includes(value)
     && VALIDATION.scExtensions.experience,
-  layout: (value, row) => {
-    if (!value) return null;
-    if (!LAYOUTS.includes(value)) return VALIDATION.scExtensions.layout;
-    return !isView(row) && VALIDATION.scExtensions.viewOnly;
-  },
   group: (value, row) => value && !isView(row) && VALIDATION.scExtensions.viewOnly,
   ref: ref('uat'),
 });
@@ -71,8 +65,11 @@ export default {
     {
       key: 'experience',
       label: 'Opens in',
-      hint: 'Where the app opens.',
-      options: [{ value: 'view', label: 'Header view' }],
+      hint: 'Where the app opens. A split view shows next to the fields, a full view in place of them.',
+      options: [
+        { value: 'split-view', label: 'Split view in the header' },
+        { value: 'full-view', label: 'Full view in the header' },
+      ],
       emptyLabel: 'Tools panel (default)',
     },
     {
@@ -80,13 +77,6 @@ export default {
       label: 'Schemas',
       hint: 'Optional. Only offer the app for these schemas, comma-separated. Empty means every schema.',
       placeholder: 'roast, product',
-    },
-    {
-      key: 'layout',
-      label: 'Layout',
-      hint: 'Views only. Split shows the view next to the fields, Full shows it in place of them.',
-      options: [{ value: 'full', label: 'Full' }],
-      emptyLabel: 'Split (default)',
     },
     {
       key: 'group',

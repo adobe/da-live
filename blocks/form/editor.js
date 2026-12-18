@@ -205,7 +205,7 @@ class Form extends LitElement {
 
   /**
    * Loads the site's extensions and the author's view preferences for the site. The header
-   * offers the extensions with the `view` experience as views.
+   * offers the extensions with the `split-view` or `full-view` experience as views.
    * @param {{ org: string, repo: string }} ctx The editor context.
    */
   async _loadExtensions({ org, repo } = {}) {

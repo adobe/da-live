@@ -22,7 +22,7 @@ describe('toolPanelHost', () => {
       'sc-library': {
         data: [
           { title: 'Validator', path: 'https://validator.example.com/app' },
-          { title: 'Kiosk preview', path: 'https://kiosk.example.com/', experience: 'view' },
+          { title: 'Kiosk preview', path: 'https://kiosk.example.com/', experience: 'split-view' },
         ],
       },
     }]);

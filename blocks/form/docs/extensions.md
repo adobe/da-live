@@ -8,20 +8,19 @@ Canvas extensions are separate: canvas reads the `library` sheet and never shows
 
 ## 1. Configure an extension
 
-Extensions are rows of the org or site `sc-library` sheet, managed in **Config > Extensions > Structured content extensions**. The sheet reuses the columns of canvas's `library` sheet, with the same meaning, and adds `schemas`, `layout` and `group`. A site row replaces the org row with the same title.
+Extensions are rows of the org or site `sc-library` sheet, managed in **Config > Extensions > Structured content extensions**. The sheet reuses the columns of canvas's `library` sheet, with the same meaning, and adds `schemas` and `group`. Its `experience` column adds two values for header views. A site row replaces the org row with the same title.
 
 | Column | Value |
 |---|---|
 | `title` | Name shown in the header tab or the tools panel, for example `Kiosk preview` |
 | `path` | URL of the extension page. A path starting with `/` resolves on the site, `https://<branch>--<site>--<org>.aem.live/<path>` |
 | `icon` | Optional icon URL, as in `library`. Accepted, not shown yet |
-| `experience` | Empty (default) opens it in the tools panel; `view` adds it to the header next to **Content** |
+| `experience` | Empty (default) opens it in the tools panel; `split-view` adds it to the header as a view next to the fields; `full-view` adds it as a view that fills the editor |
 | `schemas` | Optional comma-separated schema names. Empty offers it for every schema |
-| `layout` | Views only. Empty (default) shows the view next to the fields; `full` fills the editor |
 | `group` | Views only. Views with the same value share one header tab |
 | `ref` | Optional code branch, as in `library`: the row shows only when the editor runs with that `?ref=`. Empty means always |
 
-Unknown `experience` and `layout` values fall back to the defaults, so a typo never hides an extension. Rows without a title or path are skipped. Implemented in [`utils/extensions-config.js`](../utils/extensions-config.js).
+Unknown `experience` values fall back to the tools panel, so a typo never hides an extension. Rows without a title or path are skipped. Implemented in [`utils/extensions-config.js`](../utils/extensions-config.js).
 
 **Only configure apps you trust.** Like canvas extensions, every extension receives the author's IMS token in the handshake and can read and write the document as the author.
 
@@ -29,8 +28,8 @@ Unknown `experience` and `layout` values fall back to the defaults, so a typo ne
 
 The header shows **Content**, then the tabs the author pinned. **JSON Preview** is built in. Nothing is pinned by default: the author pins tabs from the **Views** picker at the end of the header, which works like the **Panels** picker of the tools panel, with a check after each pinned view. The choice is remembered per org and site. The picker lists every view offered for the document's schema; pinning one also opens it.
 
-- A `group` tab is labelled with its active member: the view on screen, otherwise the last one picked, otherwise the first. Its menu button switches members. Pinning applies to the whole group; each member keeps its own `layout`. A group with one member is a plain tab.
-- A view shown next to the fields has the split icon before its label, on its tab and in its group menu. Each pane scrolls on its own. A `full` view has no icon and fills the editor.
+- A `group` tab is labelled with its active member: the view on screen, otherwise the last one picked, otherwise the first. Its menu button switches members. Pinning applies to the whole group; each member keeps its own split or full layout. A group with one member is a plain tab.
+- A view shown next to the fields has the split icon before its label, on its tab and in its group menu. Each pane scrolls on its own. A `full-view` view has no icon and fills the editor.
 - The fields stay mounted across switches, so the engine, unsaved edits and the scroll position are kept, and switching never saves.
 - A view loads when it is opened. There is no availability check: an app that can't show a document says so in its own frame.
 
@@ -78,7 +77,7 @@ Both are requests: `{ action, requestId, details }`, answered with `{ action: 's
 
 | Action | `details` | Effect |
 |---|---|---|
-| `setSelection` | `{ pointer, path? }` | Selects the field or group, scrolls to it and focuses it. In a `full` view the editor first switches to **Content** |
+| `setSelection` | `{ pointer, path? }` | Selects the field or group, scrolls to it and focuses it. In a `full-view` view the editor first switches to **Content** |
 | `setValue` | `{ pointer, value, expected?, path? }` | Writes a leaf field, as if the author typed it |
 
 `setValue` writes strings, numbers, integers, booleans, enum values and assets (`{ src, alt? }`); `null` or `''` clears the field. The author's pending typing in that field is applied first. With `expected`, the write is refused when the field no longer holds that value, and the answer carries the current one, so the extension can show it instead of overwriting the author. The write is an unsaved edit: the editor saves it as usual, and live data reports it with `source: 'self'`.

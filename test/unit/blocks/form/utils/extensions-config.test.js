@@ -9,9 +9,9 @@ const sheet = (data) => ({ 'sc-library': { data } });
 describe('form extensions config', () => {
   afterEach(() => setDaConfigs([]));
 
-  it('reads the library columns, and views with their schemas, layout and group', () => {
+  it('reads the library columns, and a full view with its schemas and group', () => {
     const ext = toExtension({
-      title: ' Kiosk Preview ', path: '/tools/kiosk.html', icon: '/icons/kiosk.svg', experience: 'view', schemas: 'roast, menu ,', layout: 'full', group: 'Previews',
+      title: ' Kiosk Preview ', path: '/tools/kiosk.html', icon: '/icons/kiosk.svg', experience: 'full-view', schemas: 'roast, menu ,', group: 'Previews',
     }, ctx);
     expect(ext).to.deep.equal({
       name: 'kiosk-preview',
@@ -26,11 +26,13 @@ describe('form extensions config', () => {
     });
   });
 
-  it('defaults to a panel, and a view to split', () => {
-    expect(toExtension({ title: 'A', path: 'https://a.example.com/', layout: 'full', group: 'G' }, ctx))
-      .to.not.have.any.keys('layout', 'group');
-    expect(toExtension({ title: 'A', path: 'https://a.example.com/' }, ctx).experience).to.equal('inline');
-    expect(toExtension({ title: 'A', path: 'https://a.example.com/', experience: 'view', layout: 'both' }, ctx).layout).to.equal('split');
+  it('reads a split view, and defaults to a panel', () => {
+    const a = { title: 'A', path: 'https://a.example.com/' };
+    expect(toExtension({ ...a, experience: 'split-view' }, ctx))
+      .to.include({ experience: 'view', layout: 'split' });
+    expect(toExtension({ ...a, group: 'G' }, ctx)).to.not.have.any.keys('layout', 'group');
+    expect(toExtension(a, ctx).experience).to.equal('inline');
+    expect(toExtension({ ...a, experience: 'view' }, ctx).experience).to.equal('inline');
     expect(toExtension({ title: 'A' }, ctx)).to.equal(null);
     expect(toExtension({ path: '/a' }, ctx)).to.equal(null);
   });
