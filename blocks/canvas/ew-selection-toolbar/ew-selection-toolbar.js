@@ -11,6 +11,7 @@ import {
 import { toolbarController } from '../editor-utils/toolbar-controller.js';
 import { getTableBlockName } from '../editor-utils/blocks.js';
 import { getBlockEditor } from '../ew-panel-extensions/helpers.js';
+import { trackToolbarAnchor } from '../editor-utils/toolbar-anchor.js';
 import {
   clearKeyboardFocus,
   focusFirstItem,
@@ -74,6 +75,12 @@ class EwSelectionToolbar extends LitElement {
     this.shadowRoot.adoptedStyleSheets = [styles];
   }
 
+  disconnectedCallback() {
+    super.disconnectedCallback();
+    this._stopAnchor?.();
+    this._stopAnchor = null;
+  }
+
   get _picker() { return this.shadowRoot?.querySelector('nx-picker'); }
 
   get _menus() { return [...(this.shadowRoot?.querySelectorAll('nx-menu') ?? [])]; }
@@ -81,16 +88,14 @@ class EwSelectionToolbar extends LitElement {
   get _wrap() { return this.shadowRoot?.querySelector('.toolbar-wrap'); }
 
   show() {
-    const main = document.querySelector('main');
-    if (main) {
-      const { left, width } = main.getBoundingClientRect();
-      this.style.setProperty('--toolbar-anchor-x', `${left + width / 2}px`);
-    }
+    this._stopAnchor ??= trackToolbarAnchor(this);
     this.classList.add('open');
     this.requestUpdate();
   }
 
   hide() {
+    this._stopAnchor?.();
+    this._stopAnchor = null;
     this.classList.remove('open');
     this._menus.forEach((m) => m.close());
     this.requestUpdate();
