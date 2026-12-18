@@ -37,6 +37,22 @@ describe('handleNodeSelect', () => {
     expect(sel.node.type.name).to.equal('table');
   });
 
+  it('stores the picked block item for the doc tracker, and clears it on deselect', () => {
+    const tablePos = insertTable(editor);
+    const ctx = { view: editor.view };
+    const node = { anchorType: 'table', proseIndex: tablePos + 1 };
+    handleNodeSelect({ node: { ...node, blockItem: 'item-1' } }, ctx);
+    expect(ctx.selectedBlockItem).to.deep.equal({ pos: tablePos, blockItem: 'item-1' });
+    handleNodeSelect({ node: { ...node, blockItem: '' } }, ctx);
+    expect(ctx.selectedBlockItem).to.equal(null);
+    handleNodeSelect({ node: { ...node, blockItem: 'a' } }, ctx);
+    handleNodeSelect({ node }, ctx);
+    expect(ctx.selectedBlockItem).to.equal(null);
+    ctx.selectedBlockItem = { pos: tablePos, blockItem: 'a' };
+    handleNodeSelect({ node: null }, ctx);
+    expect(ctx.selectedBlockItem).to.equal(null);
+  });
+
   it('selects an image for an image payload (proseIndex = image.from)', () => {
     const { state } = editor.view;
     const { schema } = state;
