@@ -1,9 +1,11 @@
 import { expect } from '@esm-bundle/chai';
+import sinon from 'sinon';
 import '../../../setup-nx.js';
 import '../../../../../blocks/form/views/editor.js';
 import { NAV_ORIGIN } from '../../../../../blocks/form/events.js';
 
 const tick = () => new Promise((resolve) => { setTimeout(resolve); });
+const DEBOUNCE_DELAY_MILLISECONDS = 350;
 
 const richTextNode = (extra = {}) => ({
   kind: 'string',
@@ -72,17 +74,25 @@ describe('ew-form-fields primitive controls', () => {
     expect(formEditor.shadowRoot.querySelector('form-textarea')).to.equal(null);
   });
 
-  it('commits a rich-text value immediately on change', async () => {
+  it('commits a rich-text value immediately on change without re-applying after debounce', async () => {
     const formEditor = await mountEditor(objectRoot([richTextNode()]));
     const calls = [];
     formEditor.editor = { setField: (pointer, value) => calls.push([pointer, value]) };
-    const field = formEditor.shadowRoot.querySelector('ew-form-rich-text');
-    field.value = '<p>bye</p>';
-    field.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
-    expect(formEditor._inputTimers.has('/data/body')).to.equal(true);
-    field.dispatchEvent(new Event('change', { bubbles: true, composed: true }));
-    expect(formEditor._inputTimers.has('/data/body')).to.equal(false);
-    expect(calls).to.deep.equal([['/data/body', '<p>bye</p>']]);
+    await formEditor.updateComplete;
+    const clock = sinon.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const field = formEditor.shadowRoot.querySelector('ew-form-rich-text');
+      field.value = '<p>bye</p>';
+      field.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
+
+      field.dispatchEvent(new Event('change', { bubbles: true, composed: true }));
+      clock.tick(DEBOUNCE_DELAY_MILLISECONDS);
+
+      expect(calls).to.deep.equal([['/data/body', '<p>bye</p>']]);
+    } finally {
+      clock.restore();
+      formEditor.remove();
+    }
   });
 
   it('clears an emptied rich-text value on change', async () => {
@@ -93,6 +103,54 @@ describe('ew-form-fields primitive controls', () => {
     field.value = '';
     field.dispatchEvent(new Event('change', { bubbles: true, composed: true }));
     expect(calls).to.deep.equal([['/data/body', undefined]]);
+  });
+
+  it('cancels pending debounced field edits when the editor engine is replaced', async () => {
+    const formEditor = await mountEditor(objectRoot([
+      { kind: 'string', pointer: '/data/title', label: 'Title', value: 'Old' },
+    ]));
+    const previousCalls = [];
+    const nextCalls = [];
+    formEditor.editor = { setField: (pointer, value) => previousCalls.push([pointer, value]) };
+    await formEditor.updateComplete;
+    const clock = sinon.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const input = formEditor.shadowRoot.querySelector('ew-form-input');
+      input.value = 'Unsaved typing';
+      input.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
+
+      formEditor.editor = { setField: (pointer, value) => nextCalls.push([pointer, value]) };
+      await formEditor.updateComplete;
+      clock.tick(DEBOUNCE_DELAY_MILLISECONDS);
+
+      expect(previousCalls).to.deep.equal([]);
+      expect(nextCalls).to.deep.equal([]);
+    } finally {
+      clock.restore();
+      formEditor.remove();
+    }
+  });
+
+  it('applies debounced field edits when the editor engine stays the same', async () => {
+    const formEditor = await mountEditor(objectRoot([
+      { kind: 'string', pointer: '/data/title', label: 'Title', value: 'Old' },
+    ]));
+    const calls = [];
+    formEditor.editor = { setField: (pointer, value) => calls.push([pointer, value]) };
+    await formEditor.updateComplete;
+    const clock = sinon.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const input = formEditor.shadowRoot.querySelector('ew-form-input');
+      input.value = 'Updated title';
+      input.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
+
+      clock.tick(DEBOUNCE_DELAY_MILLISECONDS);
+
+      expect(calls).to.deep.equal([['/data/title', 'Updated title']]);
+    } finally {
+      clock.restore();
+      formEditor.remove();
+    }
   });
 
   it('stretches a rich-text item to fill an array row', async () => {
