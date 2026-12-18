@@ -63,3 +63,33 @@ describe('WYSIWYG shared canvas branch', () => {
     expect(el.shadowRoot.textContent).to.include('Unable to load preview.');
   });
 });
+
+describe('WYSIWYG quick-edit value', () => {
+  const initialHref = window.location.href;
+  const quickEditFor = (search) => {
+    window.history.replaceState(null, '', `${window.location.pathname}${search}`);
+    const el = document.createElement('ew-editor-wysiwyg');
+    el.ctx = { org: 'org', repo: 'site', path: 'org/site/page' };
+    el._cookieReady = true;
+    return new URL(el._iframeSrc).searchParams.get('quick-edit');
+  };
+  afterEach(() => {
+    window.history.replaceState(null, '', initialHref);
+  });
+
+  it('loads quick edit from da.live by default', () => {
+    expect(quickEditFor('')).to.equal('on');
+  });
+
+  it('loads quick edit from the da-nx branch the canvas uses', () => {
+    expect(quickEditFor('?nx=splitscr')).to.equal('splitscr');
+  });
+
+  it('names the da-nx branch the way the canvas loads it', () => {
+    expect(quickEditFor('?nx=Feat/Scroll')).to.equal('feat-scroll');
+  });
+
+  it('keeps an explicit quick-edit value over the da-nx branch', () => {
+    expect(quickEditFor('?nx=splitscr&quick-edit=local')).to.equal('local');
+  });
+});

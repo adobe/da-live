@@ -31,6 +31,9 @@ export const SHELL = {
   noAccess: 'You don\'t have access to this configuration.',
   loadFailed: 'Could not load configuration',
   readOnly: 'You have read-only access to this configuration.',
+  orgUnavailable: 'Org defaults are unavailable. Only site values are shown; inherited values cannot be determined.',
+  siteAccessFailed: 'Some site access checks failed. The site list may be incomplete; previously shown sites with failed checks are marked. Retry to check access again.',
+  siteAccessRetry: 'Access check failed. Use Retry to recheck.',
   docs: 'Docs',
   openSheet: 'Open sheet',
   saved: 'Changes saved.',
@@ -55,6 +58,7 @@ export const INHERITANCE = {
   rowsAtSite: 'Org items are inherited; a site item with the same title replaces it.',
   rowsAtOrg: 'Sites inherit these items.',
   inheritFromOrg: 'Inherit from org',
+  unknownOrgDefault: 'Inherit from org (value unavailable)',
   notSet: 'Not set',
   inheritedPill: INHERITED,
   overridesPill: 'Overrides org',
@@ -85,6 +89,7 @@ export const FILES = {
   discoveredTitle: (title) => `${title} found, but not added to the authoring library`,
   discovered: (path) => html`Using ${code(path)}. Add it to make it available in the authoring library.`,
   register: 'Add to library',
+  setupReadOnly: 'Setting up a library requires site configuration write access.',
   unregistered: (name, setup) => html`No ${name} library is set up for this site. ${setup}`,
   external: (title, registered) => html`${title} come from ${code(registered)},
     which isn't a file of this site, so they can't be edited here.`,
@@ -156,6 +161,7 @@ export const VALIDATION = {
 };
 
 export const IMPORT = {
+  noWriteAccess: 'Write access is required for the blocks list and every destination document.',
   failed: 'Could not find blocks',
   importFailed: 'Could not import blocks',
   repo: 'Enter a GitHub repository, e.g. https://github.com/org/repo.',

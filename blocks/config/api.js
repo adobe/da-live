@@ -26,22 +26,29 @@ const isMissing = (result) => result.status === 404;
 
 const isFailed = (result) => !isMissing(result) && (!result.ok || result.error || !result.data);
 
-// Resolves to { status: 'ok' | 'no-access' | 'error', org, site, httpStatus }.
-// `org`/`site` are the parsed config JSON, or null when none exists yet.
+// The selected scope controls access. Unavailable org defaults must not hide a readable site.
 export async function loadConfigs(org, site = null) {
   const [orgResult, siteResult] = await Promise.all([
     readConfig(org),
     site ? readConfig(org, site) : null,
   ]);
-  const results = [orgResult, siteResult].filter(Boolean);
-
-  if (results.some(isDenied)) return { status: 'no-access', org: null, site: null };
-
-  const failed = results.find(isFailed);
-  if (failed) return { status: 'error', org: null, site: null, httpStatus: failed.status };
-
-  const dataOf = (result) => (result && !isMissing(result) ? result.data : null);
-  return { status: 'ok', org: dataOf(orgResult), site: dataOf(siteResult) };
+  const stateOf = (result) => {
+    if (!result) return null;
+    if (isDenied(result)) return 'no-access';
+    if (isMissing(result)) return 'missing';
+    return isFailed(result) ? 'error' : 'ok';
+  };
+  const scopes = { org: stateOf(orgResult), site: stateOf(siteResult) };
+  const selected = siteResult ?? orgResult;
+  const status = stateOf(selected);
+  const dataOf = (result) => (stateOf(result) === 'ok' ? result.data : null);
+  return {
+    status: status === 'missing' ? 'ok' : status,
+    org: dataOf(orgResult),
+    site: dataOf(siteResult),
+    scopes,
+    httpStatus: status === 'error' ? selected.status : undefined,
+  };
 }
 
 // Same listing da-permissions uses; the picker also merges in sites from the permissions rules.
