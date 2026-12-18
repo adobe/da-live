@@ -516,6 +516,49 @@ describe('EwEditorDoc — _broadcastSelectedNode text-selection fallback (#1220)
   });
 });
 
+describe('EwEditorDoc — block item on the doc selection', () => {
+  let editor;
+  let el;
+  let received;
+  let unsubscribe;
+
+  beforeEach(async () => {
+    editor = await createTestEditor();
+    el = document.createElement('ew-editor-doc');
+    el._proseContext = { view: editor.view };
+    el._controllerCtx = { port: { postMessage() {} } };
+    received = [];
+    unsubscribe = canvasBus.editorSelectState.subscribe((d) => received.push(d));
+  });
+
+  afterEach(() => {
+    unsubscribe();
+    destroyEditor(editor);
+  });
+
+  it('carries the iframe-picked item and re-emits when another item in the same block is picked', () => {
+    const { tablePos } = buildTableDoc(editor.view);
+    const { view } = editor;
+    view.dispatch(view.state.tr.setSelection(NodeSelection.create(view.state.doc, tablePos)));
+    el._controllerCtx.selectedBlockItem = { pos: tablePos, blockItem: 'item-1' };
+    el._onDocSelectionChange(view);
+    el._onDocSelectionChange(view);
+    el._controllerCtx.selectedBlockItem = { pos: tablePos, blockItem: 'item-2' };
+    el._onDocSelectionChange(view);
+    expect(received.map((d) => d.blockItem)).to.deep.equal(['item-1', 'item-2']);
+    expect(received[0]).to.include({ source: 'doc', selectionType: 'block', blockIndex: 0 });
+  });
+
+  it('drops the item once the selection is no longer that block', () => {
+    const { tablePos, cellTextPos } = buildTableDoc(editor.view);
+    const { view } = editor;
+    el._controllerCtx.selectedBlockItem = { pos: tablePos, blockItem: 'item-1' };
+    view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, cellTextPos)));
+    el._onDocSelectionChange(view);
+    expect(received.at(-1).blockItem).to.equal(null);
+  });
+});
+
 describe('EwEditorDoc - teardown on removal (#1406)', () => {
   it('broadcasts empty editor html when the element is removed', () => {
     const el = document.createElement('ew-editor-doc');

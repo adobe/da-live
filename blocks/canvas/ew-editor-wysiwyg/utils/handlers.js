@@ -224,6 +224,7 @@ export function handleNodeSelect({ node }, ctx) {
   const { state } = view;
   try {
     if (!node) {
+      ctx.selectedBlockItem = null;
       const tr = state.tr
         .setSelection(TextSelection.near(state.doc.resolve(state.selection.from), 1))
         .setMeta('addToHistory', false);
@@ -232,6 +233,8 @@ export function handleNodeSelect({ node }, ctx) {
     }
     const pos = resolveNodeSelectPos(node, state.doc);
     if (pos == null) return;
+    const { blockItem } = node;
+    ctx.selectedBlockItem = typeof blockItem === 'string' && blockItem ? { pos, blockItem } : null;
     const tr = state.tr
       .setSelection(NodeSelection.create(state.doc, pos))
       .scrollIntoView()
