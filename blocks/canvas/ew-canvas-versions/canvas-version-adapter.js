@@ -1,5 +1,6 @@
 import { DOMParser as PMDOMParser } from 'da-y-wrapper';
 import { getNx } from '../../../scripts/utils.js';
+import { getCompareArea } from '../../shared/version/helpers.js';
 import { fetchVersionHtml } from '../../shared/version/version-actions.js';
 import { docToHtml, domToHtml, buildCompareDom } from '../../shared/version/compare.js';
 import { getExtensionsBridge } from '../editor-utils/extensions-bridge.js';
@@ -53,9 +54,7 @@ export const canvasVersionAdapter = {
   getCompareArea() {
     const section = document.querySelector('ew-canvas-header')?.parentElement
       ?? document.querySelector('.nx-canvas-editor-mount');
-    const chat = document.querySelector('aside.panel[data-position="before"]:not([hidden])');
-    // Without the editor there is nothing to compare over; the chat alone is not a target.
-    return section ? [section, chat] : [];
+    return getCompareArea(section);
   },
 
   restore(versionBody) {

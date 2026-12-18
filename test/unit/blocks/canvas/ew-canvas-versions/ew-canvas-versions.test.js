@@ -1224,7 +1224,7 @@ describe('canvas version adapter', () => {
 
     it('leaves out a hidden chat', () => {
       chat.hidden = true;
-      expect(canvasVersionAdapter.getCompareArea()).to.deep.equal([section, null]);
+      expect(canvasVersionAdapter.getCompareArea()).to.deep.equal([section]);
     });
 
     it('covers nothing without the canvas section', () => {
