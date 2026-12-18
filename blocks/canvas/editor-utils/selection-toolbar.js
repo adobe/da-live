@@ -1,6 +1,6 @@
 /* eslint-disable import/no-unresolved -- importmap */
 import { Plugin, PluginKey, NodeSelection } from 'da-y-wrapper';
-import { getTableBlockName, getTableBlockVariant } from './blocks.js';
+import { getTableBlockName, getTableBlockVariant, getFragmentHref } from './blocks.js';
 import { toolbarController } from './toolbar-controller.js';
 import { canvasBus } from '../utils/canvas-bus.js';
 
@@ -49,8 +49,13 @@ function isNonTextSelection({ selection }) {
 
 /** `{ name, variant }` when a whole block node is selected, else null. */
 export function selectedBlockDescriptor(state) {
+  const { selection } = state;
+  if (selection instanceof NodeSelection && selection.$from.depth === 0
+    && selection.node.type.name === 'paragraph' && getFragmentHref(selection.node)) {
+    return { name: 'fragment', variant: '' };
+  }
   if (!isNonTextSelection(state)) return null;
-  const { node } = state.selection;
+  const { node } = selection;
   return { name: getTableBlockName(node), variant: getTableBlockVariant(node) };
 }
 
