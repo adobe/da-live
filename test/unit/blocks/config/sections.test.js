@@ -40,6 +40,9 @@ describe('config sections', () => {
       expect(sheetNames, id).to.include(store.sheet);
     });
     expect(sectionById('experience-workspace').store).to.deep.equal({ type: 'config', sheet: 'flags', inherit: true });
+    expect(sectionById('sheet-editor')).to.include({ label: 'Sheet editor' });
+    expect(sectionById('sheet-editor').store).to.deep.equal({ type: 'config', sheet: 'data', inherit: true });
+    expect(sectionById('sheet-editor').scopes).to.deep.equal([ORG, SITE]);
     expect(sectionById('plugins').store.sheet).to.equal('library');
     expect(sectionById('apps').store.inherit).to.equal(false);
   });
