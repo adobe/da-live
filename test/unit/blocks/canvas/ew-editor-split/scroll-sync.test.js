@@ -163,6 +163,31 @@ describe('split view scroll sync', () => {
     expect(requests.at(-1)).to.deep.equal({ proseIndex: anchors[2][0], offset: 0, align: 'bottom' });
   });
 
+  it('takes the content pane to its end when the layout pane reaches its end', async () => {
+    const atEnd = layoutState(1000);
+    atEnd.payload.viewportHeight = 1000;
+    await fromLayout(layoutState(0));
+    await fromLayout(atEnd);
+    expect(scroller.scrollTop).to.equal(500);
+  });
+
+  it('takes the layout pane to its top when the content pane reaches its top', async () => {
+    const requests = scrollRequests(channel.port1);
+    await fromLayout(layoutState(0, 0));
+    wheel(scroller);
+    await scrollDoc(250);
+    await scrollDoc(0);
+    expect(requests.at(-1)).to.deep.equal({ proseIndex: anchors[0][0], offset: -100, align: 'top' });
+  });
+
+  it('takes the layout pane to its end when the content pane reaches its end', async () => {
+    const requests = scrollRequests(channel.port1);
+    await fromLayout(layoutState(0, 0));
+    wheel(scroller);
+    await scrollDoc(500);
+    expect(requests.at(-1)).to.deep.equal({ proseIndex: anchors[3][0], offset: 700, align: 'bottom' });
+  });
+
   it('does not echo a scroll it applied back to the layout pane', async () => {
     const requests = scrollRequests(channel.port1);
     await fromLayout(layoutState(0));
