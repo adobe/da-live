@@ -1,5 +1,5 @@
 import { LitElement, html, nothing } from 'da-lit';
-import { getNx, getNx2 } from '../../../scripts/utils.js';
+import { getNx, getNx2, sanitizeName } from '../../../scripts/utils.js';
 import getSheet from '../../shared/sheet.js';
 import { getPreviewOrigin, fetchWysiwygCookie } from '../editor-utils/editor-utils.js';
 import { initIms as loadIms } from '../../shared/utils.js';
@@ -99,7 +99,8 @@ export class EwEditorWysiwyg extends LitElement {
     const encodedPath = pathWithoutOrgRepo.split('/').map(encodeURIComponent).join('/');
     const base = `${getPreviewOrigin(org, repo, this._wysiwygBranch ?? 'main')}/${encodedPath}?rum=off&consent=disabled`;
     if (this.previewActive) return `${base}&dapreview=on`;
-    const quickEdit = new URLSearchParams(window.location.search).get('quick-edit') || 'on';
+    const params = new URLSearchParams(window.location.search);
+    const quickEdit = params.get('quick-edit') || sanitizeName(params.get('nx')) || 'on';
     return `${base}&quick-edit=${encodeURIComponent(quickEdit)}&controller=parent`;
   }
 
