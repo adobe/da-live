@@ -695,3 +695,97 @@ describe('prose2aem link-images', () => {
     expect(!!editor.querySelector('a[data-edit-as]')).to.equal(false);
   });
 });
+
+describe('prose2aem safe DOM manipulation', () => {
+  it('does not re-parse HTML-like text in table cells as markup', () => {
+    const editor = document.createElement('div');
+    const wrapper = document.createElement('div');
+    wrapper.className = 'tableWrapper';
+    const table = document.createElement('table');
+    const nameRow = document.createElement('tr');
+    const nameCell = document.createElement('td');
+    nameCell.textContent = 'hero';
+    nameRow.append(nameCell);
+    const contentRow = document.createElement('tr');
+    const contentCell = document.createElement('td');
+    const payload = '<img src="x" onerror="alert(1)">';
+    contentCell.append(document.createTextNode(payload));
+    contentRow.append(contentCell);
+    table.append(nameRow, contentRow);
+    wrapper.append(table);
+    editor.append(wrapper);
+
+    prose2aem(editor, true, true);
+
+    expect(editor.querySelector('img')).to.not.exist;
+    expect(editor.querySelector('.hero > div > div').textContent).to.equal(payload);
+  });
+
+  it('does not re-parse HTML-like text when collapsing single-paragraph list items', () => {
+    const editor = document.createElement('div');
+    const ul = document.createElement('ul');
+    const li = document.createElement('li');
+    const p = document.createElement('p');
+    const payload = '<svg onload="alert(1)"></svg>';
+    p.append(document.createTextNode(payload));
+    li.append(p);
+    ul.append(li);
+    editor.append(ul);
+
+    prose2aem(editor, true, true);
+
+    expect(editor.querySelector('svg')).to.not.exist;
+    expect(editor.querySelector('li > p')).to.not.exist;
+    expect(editor.querySelector('li').textContent).to.equal(payload);
+  });
+
+  it('does not re-parse HTML-like text when unwrapping loc-added-view list items', () => {
+    const editor = document.createElement('div');
+    const ul = document.createElement('ul');
+    const li = document.createElement('li');
+    const addedView = document.createElement('div');
+    addedView.className = 'loc-added-view';
+    const overlay = document.createElement('div');
+    overlay.className = 'loc-color-overlay';
+    const payload = '<img src="x" onerror="alert(1)">';
+    addedView.append(overlay, document.createTextNode(payload));
+    li.append(addedView);
+    ul.append(li);
+    editor.append(ul);
+
+    prose2aem(editor, false, true);
+
+    expect(editor.querySelector('img')).to.not.exist;
+    expect(editor.querySelector('.loc-added-view')).to.not.exist;
+    expect(editor.querySelector('li').textContent).to.equal(payload);
+  });
+
+  it('leaves nested tables inside block cells untouched', () => {
+    const editor = document.createElement('div');
+    editor.innerHTML = `
+      <div class="tableWrapper">
+        <table>
+          <tr><td>outer</td></tr>
+          <tr>
+            <td>
+              <div class="tableWrapper">
+                <table>
+                  <tr><td>inner</td></tr>
+                  <tr><td>value</td></tr>
+                </table>
+              </div>
+            </td>
+          </tr>
+        </table>
+      </div>
+    `;
+
+    prose2aem(editor, true, false);
+
+    expect(editor.querySelector('.outer')).to.exist;
+    expect(editor.querySelector('.outer .inner')).to.not.exist;
+    const nestedTable = editor.querySelector('.outer .tableWrapper > table');
+    expect(nestedTable).to.exist;
+    expect(nestedTable.querySelector('td').textContent).to.equal('inner');
+  });
+});
