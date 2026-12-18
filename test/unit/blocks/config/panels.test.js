@@ -11,6 +11,7 @@ import { rowStates, rowErrors, rowsToSave, cellText, listColumns } from '../../.
 import plugins, { validateRow as validatePlugin } from '../../../../blocks/config/panels/plugins.js';
 import { validateBlock, validateTemplate, validateIcon, validatePlaceholder } from '../../../../blocks/config/panels/library.js';
 import { validateRow as validateApp } from '../../../../blocks/config/panels/apps.js';
+import scExtensions, { validateRow as validateScExtension } from '../../../../blocks/config/panels/structured-content-extensions.js';
 import translation, { validateOption, validateLanguage } from '../../../../blocks/config/panels/translation.js';
 import experienceWorkspace from '../../../../blocks/config/panels/experience-workspace.js';
 
@@ -108,6 +109,33 @@ describe('apps panel', () => {
     expect(validateApp({ title: 'A', path: '/app/o/s/tools/a', image: '/img/a.jpg', ref: 'dev' })).to.deep.equal({});
     expect(validateApp({ title: 'A', path: 'tools/a' })).to.have.keys('path');
     expect(validateApp({ title: 'A', path: '/a', image: 'a.jpg', ref: 'a b' })).to.have.keys('image', 'ref');
+  });
+});
+
+describe('structured content extensions panel', () => {
+  const VIEW = { name: 'Kiosk', url: 'https://kiosk.example.com/preview.html', experience: 'view' };
+
+  it('requires a name and an https URL or site path', () => {
+    expect(validateScExtension({})).to.have.keys('name', 'url');
+    expect(validateScExtension({ name: 'A', url: '/tools/a.html' })).to.deep.equal({});
+    expect(validateScExtension({ name: 'A', url: 'http://localhost:3000/a.html' })).to.deep.equal({});
+    expect(validateScExtension({ name: 'A', url: 'http://example.com/a.html' })).to.have.keys('url');
+    expect(validateScExtension({ name: 'A', url: 'a.html' })).to.have.keys('url');
+  });
+
+  it('accepts a layout and a group on views only', () => {
+    expect(validateScExtension({ ...VIEW, layout: 'full', group: 'Previews', schemas: 'roast, menu' })).to.deep.equal({});
+    expect(validateScExtension({ ...VIEW, layout: 'wide' })).to.have.keys('layout');
+    expect(validateScExtension({ ...VIEW, experience: 'dialog' })).to.have.keys('experience');
+    expect(validateScExtension({ name: 'A', url: '/a', layout: 'split', group: 'G' })).to.have.keys('layout', 'group');
+  });
+
+  it('matches org and site extensions by name, ignoring case and spaces', () => {
+    const site = { ...VIEW, name: 'kiosk', layout: 'split' };
+    const scoped = { own: multi('structured-content-extensions', [site]), inherited: multi('structured-content-extensions', [VIEW]), pending: null };
+    const { items } = rowStates(scExtensions, { ...scoped, sheet: 'structured-content-extensions' });
+    expect(items).to.deep.equal([{ row: site, index: 0, overrides: true }]);
+    expect(rowErrors(scExtensions, [VIEW, site], { index: 1, row: site })).to.have.keys('name');
   });
 });
 

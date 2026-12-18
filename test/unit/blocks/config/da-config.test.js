@@ -344,7 +344,7 @@ describe('da-config', () => {
     await ready();
     expect(values('.config-tabs-primary')).to.deep.equal(['extensions', 'workspace', 'integrations']);
     expect(q('.config-tabs-primary').value).to.equal('extensions');
-    expect(values('.config-tabs-secondary')).to.deep.equal(['plugins', 'prepare']);
+    expect(values('.config-tabs-secondary')).to.deep.equal(['plugins', 'structured-content-extensions', 'prepare']);
     expect(new URL(window.location.href).searchParams.get('tab')).to.equal('plugins');
 
     q('.config-tabs-primary').dispatchEvent(new CustomEvent('change', { detail: { value: 'workspace' } }));

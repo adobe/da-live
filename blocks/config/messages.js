@@ -127,6 +127,13 @@ export const VALIDATION = {
     url: 'Enter the plugin URL.',
     urls: 'Enter URLs or site paths, separated by commas.',
   },
+  scExtensions: {
+    url: 'Enter the app URL.',
+    urlFormat: 'Enter an https:// URL or a site path, e.g. /tools/preview.html.',
+    experience: 'Use view, or leave empty for the tools panel.',
+    layout: 'Use full or split, or leave empty for both.',
+    viewOnly: 'Only header views have a layout and a group.',
+  },
   prepare: { urlOrBuiltIn: (builtIns) => `Enter the plugin URL, or use a built-in title: ${builtIns.join(', ')}.` },
   library: {
     blockName: 'Enter the block name.',

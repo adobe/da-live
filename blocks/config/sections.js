@@ -14,6 +14,7 @@ import experienceWorkspace from './panels/experience-workspace.js';
 import { blocks, templates, icons, placeholders } from './panels/library.js';
 import plugins from './panels/plugins.js';
 import prepare from './panels/prepare.js';
+import scExtensions from './panels/structured-content-extensions.js';
 import translation from './panels/translation.js';
 
 export const ORG = 'org';
@@ -70,6 +71,15 @@ export const TABS = [
         store: config(SHEETS.library),
         docs: 'https://www.aem.live/docs/ew/developing/micro-frontends/2-build-your-basic-plugin',
         panel: plugins,
+      },
+      {
+        id: 'structured-content-extensions',
+        label: 'Structured content extensions',
+        scopes: BOTH,
+        store: config(SHEETS.scExtensions),
+        // No page of its own yet; the SDK is the same as for plugins.
+        docs: 'https://www.aem.live/docs/ew/developing/micro-frontends/2-build-your-basic-plugin',
+        panel: scExtensions,
       },
       {
         id: 'apps',
