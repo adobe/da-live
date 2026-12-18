@@ -869,6 +869,68 @@ describe('prose/index initProse default export', () => {
     expect(window.view.someProp('editable')(window.view)).to.be.false;
   });
 
+  [4401, 4403].forEach((code) => it(`Blocks local edits once collab gives up on auth (${code}), and allows them again after a re-sync`, async () => {
+    const restoreWebSocket = stubWebSocket();
+    window.localStorage.setItem('nx-ims', 'true');
+    const savedIMS = window.adobeIMS;
+    window.adobeIMS = {
+      getAccessToken: () => ({ token: 'T-initial' }),
+      refreshToken: async () => {},
+      signIn: () => {},
+      isSignedInUser: () => false,
+    };
+    // One document per case: providers for the same room share their doc within the page.
+    const path = `https://admin.da.live/source/o/r/auth-${code}.html`;
+    let connection;
+    try {
+      // Earlier tests' delayed plugins reconfigure the global window.view when they resolve; let
+      // them drain first so they cannot land on this test's view.
+      await wait(100);
+      connection = await createConnection(path);
+      const { wsProvider, ydoc } = connection;
+      Object.defineProperty(fakeContent, 'proseEl', {
+        configurable: true,
+        set(v) {
+          v.getRootNode = () => ({ host: document.createElement('div') });
+          this._proseEl = v;
+        },
+        get() { return this._proseEl; },
+      });
+      await initProse({ path, permissions: ['read', 'write'], doc: null, daContent: fakeContent, wsPromise: Promise.resolve({ wsProvider, ydoc }) });
+      await wait(80); // this view's own delayed plugins
+      const { view } = window;
+      const type = () => view.dispatch(view.state.tr.insertText('x', 1));
+
+      type();
+      const beforeLoss = view.state.doc.textContent;
+      expect(beforeLoss).to.equal('x');
+
+      // 4401: signed out elsewhere, so imslib has no token and collab gives up.
+      // 4403: forbidden is terminal, so collab gives up at once.
+      if (code === 4401) window.adobeIMS.getAccessToken = () => null;
+      wsProvider.emit('connection-close', [{ code, reason: 'auth' }, wsProvider]);
+      await wait(80);
+
+      expect(view.editable).to.be.false;
+      expect(view.dom.getAttribute('contenteditable')).to.equal('false');
+      type();
+      expect(view.state.doc.textContent).to.equal(beforeLoss);
+
+      wsProvider.emit('synced', [true]);
+      expect(view.editable).to.be.true;
+      type();
+      expect(view.state.doc.textContent).to.equal('xx');
+    } finally {
+      document.querySelectorAll('da-dialog.da-auth-banner').forEach((el) => el.remove());
+      connection?.wsProvider.disconnect({ data: 'Client navigation' });
+      connection?.wsProvider.destroy?.();
+      connection?.ydoc.destroy();
+      if (savedIMS === undefined) delete window.adobeIMS; else window.adobeIMS = savedIMS;
+      window.localStorage.removeItem('nx-ims');
+      restoreWebSocket();
+    }
+  }));
+
   it('Sets an Anonymous user when adobeIMS is not signed in', async () => {
     const ydoc = new Y.Doc();
     const provider = buildFakeWsProvider({ withSynced: false });
