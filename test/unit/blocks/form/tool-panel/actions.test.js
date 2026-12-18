@@ -57,4 +57,39 @@ describe('createFormActions', () => {
     expect(actions.onMessage({ action: 'setSelection', details: { pointer: '/data' } }, port)).to.equal(true);
     expect(port.postMessage.called).to.equal(false);
   });
+
+  it('writes a value, marks the document as the extension\'s own and keeps it out of the reply', () => {
+    const document = { data: { title: 'New' } };
+    const requests = [];
+    unsubscribe = formEvents.valueRequest.subscribe((request) => {
+      requests.push(request);
+      request.reply({ ok: true, document });
+    });
+    const onWrite = sinon.spy();
+    const actions = createFormActions({ path: 'forms/roast', onWrite });
+
+    const { reply } = send(actions, 'setValue', { pointer: '/data/title', value: 'New' });
+
+    expect(reply.result).to.deep.equal({ ok: true });
+    expect(onWrite.calledOnceWithExactly(document)).to.equal(true);
+    expect(requests[0]).to.include({ pointer: '/data/title', value: 'New' });
+    expect('expected' in requests[0]).to.equal(false);
+
+    send(actions, 'setValue', { pointer: '/data/title', value: 'New', expected: null });
+    expect(requests[1]).to.include({ expected: null });
+  });
+
+  it('passes a refused write back without marking anything', () => {
+    unsubscribe = formEvents.valueRequest.subscribe(({ reply }) => {
+      reply({ ok: false, error: 'conflict', value: 'Old' });
+    });
+    const onWrite = sinon.spy();
+    const actions = createFormActions({ path: 'forms/roast', onWrite });
+
+    expect(send(actions, 'setValue', { pointer: '/data/title', value: 'x', expected: 'y' }).reply.result)
+      .to.deep.equal({ ok: false, error: 'conflict', value: 'Old' });
+    expect(send(actions, 'setValue', { pointer: '/metadata/schemaName', value: 'x' }).reply.result)
+      .to.deep.equal({ ok: false, error: 'invalid' });
+    expect(onWrite.called).to.equal(false);
+  });
 });

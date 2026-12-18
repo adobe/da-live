@@ -15,12 +15,18 @@ const isDataPointer = (pointer) => typeof pointer === 'string'
  * document; another document is `not-open`.
  *
  * - `setSelection({ pointer, path? })`: selects, scrolls to and focuses the field or group.
+ * - `setValue({ pointer, value, expected?, path? })`: writes one field, as the author's input
+ *   would; `null` or `''` clears it. `ok` means applied to the open document, not saved: the
+ *   editor saves it as any edit. Errors: `not-found`, `unsupported` (a group or an array),
+ *   `readonly`, `invalid` (a value the field can't hold) and `conflict`, with the current
+ *   `value`, when `expected` differs from it.
  *
  * @param {object} opts
  * @param {string} [opts.path] the document path, without the org and site
+ * @param {(document: object) => void} [opts.onWrite] called with the document after a write
  * @returns {{ onMessage: (data: object, port: MessagePort) => boolean }}
  */
-export function createFormActions({ path } = {}) {
+export function createFormActions({ path, onWrite } = {}) {
   const docPath = normalizePath(path || '');
 
   const target = (details) => {
@@ -45,7 +51,22 @@ export function createFormActions({ path } = {}) {
     return result;
   };
 
-  const handlers = { setSelection };
+  const setValue = (details) => {
+    const { pointer, error } = target(details);
+    if (error) return { ok: false, error };
+    let result = { ok: false, error: 'not-open' };
+    formEvents.valueRequest.emit({
+      pointer,
+      value: details.value,
+      ...('expected' in details && { expected: details.expected }),
+      reply: (answer) => { result = answer; },
+    });
+    const { document, ...rest } = result;
+    if (rest.ok) onWrite?.(document);
+    return rest;
+  };
+
+  const handlers = { setSelection, setValue };
 
   const onMessage = (data, port) => {
     const handler = handlers[data?.action];

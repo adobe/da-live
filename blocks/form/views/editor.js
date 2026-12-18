@@ -165,7 +165,7 @@ class Editor extends LitElement {
 
   /** Drops pending saves and the document listeners when the editor leaves the page. */
   disconnectedCallback() {
-    this._inputTimers.forEach((id) => clearTimeout(id));
+    this._inputTimers.forEach(({ id }) => clearTimeout(id));
     this._inputTimers.clear();
     document.removeEventListener('click', this._onDocumentClick);
     document.removeEventListener('keydown', this._onDocumentKeydown);
@@ -274,10 +274,26 @@ class Editor extends LitElement {
    */
   _mutateDebounced(pointer, mutation) {
     this._cancelDebounced(pointer);
-    this._inputTimers.set(pointer, setTimeout(() => {
+    const run = () => {
       this._inputTimers.delete(pointer);
       this._mutate(mutation);
-    }, DEBOUNCE_DELAY_MILLISECONDS));
+    };
+    this._inputTimers.set(pointer, { id: setTimeout(run, DEBOUNCE_DELAY_MILLISECONDS), run });
+  }
+
+  /**
+   * Applies the author's pending typing now instead of when typing pauses, so what the author
+   * typed is part of the document before something else reads or writes it.
+   * @param {string} [pointer] The JSON pointer of the field; all fields when left out.
+   */
+  flushPendingInput(pointer) {
+    const pending = pointer === undefined
+      ? [...this._inputTimers.values()]
+      : [this._inputTimers.get(pointer)].filter(Boolean);
+    pending.forEach(({ id, run }) => {
+      clearTimeout(id);
+      run();
+    });
   }
 
   /**
@@ -285,7 +301,7 @@ class Editor extends LitElement {
    * @param {string} pointer The JSON pointer of the field.
    */
   _cancelDebounced(pointer) {
-    clearTimeout(this._inputTimers.get(pointer));
+    clearTimeout(this._inputTimers.get(pointer)?.id);
     this._inputTimers.delete(pointer);
   }
 

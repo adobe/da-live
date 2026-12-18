@@ -25,6 +25,13 @@ export const formEvents = Object.freeze({
    * `reply({ ok })` or `reply({ ok: false, error })`.
    */
   jumpRequest: createChannel(),
+  /**
+   * `{ pointer, value, expected?, reply }`: an extension's write into one field of the open
+   * document, answered through `reply({ ok: true, document })` or `reply({ ok: false, error })`.
+   * `expected`, when present, is the value the extension last saw; a different value is a
+   * `conflict`.
+   */
+  valueRequest: createChannel(),
   /** The engine state, or null without a document. */
   formState: createChannel({ replay: true }),
   /** The current selection and where it came from. */

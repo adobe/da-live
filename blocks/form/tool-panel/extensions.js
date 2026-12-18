@@ -25,12 +25,12 @@ export async function connectFormExtension({ iframe, hashState, onClose }) {
   ]);
   const [{ createExtensionChannel }, { createLiveData }, { createFormActions }] = modules;
   const liveData = createLiveData({ path: hashState.path });
-  const actions = createFormActions({ path: hashState.path });
+  const actions = createFormActions({ path: hashState.path, onWrite: liveData.markOwn });
   const { destroy } = await createExtensionChannel({
     iframe,
     hashState,
     getBranch: getSiteBranch,
-    capabilities: { liveData: 1, setSelection: 1 },
+    capabilities: { liveData: 1, setSelection: 1, setValue: 1 },
     editor: 'structured-content',
     onMessage: (data, port) => liveData.onMessage(data, port) || actions.onMessage(data, port),
     onClose,

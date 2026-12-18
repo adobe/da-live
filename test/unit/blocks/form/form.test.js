@@ -422,6 +422,52 @@ describe('ew-form-editor', () => {
     expect(form._navigation).to.include({ pointer: '/data/name', origin: 'outline' });
   });
 
+  describe('extension writes', () => {
+    const write = (request) => {
+      let answer;
+      formEvents.valueRequest.emit({ ...request, reply: (r) => { answer = r; } });
+      return answer;
+    };
+
+    it('writes a field as the author would, without saving it itself', async () => {
+      const form = await mountReady();
+      const result = write({ pointer: '/data/name', value: 'Grace', expected: 'Ada' });
+      expect(result.ok).to.equal(true);
+      expect(result.document.data.name).to.equal('Grace');
+      expect(form._editor.getState().document.data.name).to.equal('Grace');
+
+      expect(write({ pointer: '/data/name', value: 'Grace' }).ok).to.equal(true);
+      expect(write({ pointer: '/data/name', value: 'Lin', expected: 'Ada' }))
+        .to.deep.equal({ ok: false, error: 'conflict', value: 'Grace' });
+    });
+
+    it('refuses what a field cannot take', async () => {
+      await mountReady();
+      expect(write({ pointer: '/data/nope', value: 'x' }).error).to.equal('not-found');
+      expect(write({ pointer: '/data', value: {} }).error).to.equal('unsupported');
+      expect(write({ pointer: '/data/tags', value: ['a'] }).error).to.equal('unsupported');
+      expect(write({ pointer: '/data/name', value: 3 }).error).to.equal('invalid');
+    });
+
+    it('applies the author\'s pending typing first, so expected sees it', async () => {
+      const form = await mountReady();
+      const fields = form.shadowRoot.querySelector('ew-form-fields');
+      const node = form._editor.getState().model.byPointer['/data/name'];
+      fields._onTextInput(node, { target: { value: 'Typed' } });
+
+      expect(write({ pointer: '/data/name', value: 'Ext', expected: 'Ada' }))
+        .to.deep.equal({ ok: false, error: 'conflict', value: 'Typed' });
+      expect(fields._inputTimers.size).to.equal(0);
+    });
+
+    it('is not-open without a ready document', async () => {
+      const form = makeForm();
+      form._context = { status: 'loading', schemas: {} };
+      await form.updateComplete;
+      expect(write({ pointer: '/data/name', value: 'x' }).error).to.equal('not-open');
+    });
+  });
+
   it('clears the broadcast state when removed', async () => {
     const form = await mountReady();
     let state;

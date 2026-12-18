@@ -80,7 +80,7 @@ describe('connectFormExtension', () => {
     expect(port).to.be.instanceOf(MessagePort);
     expect(message.ready).to.equal(true);
     expect(message.context).to.include({ org: 'org', site: 'site', path: '/forms/roast', branch: 'main' });
-    const capabilities = { liveData: 1, setSelection: 1, chatTurnCompleted: 1 };
+    const capabilities = { liveData: 1, setSelection: 1, setValue: 1, chatTurnCompleted: 1 };
     expect(message.capabilities).to.deep.equal(capabilities);
     destroy();
   });

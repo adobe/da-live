@@ -17,6 +17,7 @@ import { SPLIT, loadSplit, saveSplit, splitAfterKey, splitAtPointer } from './ut
 import { detailsFromContext } from './utils/source.js';
 import { addRecentFile } from '../shared/recent-files.js';
 import { NAV_ORIGIN, VIEW, formEvents } from './events.js';
+import { fieldValue, isLeafField, sameValue } from './utils/field-value.js';
 
 import './views/editor.js';
 import './views/preview.js';
@@ -264,6 +265,9 @@ class Form extends LitElement {
   /** Stops the subscription to jump requests of the outline. */
   _unsubscribeJump = null;
 
+  /** Stops the subscription to the value writes of extensions. */
+  _unsubscribeValue = null;
+
   /** Stops the subscription to view requests of the header. */
   _unsubscribeView = null;
 
@@ -327,11 +331,51 @@ class Form extends LitElement {
     reply?.({ ok: true });
   };
 
+  /**
+   * Writes an extension's value into one field, as the author's input would: unsaved, then
+   * saved by the persistence. The author's pending typing in the field is applied first, so
+   * `expected` is checked against what the author sees and never silently overwritten.
+   * @param {{ pointer: string, value: unknown, expected?: unknown, reply: Function }} request
+   */
+  _onValueRequest = ({ pointer, value, reply, ...rest }) => {
+    const answer = (result) => reply?.(result);
+    if (this._context?.status !== 'ready' || !this._editor) {
+      answer({ ok: false, error: 'not-open' });
+      return;
+    }
+    this.shadowRoot?.querySelector('ew-form-fields')?.flushPendingInput?.(pointer);
+    const node = this._editor.getState().model?.byPointer?.[pointer];
+    if (!node) {
+      answer({ ok: false, error: 'not-found' });
+      return;
+    }
+    if (!isLeafField(node)) {
+      answer({ ok: false, error: 'unsupported' });
+      return;
+    }
+    if (node.readonly) {
+      answer({ ok: false, error: 'readonly' });
+      return;
+    }
+    const next = fieldValue(node, value);
+    if (next.error) {
+      answer({ ok: false, error: next.error });
+      return;
+    }
+    if ('expected' in rest && !sameValue(rest.expected, node.value)) {
+      answer({ ok: false, error: 'conflict', value: node.value ?? null });
+      return;
+    }
+    if (!sameValue(next.value, node.value)) this._editor.setField(pointer, next.value);
+    answer({ ok: true, document: this._editor.getState().document });
+  };
+
   /** Adopts the form stylesheet once the shadow root exists. */
   connectedCallback() {
     super.connectedCallback();
     this.shadowRoot.adoptedStyleSheets = [style];
     this._unsubscribeJump = formEvents.jumpRequest.subscribe(this._onJumpRequest);
+    this._unsubscribeValue = formEvents.valueRequest.subscribe(this._onValueRequest);
     this._unsubscribeView = formEvents.viewRequest.subscribe(this._onViewRequest);
   }
 
@@ -341,6 +385,8 @@ class Form extends LitElement {
     this._unsubscribe = null;
     this._unsubscribeJump?.();
     this._unsubscribeJump = null;
+    this._unsubscribeValue?.();
+    this._unsubscribeValue = null;
     this._unsubscribeView?.();
     this._unsubscribeView = null;
     this._persistence?.detach();
