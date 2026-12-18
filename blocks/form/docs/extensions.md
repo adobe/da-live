@@ -35,7 +35,7 @@ The header shows **Editor**, then the tabs the author pinned. **JSON Preview** i
 
 ### Panels
 
-A row with an empty `experience` appears in the tools panel's **Extensions** section, after the Outline. For a document of another schema the panel shows a note instead of the app.
+A row with an empty `experience` appears in the tools panel's **Extensions** section, after the Outline. For a document of another schema the panel shows a note instead of the app. The author pins a panel as a tab from the tools panel's **Panels** picker; the pinned tabs and the open one are kept for the browser session, so they come back after a reload.
 
 ## 2. Handshake
 

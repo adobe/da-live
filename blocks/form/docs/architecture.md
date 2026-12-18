@@ -31,6 +31,7 @@ blocks/form/
     constants.js          source labels and the cancelled selection result
   tool-panel/
     host.js               toolPanelHost, the form's delegate for the shared tool panel
+    storage.js            the pinned and active tools panel tabs, kept for the session
     extensions.js         configured panel extensions as tool panel views, and their host channel
     live-data.js          createLiveData, pushes the document JSON and selection to subscribed extensions
     actions.js            createFormActions, the setSelection and setValue requests of extensions
@@ -125,7 +126,7 @@ Shell ↔ direct-child communication uses property bindings and callbacks. Custo
 
 The tools panel is the shared `da-tool-panel` from [`blocks/shared/tool-panel`](../../shared/tool-panel/). Canvas and the form register it through the same helper, [`tool-panel-section.js`](../../shared/tool-panel/tool-panel-section.js), which owns the section config and keeps the panel in sync with the hash. Each editor passes a host delegate that supplies its views and, optionally, which views are pinned and how the active view is remembered.
 
-The form's host is `toolPanelHost` in `tool-panel/host.js`. It offers the **Outline**, [`createOutlineView()`](../tool-panel/outline/outline-view.js), which loads `ew-form-outline`. Canvas has its own Outline under the same name. Canvas's edits the page structure, while the form's navigates the groups of the document, so the two share no code.
+The form's host is `toolPanelHost` in `tool-panel/host.js`. It keeps the pinned tabs and the active tab in `sessionStorage` (`tool-panel/storage.js`, under keys of its own rather than canvas's), so a reload shows the same tabs. It offers the **Outline**, [`createOutlineView()`](../tool-panel/outline/outline-view.js), which loads `ew-form-outline`. Canvas has its own Outline under the same name. Canvas's edits the page structure, while the form's navigates the groups of the document, so the two share no code.
 
 After the Outline come the panel extensions, the `sc-library` rows with an empty experience, in an **Extensions** section (`tool-panel/extensions.js`). They run on the extension host shared with canvas, [`blocks/shared/extensions/`](../../shared/extensions/), receive the document data on every edit, and can select and write fields. See [Structured content extensions](extensions.md).
 
