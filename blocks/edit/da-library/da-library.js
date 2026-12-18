@@ -5,6 +5,7 @@ import { getNx, sanitizePathParts } from '../../../scripts/utils.js';
 import { getPostMessageTargetOrigin, isValidHref, replyToGetSelection } from '../../shared/utils.js';
 import { ensurePreviewProxySession, toPreviewProxyUrl } from '../../shared/preview-proxy.js';
 import getSheet from '../../shared/sheet.js';
+import { getImsOrg } from '../../shared/ims-org.js';
 import inlinesvg from '../../shared/inlinesvg.js';
 import searchFor from './helpers/search.js';
 import {
@@ -314,7 +315,9 @@ class DaLibrary extends LitElement {
     const [org, repo, ...path] = sanitizePathParts(hash.slice(1));
 
     // Wait for iframe to be ready before sending
-    setTimeout(() => {
+    const imsOrgRequest = getImsOrg();
+    setTimeout(async () => {
+      const imsOrg = await imsOrgRequest;
       if (!target.contentWindow) return;
 
       const project = {
@@ -328,6 +331,7 @@ class DaLibrary extends LitElement {
         project,
         context: project,
         token,
+        ...(imsOrg && { imsOrg }),
       };
 
       target.contentWindow.postMessage(message, targetOrigin, [channel.port2]);
