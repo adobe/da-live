@@ -62,6 +62,7 @@ class EwSelectionToolbar extends LitElement {
     _linkHref: { state: true },
     _linkText: { state: true },
     _anchorTitle: { state: true },
+    _linkPickerOpen: { state: true },
     _altDialogOpen: { state: true },
     _altText: { state: true },
     _hasAemAssets: { state: true },
@@ -72,7 +73,19 @@ class EwSelectionToolbar extends LitElement {
   connectedCallback() {
     super.connectedCallback();
     this.shadowRoot.adoptedStyleSheets = [styles];
+    window.addEventListener('hashchange', this._onNavigate);
   }
+
+  disconnectedCallback() {
+    super.disconnectedCallback();
+    window.removeEventListener('hashchange', this._onNavigate);
+  }
+
+  // A link being edited belongs to the page it was opened on.
+  _onNavigate = () => {
+    if (this._linkPickerOpen) this._closeLinkPicker();
+    if (this._linkDialogOpen) this._closeLinkDialog();
+  };
 
   get _picker() { return this.shadowRoot?.querySelector('nx-picker'); }
 
@@ -273,6 +286,22 @@ class EwSelectionToolbar extends LitElement {
   }
 
   get linkDialogOpen() { return this._linkDialogOpen ?? false; }
+
+  /* ---- Link picker (stacked on the link dialog) ---- */
+
+  // The picker element upgrades inside the open dialog once its module loads.
+  _browseForLink = (href) => {
+    import('../ew-link-picker/ew-link-picker.js');
+    this._linkPickerHref = href;
+    this._linkPickerOpen = true;
+    return new Promise((resolve) => { this._resolveLinkPick = resolve; });
+  };
+
+  _closeLinkPicker(href) {
+    this._linkPickerOpen = false;
+    this._resolveLinkPick?.(href);
+    this._resolveLinkPick = null;
+  }
 
   /* ---- Alt text dialog ---- */
 
@@ -524,12 +553,19 @@ class EwSelectionToolbar extends LitElement {
       <da-link-dialog
         ?open=${this.linkDialogOpen}
         show-title
+        .browse=${this._browseForLink}
         .href=${this._linkHref ?? ''}
         .text=${this._linkText ?? ''}
         .anchorTitle=${this._anchorTitle ?? ''}
         @da-link-submit=${this._onLinkDialogSubmit}
         @close=${this._closeLinkDialog}
       ></da-link-dialog>
+      ${this._linkPickerOpen ? html`
+        <nx-dialog class="link-picker" title="Select link target" closable
+          @close=${() => this._closeLinkPicker()}>
+          <ew-link-picker .doc=${this.view?.state.doc} .href=${this._linkPickerHref}
+            .onPick=${(href) => this._closeLinkPicker(href)}></ew-link-picker>
+        </nx-dialog>` : nothing}
       <da-alt-dialog
         ?open=${this.altDialogOpen}
         .alt=${this._altText ?? ''}

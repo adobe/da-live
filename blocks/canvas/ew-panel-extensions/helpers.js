@@ -1,10 +1,10 @@
 /* eslint-disable import/no-unresolved -- importmap */
 import { DOMParser as PMDOMParser, DOMSerializer, NodeSelection, Slice, TextSelection } from 'da-y-wrapper';
-import { slug } from '../../../deps/github-slugger/dist/index.js';
 import { getNx, getNx2Api, sanitizeName } from '../../../scripts/utils.js';
 import { daFetch, getAuthToken } from '../../shared/utils.js';
 import { fetchLibrarySource } from '../../shared/library-source.js';
 import { CON_ORIGIN } from '../../shared/constants.js';
+import createHeadingSlugger from '../../shared/heading-ids.js';
 import { getPreviewProxyDetails, ensurePreviewProxySession, toPreviewProxyUrl } from '../../shared/preview-proxy.js';
 import { getPreviewOrigin } from '../editor-utils/editor-utils.js';
 import { getCanvasBranch } from '../utils/branch.js';
@@ -44,24 +44,12 @@ function isHeading(el) {
 }
 
 function addHeadingIds(doc) {
-  // Match helix-html-pipeline's add-heading-ids and IDSlugger. Every missing
-  // heading ID participates, even when the heading does not label a variant.
-  // https://github.com/adobe/helix-html-pipeline/blob/main/src/utils/id-slugger.js
-  const occurrences = new Map();
+  // Every missing heading ID participates, even when the heading does not label a variant.
+  const headingId = createHeadingSlugger();
   doc.querySelectorAll('h1, h2, h3, h4, h5, h6').forEach((heading) => {
     if (heading.id) return;
-    const text = heading.textContent.trim();
-    if (!text) return;
-
-    const original = slug(text).replace(/^\d+-+/, '');
-    let id = original;
-    while (occurrences.has(id)) {
-      const count = occurrences.get(original) + 1;
-      occurrences.set(original, count);
-      id = `${original}-${count}`;
-    }
-    occurrences.set(id, 0);
-    heading.id = id;
+    const id = headingId(heading.textContent);
+    if (id) heading.id = id;
   });
 }
 

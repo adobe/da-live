@@ -1,3 +1,17 @@
+# [1.53.0](https://github.com/adobe/da-live/compare/v1.52.1...v1.53.0) (2026-12-18)
+
+
+### Features
+
+* browse the content tree from the EW link dialog ([#1882](https://github.com/adobe/da-live/issues/1882)) ([b211cce](https://github.com/adobe/da-live/commit/b211cce0ebf58aba9e4d58d4dde9e0c965cdbc0b))
+
+## [1.52.1](https://github.com/adobe/da-live/compare/v1.52.0...v1.52.1) (2026-12-18)
+
+
+### Bug Fixes
+
+* correct comparison order ([#1796](https://github.com/adobe/da-live/issues/1796)) ([83776f5](https://github.com/adobe/da-live/commit/83776f5e854bd37b8d42f67d0094f002b3b724da))
+
 # [1.52.0](https://github.com/adobe/da-live/compare/v1.51.1...v1.52.0) (2026-12-18)
 
 
