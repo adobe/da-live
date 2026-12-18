@@ -1,13 +1,13 @@
 import { expect } from '@esm-bundle/chai';
+import sinon from 'sinon';
 import {
-  diffLines,
   renderDiff,
   renderDocument,
 } from '../../../../../../blocks/form/tool-panel/versions/form-version-diff.js';
 
-const doc = (data, metadata = { schemaName: 'demo' }) => ({ metadata, data });
+const createDocument = (data, metadata = { schemaName: 'demo' }) => ({ metadata, data });
 
-/** Splits a comparison like the compare popover: each row without `ins`, and without `del`. */
+/** Splits a comparison like the compare popover, without `ins` left and without `del` right. */
 function split(dom) {
   const side = (row, tag) => {
     if (row.localName === tag) return null;
@@ -18,65 +18,98 @@ function split(dom) {
   return [...dom.children].map((row) => [side(row, 'ins'), side(row, 'del')]);
 }
 
-const changes = (rows) => rows.filter(({ status }) => status !== 'same');
-
 describe('form version diff', () => {
-  it('compares the pretty-printed JSON line by line', () => {
-    const rows = diffLines(doc({ title: 'Old', tags: ['a'] }), doc({ title: 'New', tags: ['a'] }));
+  afterEach(() => {
+    sinon.restore();
+  });
 
-    expect(rows.map(({ current }) => current)).to.deep.equal(
-      JSON.stringify(doc({ title: 'Old', tags: ['a'] }), null, 2).split('\n'),
+  it('compares the pretty-printed JSON line by line', () => {
+    const current = createDocument({ title: 'Old', tags: ['a'] });
+    const version = createDocument({ title: 'New', tags: ['a'] });
+
+    const dom = renderDiff(current, version);
+
+    const rows = split(dom);
+    expect(rows.map(([left]) => left)).to.deep.equal(
+      JSON.stringify(current, null, 2).split('\n'),
     );
-    expect(changes(rows)).to.deep.equal([
-      { status: 'changed', current: '    "title": "Old",', version: '    "title": "New",' },
+    expect(rows.filter(([left, right]) => left !== right)).to.deep.equal([
+      ['    "title": "Old",', '    "title": "New",'],
     ]);
   });
 
   it('lists added and removed lines on their side only', () => {
-    const rows = diffLines(doc({ tags: ['a', 'b'] }), doc({ tags: ['b', 'c'] }));
+    const dom = renderDiff(
+      createDocument({ tags: ['a', 'b'] }),
+      createDocument({ tags: ['b', 'c'] }),
+    );
 
-    expect(changes(rows)).to.deep.equal([
-      { status: 'current', current: '      "a",' },
-      { status: 'version', version: '      "c"' },
-    ]);
-    expect(rows).to.deep.include({ status: 'same', current: '      "b"', version: '      "b",' });
+    const rows = split(dom);
+    expect(rows).to.deep.include(['      "a",', null]);
+    expect(rows).to.deep.include(['      "b"', '      "b",']);
+    expect(rows).to.deep.include([null, '      "c"']);
   });
 
-  it('lists each side whole, unpaired, when the documents take too long to align', () => {
-    const rows = diffLines(doc({ title: 'Old' }), doc({ title: 'New' }), Date.now() - 1);
-    const lines = (json) => JSON.stringify(json, null, 2).split('\n');
+  it('lists each side whole and unpaired when the documents take too long to align', () => {
+    const now = sinon.stub(Date, 'now');
+    now.onFirstCall().returns(0);
+    now.returns(2000);
+    const current = createDocument({ title: 'Old' });
+    const version = createDocument({ title: 'New' });
+    const toLines = (json) => JSON.stringify(json, null, 2).split('\n');
 
-    expect(rows).to.deep.equal([
-      ...lines(doc({ title: 'Old' })).map((line) => ({ status: 'current', current: line })),
-      ...lines(doc({ title: 'New' })).map((line) => ({ status: 'version', version: line })),
+    const dom = renderDiff(current, version);
+
+    expect(split(dom)).to.deep.equal([
+      ...toLines(current).map((line) => [line, null]),
+      ...toLines(version).map((line) => [null, line]),
     ]);
   });
 
   it('ignores keys that are only in another order', () => {
-    const rows = diffLines(doc({ a: 1, b: 2 }), doc({ b: 2, a: 1 }));
-    expect(changes(rows)).to.be.empty;
+    const dom = renderDiff(createDocument({ a: 1, b: 2 }), createDocument({ b: 2, a: 1 }));
+
+    expect(dom.querySelectorAll('del, ins')).to.have.lengthOf(0);
   });
 
   it('ignores key order in array items that moved', () => {
-    const rows = diffLines(
-      doc({ items: [{ title: 'A', link: '/a' }, { link: '/b', title: 'B' }] }),
-      doc({ items: [{ link: '/b', title: 'B' }] }),
+    const dom = renderDiff(
+      createDocument({ items: [{ title: 'A', link: '/a' }, { link: '/b', title: 'B' }] }),
+      createDocument({ items: [{ link: '/b', title: 'B' }] }),
     );
 
-    expect(changes(rows).map(({ status }) => status)).to.deep.equal(
-      ['current', 'current', 'current', 'current'],
-    );
-    expect(changes(rows).map(({ current }) => current).join()).to.not.match(/B|\/b/);
+    const removedLines = [...dom.querySelectorAll('del.sc-json-whole')].map((element) => element.textContent);
+    expect(removedLines).to.have.lengthOf(4);
+    expect(removedLines.join()).to.not.match(/B|\/b/);
+    expect(dom.querySelectorAll('ins.diffins')).to.have.lengthOf(0);
+  });
+
+  it('does not leak inherited Object.prototype keys into the other document', () => {
+    const current = createDocument(JSON.parse('{"__proto__":{"a":1},"toString":"custom","title":"Same"}'));
+    const version = createDocument({ title: 'Same' });
+
+    const dom = renderDiff(current, version);
+
+    const versionLines = split(dom).map(([, right]) => right).filter(Boolean).join('\n');
+    expect(versionLines).to.not.include('__proto__');
+    expect(versionLines).to.not.include('toString');
   });
 
   it('shows each side its own comma without marking a change', () => {
-    const dom = renderDiff(doc({ tags: ['a', 'b'] }), doc({ tags: ['a', 'b', 'c'] }));
+    const dom = renderDiff(
+      createDocument({ tags: ['a', 'b'] }),
+      createDocument({ tags: ['a', 'b', 'c'] }),
+    );
+
     expect(split(dom)).to.deep.include(['      "b"', '      "b",']);
     expect(dom.querySelectorAll('.diffdel, .diffins')).to.have.lengthOf(1);
   });
 
-  it('splits into the current and version side, with changed words marked', () => {
-    const dom = renderDiff(doc({ title: 'Old title' }), doc({ title: 'New title', extra: 'x' }));
+  it('splits into the current and version side with changed words marked', () => {
+    const dom = renderDiff(
+      createDocument({ title: 'Old title' }),
+      createDocument({ title: 'New title', extra: 'x' }),
+    );
     const rows = split(dom);
 
     expect(rows).to.deep.include(['    "title": "Old title"', '    "title": "New title",']);
@@ -84,25 +117,36 @@ describe('form version diff', () => {
     const changed = dom.querySelector('.sc-json-line:has(del)');
     expect(changed.querySelector('del').textContent).to.equal('Old');
     expect(changed.querySelector('ins').textContent).to.equal('New');
-    expect([...changed.querySelectorAll('ins.diffins')].map((el) => el.textContent)).to.deep.equal(['New']);
+    expect([...changed.querySelectorAll('ins.diffins')].map((element) => element.textContent))
+      .to.deep.equal(['New']);
   });
 
   it('shows stored markup as text', () => {
-    const dom = renderDiff(doc({ body: '<p>Old</p>' }), doc({ body: '<img src=x onerror=alert(1)>' }));
+    const dom = renderDiff(
+      createDocument({ body: '<p>Old</p>' }),
+      createDocument({ body: '<img src=x onerror=alert(1)>' }),
+    );
+
     expect(dom.querySelector('img, p')).to.be.null;
     expect(split(dom).map(([, version]) => version)).to.include('    "body": "<img src=x onerror=alert(1)>"');
   });
 
   it('renders a document as its JSON', () => {
-    const json = doc({ title: 'Hi' });
+    const json = createDocument({ title: 'Hi' });
+
     const dom = renderDocument(json);
+
     expect([...dom.children].map((line) => line.textContent))
       .to.deep.equal(JSON.stringify(json, null, 2).split('\n'));
   });
 
   it('highlights the JSON with Prism, also in a changed line', () => {
-    const dom = renderDiff(doc({ title: 'Old', count: 1, done: true }), doc({ title: 'New words', count: 1, done: true }));
-    const kinds = (kind) => [...dom.querySelectorAll(`.token.${kind}`)].map((el) => el.textContent);
+    const dom = renderDiff(
+      createDocument({ title: 'Old', count: 1, done: true }),
+      createDocument({ title: 'New words', count: 1, done: true }),
+    );
+    const kinds = (kind) => [...dom.querySelectorAll(`.token.${kind}`)]
+      .map((element) => element.textContent);
 
     expect(kinds('property')).to.include.members(['"title"', '"count"', '"done"']);
     expect(kinds('number')).to.include('1');

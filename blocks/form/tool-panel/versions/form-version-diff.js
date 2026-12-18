@@ -15,136 +15,140 @@ import { loadPrism } from '../../utils/prism.js';
 
 const Prism = await loadPrism();
 
-/** The top-level parts of a document, in the order they are listed. */
-const PARTS = ['metadata', 'data'];
+const DOCUMENT_KEYS = ['metadata', 'data'];
 
-/** After this many milliseconds, a comparison gives up aligning the documents. */
-const DIFF_TIMEOUT = 1000;
+const DIFF_TIMEOUT_MS = 1000;
 
-const ENTITIES = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' };
+const HTML_ENTITIES = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' };
 
-const escapeHtml = (value) => String(value).replace(/[&<>"]/g, (character) => ENTITIES[character]);
+const escapeHtml = (value) => String(value).replace(/[&<>"]/g, (character) => HTML_ENTITIES[character]);
 
 const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
 
+const stripTrailingComma = (line) => line.replace(/,$/, '');
+
 /**
- * Merges the key order of values: the keys of their objects in the order first seen, and
- * the items of their arrays as one value, so every item of an array gets the same order.
+ * Merges the key order of values in one pass.
+ * Keeps object keys in first-seen order and aligns array items to one shared key order.
  * @param {unknown[]} values The values.
  * @returns {{ keys: Map<string, object>, items?: object }} The key order.
  */
-function keyOrder(values) {
-  const objects = values.filter(isObject);
-  const keys = new Set(objects.flatMap((value) => Object.keys(value)));
-  const arrays = values.filter(Array.isArray);
+function buildKeyOrder(values) {
+  const groupedValues = new Map();
+  const arrayItems = [];
+  values.forEach((value) => {
+    if (isObject(value)) {
+      Object.entries(value).forEach(([key, entryValue]) => {
+        const entries = groupedValues.get(key);
+        if (entries) {
+          entries.push(entryValue);
+        } else {
+          groupedValues.set(key, [entryValue]);
+        }
+      });
+    } else if (Array.isArray(value)) {
+      arrayItems.push(...value);
+    }
+  });
+  const keys = new Map();
+  groupedValues.forEach((entryValues, key) => {
+    keys.set(key, buildKeyOrder(entryValues));
+  });
   return {
-    keys: new Map([...keys].map((key) => [
-      key,
-      keyOrder(objects.filter((value) => key in value).map((value) => value[key])),
-    ])),
-    items: arrays.length ? keyOrder(arrays.flat()) : undefined,
+    keys,
+    items: arrayItems.length ? buildKeyOrder(arrayItems) : undefined,
   };
 }
 
 /**
- * Orders the keys of a value, so keys that only moved show no change.
+ * Orders the keys of a value so keys that only moved show no change.
  * @param {unknown} value The value.
- * @param {{ keys: Map<string, object>, items?: object }} [order] The key order, see
- *   `keyOrder`.
+ * @param {{ keys: Map<string, object>, items?: object }} [order] The key order from
+ *   `buildKeyOrder`.
  * @returns {unknown} The value with its keys ordered.
  */
 function orderKeys(value, order) {
   if (Array.isArray(value)) return value.map((item) => orderKeys(item, order?.items));
   if (!isObject(value)) return value;
-  const keys = [...(order?.keys.keys() ?? [])].filter((key) => key in value);
+  const keys = [...(order?.keys.keys() ?? [])].filter((key) => Object.hasOwn(value, key));
   return Object.fromEntries(keys.map((key) => [key, orderKeys(value[key], order.keys.get(key))]));
 }
 
 /**
- * Pretty-prints the parts of a document that are stored.
+ * Pretty-prints the top-level sections of a document.
  * @param {{ metadata?: object, data?: object }} json The document.
  * @returns {string[]} The lines.
  */
 function toLines(json) {
-  const parts = Object.fromEntries(PARTS.filter((part) => json?.[part] !== undefined)
-    .map((part) => [part, json[part]]));
-  return JSON.stringify(parts, null, 2).split('\n');
+  const sections = Object.fromEntries(
+    DOCUMENT_KEYS
+      .filter((key) => json?.[key] !== undefined)
+      .map((key) => [key, json[key]]),
+  );
+  return JSON.stringify(sections, null, 2).split('\n');
 }
 
 /**
  * Diffs two lists with jsdiff.
  * @param {unknown[]} current The current items.
  * @param {unknown[]} version The version items.
- * @param {(left: unknown, right: unknown) => boolean} comparator Whether two items are equal.
- * @param {number} deadline When to give up, as a `Date.now()` time.
+ * @param {object} options Diff options.
+ * @param {(left: unknown, right: unknown) => boolean} [options.comparator] Optional equality
+ *   check for non-primitive items.
+ * @param {number} options.deadline When to give up, as a `Date.now()` time.
  * @returns {{ added?: boolean, removed?: boolean, count: number, value: unknown[] }[]
- *   |undefined} The changes, in order, or nothing after the deadline. Unchanged items have
- *   the version's value.
+ *   |undefined} The changes in order, or undefined after the deadline.
  */
-function diffItems(current, version, comparator, deadline) {
+function diffItems(current, version, { comparator, deadline }) {
   const timeout = deadline - Date.now();
   if (timeout <= 0) return undefined;
-  return diffArrays(current, version, { comparator, timeout });
+  const options = comparator ? { comparator, timeout } : { timeout };
+  return diffArrays(current, version, options);
 }
 
 /**
- * Lists the lines of two documents, aligned. Removed and added lines between two unchanged
- * ones are paired as changed lines, and the rest are only on one side. After the deadline,
- * all current lines come first and then all version lines, none paired.
- * @param {{ metadata?: object, data?: object }} current The current document.
- * @param {{ metadata?: object, data?: object }} version The version document.
- * @param {number} [deadline] When to give up aligning, as a `Date.now()` time.
+ * Aligns jsdiff edit operations into rows for the side-by-side comparison.
+ * Pairs removed and added lines between unchanged lines as changed rows.
+ * @param {{ added?: boolean, removed?: boolean, count: number }[]} edits The jsdiff edits.
+ * @param {string[]} currentLines The original lines of the current document.
+ * @param {string[]} versionLines The original lines of the version document.
  * @returns {{ status: 'same'|'changed'|'current'|'version', current?: string,
- *   version?: string }[]} The rows, in document order.
+ *   version?: string }[]} The aligned rows in document order.
  */
-export function diffLines(current, version, deadline = Date.now() + DIFF_TIMEOUT) {
-  // The current document's order comes first, so it reads as in the form.
-  const order = keyOrder([current, version]);
-  const currentLines = toLines(orderKeys(current, order));
-  const versionLines = toLines(orderKeys(version, order));
-  // A line that only gained or lost its comma, as the last item of an array or object
-  // does, is the same line.
-  const withoutComma = (line) => line.replace(/,$/, '');
-  const edits = diffItems(
-    currentLines,
-    versionLines,
-    (left, right) => withoutComma(left) === withoutComma(right),
-    deadline,
-  );
-  if (!edits) {
-    return [
-      ...currentLines.map((line) => ({ status: 'current', current: line })),
-      ...versionLines.map((line) => ({ status: 'version', version: line })),
-    ];
-  }
+function alignEdits(edits, currentLines, versionLines) {
   const rows = [];
   let removed = [];
   let added = [];
   const flush = () => {
     const paired = Math.min(removed.length, added.length);
-    removed.forEach((line, index) => {
-      if (index < paired) rows.push({ status: 'changed', current: line, version: added[index] });
+    removed.slice(0, paired).forEach((line, index) => {
+      rows.push({ status: 'changed', current: line, version: added[index] });
     });
     removed.slice(paired).forEach((line) => rows.push({ status: 'current', current: line }));
     added.slice(paired).forEach((line) => rows.push({ status: 'version', version: line }));
     removed = [];
     added = [];
   };
-  let a = 0;
-  let b = 0;
+
+  let currentIndex = 0;
+  let versionIndex = 0;
   edits.forEach((edit) => {
-    for (let k = 0; k < edit.count; k += 1) {
+    for (let step = 0; step < edit.count; step += 1) {
       if (edit.removed) {
-        removed.push(currentLines[a]);
-        a += 1;
+        removed.push(currentLines[currentIndex]);
+        currentIndex += 1;
       } else if (edit.added) {
-        added.push(versionLines[b]);
-        b += 1;
+        added.push(versionLines[versionIndex]);
+        versionIndex += 1;
       } else {
         flush();
-        rows.push({ status: 'same', current: currentLines[a], version: versionLines[b] });
-        a += 1;
-        b += 1;
+        rows.push({
+          status: 'same',
+          current: currentLines[currentIndex],
+          version: versionLines[versionIndex],
+        });
+        currentIndex += 1;
+        versionIndex += 1;
       }
     }
   });
@@ -153,11 +157,39 @@ export function diffLines(current, version, deadline = Date.now() + DIFF_TIMEOUT
 }
 
 /**
+ * Lists the lines of two documents aligned for comparison.
+ * After the deadline, all current lines come first and then all version lines without pairing.
+ * @param {{ metadata?: object, data?: object }} current The current document.
+ * @param {{ metadata?: object, data?: object }} version The version document.
+ * @param {number} [deadline] When to give up aligning, as a `Date.now()` time.
+ * @returns {{ status: 'same'|'changed'|'current'|'version', current?: string,
+ *   version?: string }[]} The rows in document order.
+ */
+function diffLines(current, version, deadline = Date.now() + DIFF_TIMEOUT_MS) {
+  // The current document's order comes first so it reads as in the form.
+  const order = buildKeyOrder([current, version]);
+  const currentLines = toLines(orderKeys(current, order));
+  const versionLines = toLines(orderKeys(version, order));
+  // A line that only gained or lost a trailing comma still counts as the same line.
+  const edits = diffItems(
+    currentLines.map(stripTrailingComma),
+    versionLines.map(stripTrailingComma),
+    { deadline },
+  );
+  if (!edits) {
+    return [
+      ...currentLines.map((line) => ({ status: 'current', current: line })),
+      ...versionLines.map((line) => ({ status: 'version', version: line })),
+    ];
+  }
+  return alignEdits(edits, currentLines, versionLines);
+}
+
+/**
  * Splits a pretty-printed JSON line into Prism tokens. Strings and keys are split into
  * words, so a changed string is diffed word by word.
  * @param {string} line The line.
- * @returns {{ kind: string, text: string }[]} The tokens; `kind` is the Prism token
- *   classes, or empty for text between tokens.
+ * @returns {{ kind: string, text: string }[]} The tokens, where `kind` holds Prism classes.
  */
 function tokenize(line) {
   const tokens = [];
@@ -177,7 +209,7 @@ function tokenize(line) {
 }
 
 /**
- * Renders tokens, highlighted. Neighbouring tokens of a kind share one span.
+ * Renders tokens highlighted. Neighbouring tokens of a kind share one span.
  * @param {{ kind: string, text: string }[]} tokens The tokens.
  * @returns {string} The HTML.
  */
@@ -196,12 +228,12 @@ function highlight(tokens) {
 const highlightLine = (line) => highlight(tokenize(line));
 
 /**
- * Shows each side's own trailing comma, without marking it as a change.
+ * Shows each side's own trailing comma without marking it as a change.
  * @param {string} current The current line.
  * @param {string} version The version line.
  * @returns {string} The HTML.
  */
-function sideComma(current, version) {
+function renderSideComma(current, version) {
   const comma = '<span class="token punctuation">,</span>';
   const [inCurrent, inVersion] = [current.endsWith(','), version.endsWith(',')];
   if (inCurrent && inVersion) return comma;
@@ -215,38 +247,36 @@ function sideComma(current, version) {
  * @param {string} current The current line.
  * @param {string} version The version line.
  * @param {number} deadline When to give up, as a `Date.now()` time.
- * @returns {string} The HTML, highlighted, with `del` for removed and `ins` for added text.
+ * @returns {string} The highlighted HTML with `del` for removed and `ins` for added text.
  */
-function wordDiff(current, version, deadline) {
+function renderWordDiff(current, version, deadline) {
   const [currentTokens, versionTokens] = [current, version]
-    .map((line) => tokenize(line.replace(/,$/, '')));
-  const edits = diffItems(
-    currentTokens,
-    versionTokens,
-    (left, right) => left.kind === right.kind && left.text === right.text,
+    .map((line) => tokenize(stripTrailingComma(line)));
+  const edits = diffItems(currentTokens, versionTokens, {
+    comparator: (left, right) => left.kind === right.kind && left.text === right.text,
     deadline,
-  ) ?? [{ removed: true, value: currentTokens }, { added: true, value: versionTokens }];
+  }) ?? [{ removed: true, value: currentTokens }, { added: true, value: versionTokens }];
   const markup = edits.filter(({ value }) => value.length).map(({ added, removed, value }) => {
     const content = highlight(value);
     if (removed) return `<del class="diffdel">${content}</del>`;
     if (added) return `<ins class="diffins">${content}</ins>`;
     return content;
   });
-  return markup.join('') + sideComma(current, version);
+  return markup.join('') + renderSideComma(current, version);
 }
 
 const renderLine = (content) => `<code class="sc-json-line language-json">${content}</code>`;
 
 /**
- * Renders a line both sides have. When only one side has its comma, each side shows its
- * own, without marking it as a change.
+ * Renders a line both sides have. When only one side has a trailing comma, each side shows
+ * its own without marking it as a change.
  * @param {string} current The current line.
  * @param {string} version The version line.
  * @returns {string} The HTML.
  */
-function sameLine(current, version) {
+function renderSameLine(current, version) {
   if (current === version) return renderLine(highlightLine(current));
-  return renderLine(highlightLine(current.replace(/,$/, '')) + sideComma(current, version));
+  return renderLine(highlightLine(stripTrailingComma(current)) + renderSideComma(current, version));
 }
 
 /**
@@ -254,7 +284,7 @@ function sameLine(current, version) {
  * @param {string} markup The markup.
  * @returns {HTMLElement} A `div.sc-json` with the nodes.
  */
-function container(markup) {
+function createContainer(markup) {
   const template = document.createElement('template');
   template.innerHTML = markup;
   const dom = document.createElement('div');
@@ -271,7 +301,7 @@ function container(markup) {
  * @returns {HTMLElement} The comparison.
  */
 export function renderDiff(current, version) {
-  const deadline = Date.now() + DIFF_TIMEOUT;
+  const deadline = Date.now() + DIFF_TIMEOUT_MS;
   const markup = diffLines(current, version, deadline).map((row) => {
     if (row.status === 'current') {
       return `<del class="diffdel sc-json-whole">${renderLine(highlightLine(row.current))}</del>`;
@@ -280,18 +310,18 @@ export function renderDiff(current, version) {
       return `<ins class="diffins sc-json-whole">${renderLine(highlightLine(row.version))}</ins>`;
     }
     if (row.status === 'changed') {
-      return renderLine(wordDiff(row.current, row.version, deadline));
+      return renderLine(renderWordDiff(row.current, row.version, deadline));
     }
-    return sameLine(row.current, row.version);
+    return renderSameLine(row.current, row.version);
   });
-  return container(markup.join(''));
+  return createContainer(markup.join(''));
 }
 
 /**
- * Renders a document as JSON, for the preview of a version.
+ * Renders a document as JSON for the preview of a version.
  * @param {{ metadata?: object, data?: object }} json The document.
  * @returns {HTMLElement} The document.
  */
 export function renderDocument(json) {
-  return container(toLines(json).map((line) => renderLine(highlightLine(line))).join(''));
+  return createContainer(toLines(json).map((line) => renderLine(highlightLine(line))).join(''));
 }
