@@ -91,4 +91,13 @@ describe('prose-cleanup', () => {
     expect(editor.querySelector('span.icon')).to.not.exist;
     expect(p.textContent).to.equal('https://this.url.com/imageid/:aem-id:/image.jpg');
   });
+
+  it('converts an :icon: token separated from a URL by a non-breaking space', () => {
+    const editor = el('<p>https://example.com&nbsp;:arrow:</p>');
+
+    parseIcons(editor);
+
+    expect(editor.querySelector('span.icon.icon-arrow')).to.exist;
+    expect(editor.querySelector('p').textContent).to.equal('https://example.com\u00a0');
+  });
 });
