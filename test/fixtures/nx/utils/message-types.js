@@ -17,6 +17,7 @@ export const MESSAGE_TYPES = Object.freeze({
   HISTORY: 'history',
   NEW_VERSION: 'new-version',
   SELECTION_CHANGE: 'selection-change',
+  SCROLL_CHANGE: 'scroll-change',
   STORED_MARKS: 'stored-marks',
   PREVIEW: 'preview',
 
