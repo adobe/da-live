@@ -417,6 +417,29 @@ describe('ew-form-fields outline jumps', () => {
   });
 });
 
+describe('ew-form-fields pending input', () => {
+  it('applies pending typing at once, for one field or all of them', async () => {
+    const root = objectRoot([
+      { kind: 'string', pointer: '/data/a', label: 'A', value: '' },
+      { kind: 'string', pointer: '/data/b', label: 'B', value: '' },
+    ]);
+    const editor = await mountEditor(root);
+    const written = [];
+    editor.editor = { setField: (pointer, value) => written.push([pointer, value]) };
+    const [a, b] = root.children;
+    editor._onTextInput(a, { target: { value: 'one' } });
+    editor._onTextInput(b, { target: { value: 'two' } });
+
+    editor.flushPendingInput('/data/b');
+    expect(written).to.deep.equal([['/data/b', 'two']]);
+    editor.flushPendingInput('/data/b');
+    editor.flushPendingInput();
+    expect(written).to.deep.equal([['/data/b', 'two'], ['/data/a', 'one']]);
+    expect(editor._inputTimers.size).to.equal(0);
+    editor.remove();
+  });
+});
+
 describe('ew-form-fields schema issues', () => {
   async function issuesText(schemaIssues) {
     const el = await mountEditor(objectRoot([]));

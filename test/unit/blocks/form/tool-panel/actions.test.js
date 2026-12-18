@@ -92,4 +92,16 @@ describe('createFormActions', () => {
       .to.deep.equal({ ok: false, error: 'invalid' });
     expect(onWrite.called).to.equal(false);
   });
+
+  it('applies the pending typing before the shared host navigates', () => {
+    const flush = sinon.spy();
+    unsubscribe = formEvents.flushRequest.subscribe(flush);
+    const actions = createFormActions({ path: 'forms/roast' });
+    const port = { postMessage: sinon.spy() };
+
+    expect(actions.onMessage({ action: 'setHash', details: '#/org/site/other' }, port)).to.equal(false);
+    expect(actions.onMessage({ action: 'setHref', details: 'https://da.live/' }, port)).to.equal(false);
+    expect(flush.calledTwice).to.equal(true);
+    expect(port.postMessage.called).to.equal(false);
+  });
 });

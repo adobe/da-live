@@ -268,6 +268,9 @@ class Form extends LitElement {
   /** Stops the subscription to the value writes of extensions. */
   _unsubscribeValue = null;
 
+  /** Stops the subscription to the flush requests of extensions. */
+  _unsubscribeFlush = null;
+
   /** Stops the subscription to view requests of the header. */
   _unsubscribeView = null;
 
@@ -370,12 +373,21 @@ class Form extends LitElement {
     answer({ ok: true, document: this._editor.getState().document });
   };
 
+  /**
+   * Applies the author's pending typing to the document, so it is saved before the form loads
+   * another document or the page leaves.
+   */
+  _flushInput = () => {
+    this.shadowRoot?.querySelector('ew-form-fields')?.flushPendingInput?.();
+  };
+
   /** Adopts the form stylesheet once the shadow root exists. */
   connectedCallback() {
     super.connectedCallback();
     this.shadowRoot.adoptedStyleSheets = [style];
     this._unsubscribeJump = formEvents.jumpRequest.subscribe(this._onJumpRequest);
     this._unsubscribeValue = formEvents.valueRequest.subscribe(this._onValueRequest);
+    this._unsubscribeFlush = formEvents.flushRequest.subscribe(this._flushInput);
     this._unsubscribeView = formEvents.viewRequest.subscribe(this._onViewRequest);
   }
 
@@ -387,6 +399,8 @@ class Form extends LitElement {
     this._unsubscribeJump = null;
     this._unsubscribeValue?.();
     this._unsubscribeValue = null;
+    this._unsubscribeFlush?.();
+    this._unsubscribeFlush = null;
     this._unsubscribeView?.();
     this._unsubscribeView = null;
     this._persistence?.detach();
@@ -513,6 +527,8 @@ class Form extends LitElement {
    * @returns {Promise<void>} Settles once the document and its asset sources are loaded.
    */
   async _loadContext() {
+    // The fields still hold the previous document's engine, so its typing saves there.
+    this._flushInput();
     this._loadVersion += 1;
     const version = this._loadVersion;
     this._pendingSchemaId = '';

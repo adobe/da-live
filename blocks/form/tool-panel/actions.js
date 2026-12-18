@@ -21,6 +21,10 @@ const isDataPointer = (pointer) => typeof pointer === 'string'
  *   `readonly`, `invalid` (a value the field can't hold) and `conflict`, with the current
  *   `value`, when `expected` differs from it.
  *
+ * Before the shared `setHash` and `setHref`, the author's pending typing is applied, so its save
+ * starts before the editor loads another document. A `setHref` that leaves the page can still
+ * cancel that save.
+ *
  * @param {object} opts
  * @param {string} [opts.path] the document path, without the org and site
  * @param {(document: object) => void} [opts.onWrite] called with the document after a write
@@ -69,6 +73,11 @@ export function createFormActions({ path, onWrite } = {}) {
   const handlers = { setSelection, setValue };
 
   const onMessage = (data, port) => {
+    // The shared host navigates; the author's pending typing is applied first so it saves.
+    if (data?.action === 'setHash' || data?.action === 'setHref') {
+      formEvents.flushRequest.emit();
+      return false;
+    }
     const handler = handlers[data?.action];
     if (!handler) return false;
     const result = handler(data.details);

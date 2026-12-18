@@ -32,6 +32,8 @@ export const formEvents = Object.freeze({
    * `conflict`.
    */
   valueRequest: createChannel(),
+  /** Applies the author's pending typing now, before an extension navigates away. */
+  flushRequest: createChannel(),
   /** The engine state, or null without a document. */
   formState: createChannel({ replay: true }),
   /** The current selection and where it came from. */

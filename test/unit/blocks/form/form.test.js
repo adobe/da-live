@@ -460,6 +460,28 @@ describe('ew-form-editor', () => {
       expect(fields._inputTimers.size).to.equal(0);
     });
 
+    it('saves the author\'s pending typing before an extension navigates or another document loads', async () => {
+      const form = await mountReady();
+      const notify = sinon.spy();
+      form._persistence = { notify, detach() {} };
+      form._editor = createEngine({ schema: demoSchema, document: validDoc({ name: 'Ada' }), onChange: form._onChange });
+      await form.updateComplete;
+      const fields = form.shadowRoot.querySelector('ew-form-fields');
+      const engine = form._editor;
+      const type = (value) => fields._onTextInput(engine.getState().model.byPointer['/data/name'], { target: { value } });
+
+      type('Typed');
+      formEvents.flushRequest.emit();
+      expect(engine.getState().document.data.name).to.equal('Typed');
+      expect(notify.calledOnce).to.equal(true);
+
+      type('Again');
+      form.ctx = null;
+      await Object.getPrototypeOf(form)._loadContext.call(form);
+      expect(engine.getState().document.data.name).to.equal('Again');
+      expect(notify.calledTwice).to.equal(true);
+    });
+
     it('is not-open without a ready document', async () => {
       const form = makeForm();
       form._context = { status: 'loading', schemas: {} };
