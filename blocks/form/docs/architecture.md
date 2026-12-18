@@ -152,7 +152,7 @@ The Versions view is the version history canvas uses. [`ew-canvas-versions`](../
 
 - A version is read from its stored source, JSON on a Helix 6 site and HTML otherwise, into a document, `{ metadata, data }`.
 - [`form-version-diff.js`](../tool-panel/versions/form-version-diff.js) compares the current document and the version as pretty-printed JSON. It diffs them line by line with [jsdiff](https://github.com/kpdecker/jsdiff) (`deps/diff`), and each line is one row of the popover's side-by-side view. Changed lines are paired and word diffed. Keys in another order, and a comma that only follows the last item, do not count as changes. Values, including rich-text markup, are shown as escaped JSON text, highlighted with the form's Prism theme like the JSON preview. Both documents are compared in their stored shape, without empty values and, for HTML, as read back from HTML, so only content differences show.
-- A restore sends the version on `restoreRequest`, unless another document was opened while the version loaded. When the form cannot save it, `restore` returns false and the panel shows an error. The editor holds saving on change (`persistence.pause()`), saves the version, and only then starts editing it. When the save fails, it keeps the current document and saves the changes made meanwhile (`persistence.resume()`).
+- A restore sends the version on `restoreRequest`, unless another document opened while the version loaded. If the form cannot save the version, `restore` returns false and the panel shows an error. `persistence.replace(state)` waits for any save in flight, saves the version, detaches on success, and resumes held changes on failure. Only after a successful save does the form start to edit the restored version.
 
 The form has no permission information, so `canWrite` is true while the open document is ready to edit (context status `ready`).
 
@@ -214,7 +214,7 @@ The editor shows a dialog only for schema issues that are errors. An issue witho
 
 ## 7. Persistence — owned by the form block
 
-The SDK engine is a pure state machine; it does not persist. The form block owns persistence entirely via [`utils/persistence.js`](../utils/persistence.js), which exposes a `notify()` method that the shell's `onChange` handler calls. When a mutation has actually changed the document, the persistence serializes and POSTs to DA. Single-flight with re-queue prevents out-of-order overwrites. `pause()` and `resume()` hold saving while a version restore writes the document.
+The SDK engine is a pure state machine; it does not persist. The form block owns persistence entirely via [`utils/persistence.js`](../utils/persistence.js), which exposes a `notify()` method that the shell's `onChange` handler calls. When a mutation has actually changed the document, the persistence serializes and POSTs to DA. Single-flight with re-queue prevents out-of-order overwrites. `replace(state)` writes a restored version inside the same single-flight loop.
 
 Wiring (in `editor.js`):
 

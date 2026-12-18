@@ -4,7 +4,7 @@ import { createEngine } from '../../deps/da-sc-sdk/dist/index.js';
 import { getNx2 } from '../../scripts/utils.js';
 import { loadAssetSetup } from './assets/setup.js';
 import { loadFormContext } from './utils/context.js';
-import { checkHelix6, saveSource } from './utils/da-api.js';
+import { checkHelix6 } from './utils/da-api.js';
 import { syncDeliveryUrlMetas } from './utils/delivery-metas.js';
 import { attachPersistence, htmlSerializer, serializeJson } from './utils/persistence.js';
 import { loadPreviewOrigin } from './utils/preview.js';
@@ -251,46 +251,28 @@ class Form extends LitElement {
   }
 
   /**
-   * Replaces the document with a version. The version is saved first, with saving on
-   * change held meanwhile, and only then edited, so the form never shows a version that
-   * was not stored. When the version cannot be saved, the form keeps the current document
-   * and saves the changes made meanwhile.
+   * Replaces the document with a version. Persistence saves the version first, and only
+   * then the form starts to edit it, so the form never shows a version that was not
+   * stored. If saving fails, the form keeps the current document and saves any changes
+   * made meanwhile.
    * @param {{ metadata?: object, data?: object }} json The version.
-   * @returns {Promise<boolean>} Whether the version was saved and is being edited.
+   * @returns {Promise<boolean>} Whether the version was saved and is now open for editing.
    */
   async _restore(json) {
     const schemaName = json?.metadata?.schemaName;
     const schema = this._context?.schemas?.[schemaName];
-    const path = this._details?.fullpath;
     const persistence = this._persistence;
-    if (this._context?.status !== 'ready' || !schema || !path || !persistence) {
+    if (this._context?.status !== 'ready' || !schema || !persistence) {
       return false;
     }
 
-    const version = this._loadVersion;
-    const serialize = this._serializer();
-    await persistence.pause();
-    // Another document opened while the pending save finished: the version is not its.
-    if (version !== this._loadVersion || persistence !== this._persistence) {
-      return false;
-    }
-    let result;
-    try {
-      const state = createEngine({ schema, document: json }).getState();
-      const { body, error } = serialize(state);
-      result = error ? { error } : await saveSource({ path, body });
-    } catch (error) {
-      result = { error };
-    }
-    if (version !== this._loadVersion || persistence !== this._persistence) {
-      return false;
-    }
-    if (!result.ok) {
-      persistence.resume();
+    const loadGeneration = this._loadVersion;
+    const state = createEngine({ schema, document: json }).getState();
+    const saved = await persistence.replace(state);
+    if (!saved || loadGeneration !== this._loadVersion || persistence !== this._persistence) {
       return false;
     }
 
-    persistence.detach();
     this._context = {
       ...this._context,
       schemaName,
