@@ -6,12 +6,16 @@ let prismLoading;
  * @returns {Promise<object>} Prism.
  */
 export async function loadPrism() {
-  if (window.Prism) return window.Prism;
+  if (window.Prism?.languages?.json) return window.Prism;
   if (!prismLoading) {
     prismLoading = (async () => {
-      await import('../deps/prism.js');
-      await import('../deps/prism-json.min.js');
-      return window.Prism;
+      try {
+        await import('../deps/prism.js');
+        await import('../deps/prism-json.min.js');
+        return window.Prism;
+      } finally {
+        prismLoading = undefined;
+      }
     })();
   }
   return prismLoading;

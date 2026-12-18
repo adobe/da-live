@@ -9,7 +9,7 @@ import { formEvents } from '../../../../blocks/form/events.js';
 // so the render smoke tests stay light and don't starve other test files that
 // share the browser session. Safe to set at module load — preview only calls
 // loadPrism() when it actually paints (on mount), not at import time.
-window.Prism = window.Prism ?? { highlightElement() {} };
+window.Prism = window.Prism ?? { highlightElement() {}, languages: { json: {} } };
 
 const demoSchema = {
   type: 'object',
