@@ -40,7 +40,9 @@ function makeSave() {
   return {
     save,
     calls,
-    release: (i = calls.length - 1) => resolvers[i].resolve(),
+    release: (callIndex = calls.length - 1, result = { ok: true }) => {
+      resolvers[callIndex].resolve(result);
+    },
     fail: (i = calls.length - 1, err = new Error('boom')) => resolvers[i].reject(err),
     settledCount: () => resolvers.length,
   };
@@ -145,6 +147,251 @@ describe('attachPersistence', () => {
     // Only the in-flight save settles; no re-iteration because the detached
     // notify never set `pending`.
     expect(calls).to.have.lengthOf(1);
+  });
+
+  it('replace() holds saving the replacement state while an autosave is in flight', async () => {
+    const editor = makeEditor();
+    const { save, calls } = makeSave();
+    const persistence = attachPersistence(editor, { path: '/x', save });
+    const replacementState = { document: { metadata: { schemaName: 'demo' }, data: { restored: 'v1' } } };
+    editor.setValues({ a: 1 });
+    persistence.notify();
+    editor.setValues({ a: 2 });
+    persistence.notify();
+
+    persistence.replace(replacementState);
+    await tick();
+
+    expect(calls).to.have.lengthOf(1);
+    persistence.detach();
+  });
+
+  it('replace() saves the replacement state once the in-flight autosave settles', async () => {
+    const editor = makeEditor();
+    const { save, calls, release } = makeSave();
+    const persistence = attachPersistence(editor, { path: '/x', save });
+    const replacementState = { document: { metadata: { schemaName: 'demo' }, data: { restored: 'v1' } } };
+    editor.setValues({ a: 1 });
+    persistence.notify();
+    editor.setValues({ a: 2 });
+    persistence.notify();
+    const replacing = persistence.replace(replacementState);
+    await tick();
+
+    release(0);
+    await tick();
+    release(1);
+
+    expect(await replacing).to.be.true;
+    expect(calls).to.have.lengthOf(2);
+    expect(calls[1].body).to.include('v1');
+  });
+
+  it('replace() detaches on success so later edits are not saved', async () => {
+    const editor = makeEditor();
+    const { save, calls, release } = makeSave();
+    const persistence = attachPersistence(editor, { path: '/x', save });
+    const replacementState = { document: { metadata: { schemaName: 'demo' }, data: { restored: 'v1' } } };
+    const replacing = persistence.replace(replacementState);
+    await tick();
+    release(0);
+    await replacing;
+
+    editor.setValues({ a: 3 });
+    persistence.notify();
+    await tick();
+
+    expect(calls).to.have.lengthOf(1);
+  });
+
+  it('replace() rejects a concurrent replace call while one is in flight', async () => {
+    const editor = makeEditor();
+    const { save, calls, release } = makeSave();
+    const persistence = attachPersistence(editor, { path: '/x', save });
+    const firstState = { document: { metadata: { schemaName: 'demo' }, data: { version: 'first' } } };
+    const secondState = { document: { metadata: { schemaName: 'demo' }, data: { version: 'second' } } };
+
+    const firstReplace = persistence.replace(firstState);
+    const secondReplace = persistence.replace(secondState);
+    await tick();
+
+    expect(await secondReplace).to.be.false;
+    expect(calls).to.have.lengthOf(1);
+    release(0);
+    expect(await firstReplace).to.be.true;
+  });
+
+  it('replace() resumes held edits when saving the replacement state fails', async () => {
+    const editor = makeEditor();
+    const { save, calls, release } = makeSave();
+    const persistence = attachPersistence(editor, { path: '/x', save });
+    const replacementState = { document: { metadata: { schemaName: 'demo' }, data: { restored: 'v1' } } };
+
+    const replacing = persistence.replace(replacementState);
+    await tick();
+    editor.setValues({ kept: 'draft' });
+    persistence.notify();
+    await tick();
+    expect(calls).to.have.lengthOf(1);
+
+    release(0, { error: 'Failed' });
+    expect(await replacing).to.be.false;
+    await tick();
+
+    expect(calls).to.have.lengthOf(2);
+    expect(calls[1].body).to.include('draft');
+    release(1);
+    persistence.detach();
+  });
+
+  it('replace() resumes held edits when serializing the replacement state throws', async () => {
+    const editor = makeEditor();
+    const { save, calls, release } = makeSave();
+    const serialize = (state) => {
+      if (state.document.data.bad) {
+        throw new Error('Cannot serialize');
+      }
+      return { body: JSON.stringify(state.document) };
+    };
+    const persistence = attachPersistence(editor, { path: '/x', serialize, save });
+
+    editor.setValues({ a: 1 });
+    persistence.notify();
+    await tick();
+    const replacing = persistence.replace({ document: { metadata: { schemaName: 'demo' }, data: { bad: true } } });
+    editor.setValues({ kept: 'after' });
+    persistence.notify();
+    release(0);
+
+    expect(await replacing).to.be.false;
+    await tick();
+    expect(calls).to.have.lengthOf(2);
+    expect(calls[1].body).to.include('after');
+    release(1);
+    persistence.detach();
+  });
+
+  it('replace() skips saving when detached while waiting for the save in flight', async () => {
+    const editor = makeEditor();
+    const { save, calls, release } = makeSave();
+    const persistence = attachPersistence(editor, { path: '/x', save });
+    const replacementState = { document: { metadata: { schemaName: 'demo' }, data: { restored: 'v1' } } };
+
+    editor.setValues({ a: 1 });
+    persistence.notify();
+    await tick();
+    const replacing = persistence.replace(replacementState);
+    persistence.detach();
+    release(0);
+
+    expect(await replacing).to.be.false;
+    expect(calls).to.have.lengthOf(1);
+  });
+
+  it('replace() resumes held edits when serializing the replacement state returns an error', async () => {
+    const editor = makeEditor();
+    const { save, calls, release } = makeSave();
+    const serialize = (state) => {
+      if (state.document.data.invalid) {
+        return { error: 'Invalid document' };
+      }
+      return { body: JSON.stringify(state.document) };
+    };
+    const persistence = attachPersistence(editor, { path: '/x', serialize, save });
+
+    editor.setValues({ a: 1 });
+    persistence.notify();
+    await tick();
+    const replacing = persistence.replace({ document: { metadata: { schemaName: 'demo' }, data: { invalid: true } } });
+    editor.setValues({ kept: 'draft' });
+    persistence.notify();
+    release(0);
+
+    expect(await replacing).to.be.false;
+    await tick();
+    expect(calls).to.have.lengthOf(2);
+    expect(calls[1].body).to.include('draft');
+    release(1);
+    persistence.detach();
+  });
+
+  it('replace() resumes held edits when save rejects', async () => {
+    const editor = makeEditor();
+    const { save, calls, fail, release } = makeSave();
+    const persistence = attachPersistence(editor, { path: '/x', save });
+    const replacementState = { document: { metadata: { schemaName: 'demo' }, data: { restored: 'v1' } } };
+
+    const replacing = persistence.replace(replacementState);
+    await tick();
+    editor.setValues({ kept: 'draft' });
+    persistence.notify();
+    fail(0);
+
+    expect(await replacing).to.be.false;
+    await tick();
+    expect(calls).to.have.lengthOf(2);
+    expect(calls[1].body).to.include('draft');
+    release(1);
+    persistence.detach();
+  });
+
+  it('replace() does not trigger an extra save on failure when no edits were held', async () => {
+    const editor = makeEditor();
+    const { save, calls, release } = makeSave();
+    const persistence = attachPersistence(editor, { path: '/x', save });
+    const replacementState = { document: { metadata: { schemaName: 'demo' }, data: { restored: 'v1' } } };
+
+    const replacing = persistence.replace(replacementState);
+    await tick();
+    release(0, { error: 'Failed' });
+
+    expect(await replacing).to.be.false;
+    await tick();
+    expect(calls).to.have.lengthOf(1);
+    persistence.detach();
+  });
+
+  it('replace() does not resume held edits when detached while the replacement save is in flight', async () => {
+    const editor = makeEditor();
+    const { save, calls, release } = makeSave();
+    const persistence = attachPersistence(editor, { path: '/x', save });
+    const replacementState = { document: { metadata: { schemaName: 'demo' }, data: { restored: 'v1' } } };
+
+    const replacing = persistence.replace(replacementState);
+    await tick();
+    editor.setValues({ kept: 'draft' });
+    persistence.notify();
+    persistence.detach();
+    release(0, { error: 'Failed' });
+
+    expect(await replacing).to.be.false;
+    await tick();
+    expect(calls).to.have.lengthOf(1);
+  });
+
+  it('replace() still succeeds after an earlier autosave serializer throws', async () => {
+    const editor = makeEditor();
+    const { save, calls, release } = makeSave();
+    let shouldThrow = true;
+    const serialize = (state) => {
+      if (shouldThrow) {
+        shouldThrow = false;
+        throw new Error('Serializer failed');
+      }
+      return { body: JSON.stringify(state.document) };
+    };
+    const persistence = attachPersistence(editor, { path: '/x', serialize, save });
+
+    editor.setValues({ broken: true });
+    persistence.notify();
+    await tick();
+    const replacing = persistence.replace({ document: { metadata: { schemaName: 'demo' }, data: { restored: 'v1' } } });
+    await tick();
+    release(0);
+
+    expect(await replacing).to.be.true;
+    expect(calls).to.have.lengthOf(1);
+    expect(calls[0].body).to.include('v1');
   });
 
   it('does not crash when save throws — and stops the loop instead of retrying forever', async () => {

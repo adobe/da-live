@@ -12,6 +12,10 @@
 //   persistence.notify();
 //   persistence.detach();   // on teardown
 //
+// `replace(state)` writes a restored version inside the same single-flight loop.
+// It waits for the save in flight, saves `state`, detaches on success, and
+// resumes held edits on failure.
+//
 // `serialize` and `save` are injectable so the call is testable in isolation.
 // `serialize` turns the editor state into the body of the source document: HTML
 // by default, see `htmlSerializer`, or JSON for a `.json` document (Helix 6),
@@ -30,7 +34,7 @@ import { saveSource } from './da-api.js';
  * @param {unknown} value A data value.
  * @returns {unknown} The value without its empty values, or undefined when it is empty.
  */
-function pruneEmpty(value) {
+export function pruneEmpty(value) {
   if (Array.isArray(value)) {
     const items = value.map(pruneEmpty).filter((item) => item !== undefined);
     return items.length ? items : undefined;
@@ -80,8 +84,9 @@ export function htmlSerializer(getConfig = () => undefined) {
  * @param {Function} [options.serialize] Turns the engine's state into the body of the
  *   source document, see `htmlSerializer` and `serializeJson`.
  * @param {Function} [options.save] Saves the body, see `saveSource`.
- * @returns {{ notify: () => void, detach: () => void }} Saves after a change, and stops
- *   saving.
+ * @returns {{ notify: () => void, detach: () => void,
+ *   replace: (state: object) => Promise<boolean> }} Saves after a change, stops saving, or
+ *   replaces the stored document with a new state.
  */
 export function attachPersistence(editor, {
   path,
@@ -90,25 +95,28 @@ export function attachPersistence(editor, {
 } = {}) {
   let inFlight = false;
   let pending = false;
+  let replacing = false;
+  let saving = Promise.resolve();
   let lastValues = editor.getState()?.document;
   let detached = false;
 
   /**
-   * Saves the latest document, one request at a time. A change during a save marks the
+   * Saves the latest document one request at a time. A change during a save marks the
    * document as pending, so the loop saves again with the latest document once the
    * current save settles. A conversion or save error ends the loop until the next change.
-   * @returns {Promise<void>} Settles once no save is in flight.
+   * A replace call ends the loop too and resumes any pending change if the replace fails.
    */
-  async function persist() {
-    if (inFlight) {
-      pending = true;
-      return;
-    }
-    inFlight = true;
+  async function loop() {
     try {
       do {
         pending = false;
-        const { body, error } = serialize(editor.getState());
+        let body;
+        let error;
+        try {
+          ({ body, error } = serialize(editor.getState()));
+        } catch {
+          return;
+        }
         if (error) {
           return;
         }
@@ -118,10 +126,20 @@ export function attachPersistence(editor, {
         } catch {
           return;
         }
-      } while (pending);
+      } while (pending && !replacing && !detached);
     } finally {
       inFlight = false;
     }
+  }
+
+  /** Saves now, or once the save in flight settles. */
+  function persist() {
+    if (inFlight) {
+      pending = true;
+      return;
+    }
+    inFlight = true;
+    saving = loop();
   }
 
   return {
@@ -141,11 +159,57 @@ export function attachPersistence(editor, {
       }
 
       lastValues = next;
+      if (replacing) {
+        pending = true;
+        return;
+      }
       persist();
     },
     /** Stops saving, so later changes are ignored. */
     detach: () => {
       detached = true;
+    },
+    /**
+     * Writes a replacement state, such as a restored version, inside the single-flight
+     * sequence. Rejects concurrent or detached calls, detaches on success, and resumes
+     * held edits if serialization or saving fails.
+     * @param {object} state The replacement engine state.
+     * @returns {Promise<boolean>} True if the replacement state was saved.
+     */
+    replace: async (state) => {
+      if (detached || replacing) {
+        return false;
+      }
+
+      replacing = true;
+      let saved = false;
+      try {
+        await saving;
+        if (detached) {
+          return false;
+        }
+
+        let result;
+        try {
+          const { body, error } = serialize(state);
+          result = error ? { error } : await save({ path, body });
+        } catch (error) {
+          result = { error };
+        }
+
+        if (detached || !result?.ok) {
+          return false;
+        }
+
+        detached = true;
+        saved = true;
+        return true;
+      } finally {
+        replacing = false;
+        if (!saved && !detached && pending) {
+          persist();
+        }
+      }
     },
   };
 }

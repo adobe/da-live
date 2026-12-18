@@ -8,6 +8,7 @@ import { checkHelix6 } from './utils/da-api.js';
 import { syncDeliveryUrlMetas } from './utils/delivery-metas.js';
 import { attachPersistence, htmlSerializer, serializeJson } from './utils/persistence.js';
 import { loadPreviewOrigin } from './utils/preview.js';
+import { loadSchemaByName } from './utils/schemas.js';
 import { detailsFromContext } from './utils/source.js';
 import { addRecentFile } from '../shared/recent-files.js';
 import { isJsonPreviewEnabled } from './utils/config.js';
@@ -116,6 +117,9 @@ class Form extends LitElement {
   /** Stops the subscription to jump requests of the outline. */
   _unsubscribeJump = null;
 
+  /** Stops the subscription to restore requests of the version history. */
+  _unsubscribeRestore = null;
+
   /**
    * Re-renders on every engine state change. The engine has a single onChange slot, used
    * here for Lit reactivity, so the notification is forwarded to the persistence, which
@@ -155,6 +159,9 @@ class Form extends LitElement {
     this._unsubscribeJump = formEvents.jumpRequest.subscribe(({ pointer }) => {
       this._onSelect(pointer, NAV_ORIGIN.OUTLINE);
     });
+    this._unsubscribeRestore = formEvents.restoreRequest.subscribe(({ json, resolve }) => {
+      this._restore(json).then(resolve, () => resolve(false));
+    });
   }
 
   /** Stops routing and saving when the form leaves the page. */
@@ -163,10 +170,13 @@ class Form extends LitElement {
     this._unsubscribe = null;
     this._unsubscribeJump?.();
     this._unsubscribeJump = null;
+    this._unsubscribeRestore?.();
+    this._unsubscribeRestore = null;
     this._persistence?.detach();
     this._persistence = null;
     syncDeliveryUrlMetas(false);
     formEvents.formState.emit(null);
+    formEvents.documentState.emit(null);
     super.disconnectedCallback();
   }
 
@@ -186,7 +196,7 @@ class Form extends LitElement {
 
   /**
    * Loads the document whenever the editor context changes and broadcasts the state and
-   * selection to the outline.
+   * selection to the outline, and the document to the version history.
    * @param {Map<string, unknown>} changedProperties The properties that changed, with their
    *   previous values.
    */
@@ -201,6 +211,24 @@ class Form extends LitElement {
     if (changedProperties.has('_navigation')) {
       formEvents.selectionState.emit(this._navigation);
     }
+    if (changedProperties.has('_context')) {
+      const path = this._details?.fullpath;
+      formEvents.documentState.emit(path
+        ? { path, canWrite: this._context?.status === 'ready' }
+        : null);
+    }
+  }
+
+  /**
+   * Turns the engine's state into the body of the source document: JSON on a Helix 6 site,
+   * HTML otherwise. The writer config is read on every save, because it loads after the
+   * form starts.
+   * @returns {Function} The serializer, see `attachPersistence`.
+   */
+  _createSerializer() {
+    return this._details?.hlx6
+      ? serializeJson
+      : htmlSerializer(() => this._writerConfig);
   }
 
   /**
@@ -216,14 +244,77 @@ class Form extends LitElement {
     // do not save. Empty rows do not count toward minItems and are pruned on save.
     this._seedRequiredArrays();
     this._state = this._editor.getState();
-    // The writer config is read on every save, because it loads after the form starts.
     this._persistence = attachPersistence(this._editor, {
       path: this._details?.fullpath,
-      serialize: this._details?.hlx6
-        ? serializeJson
-        : htmlSerializer(() => this._writerConfig),
+      serialize: this._createSerializer(),
     });
     this._navigation = { pointer: DATA_POINTER, origin: null, seq: 0 };
+  }
+
+  /**
+   * Resolves the schema of a version from the loaded context cache or from the site.
+   * @param {string} schemaName The schema name from the version metadata.
+   * @returns {Promise<object|undefined>} The schema, or undefined when unavailable.
+   */
+  async _resolveRestoreSchema(schemaName) {
+    const schemas = this._context?.schemas;
+    if (schemas && Object.hasOwn(schemas, schemaName)) {
+      return schemas[schemaName];
+    }
+    const { owner, repo } = this._details ?? {};
+    if (!owner || !repo) {
+      return undefined;
+    }
+    const { schema } = await loadSchemaByName({ owner, repo, name: schemaName });
+    return schema;
+  }
+
+  /**
+   * Replaces the document with a version. Persistence saves the version first, and only
+   * then the form starts to edit it, so the form never shows a version that was not
+   * stored. If saving fails, the form keeps the current document and saves any changes
+   * made meanwhile.
+   * @param {{ metadata?: object, data?: object }} json The version.
+   * @returns {Promise<boolean>} Whether the version was saved and is now open for editing.
+   */
+  async _restore(json) {
+    const schemaName = json?.metadata?.schemaName;
+    const persistence = this._persistence;
+    if (
+      this._context?.status !== 'ready'
+      || typeof schemaName !== 'string'
+      || !schemaName
+      || !persistence
+    ) {
+      return false;
+    }
+
+    const loadGeneration = this._loadVersion;
+    const schema = await this._resolveRestoreSchema(schemaName);
+    if (
+      !schema
+      || loadGeneration !== this._loadVersion
+      || persistence !== this._persistence
+      || this._context?.status !== 'ready'
+    ) {
+      return false;
+    }
+
+    const state = createEngine({ schema, document: json }).getState();
+    const saved = await persistence.replace(state);
+    if (!saved || loadGeneration !== this._loadVersion || persistence !== this._persistence) {
+      return false;
+    }
+
+    this._context = {
+      ...this._context,
+      schemas: { ...this._context.schemas, [schemaName]: schema },
+      schemaName,
+      schema,
+      json,
+    };
+    this._start({ schema, json });
+    return true;
   }
 
   /**
