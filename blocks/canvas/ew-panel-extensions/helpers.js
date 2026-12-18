@@ -11,6 +11,7 @@ import { getCanvasBranch } from '../utils/branch.js';
 import { htmlToProse } from '../../edit/utils/helpers.js';
 import { getExtensionsBridge } from '../editor-utils/extensions-bridge.js';
 import { getBlockPositions } from '../editor-utils/blocks.js';
+import { createVersionHistoryView } from '../../shared/version/version-history-view.js';
 import {
   getCommentsBridge,
   formatCommentsViewLabel,
@@ -189,6 +190,13 @@ function resolveLibraryImages(element, path, context, { variant = false, direct 
         const prefix = `/${details.org}/${details.site}`;
         const imagePath = src.startsWith(`${prefix}/`) ? src : `${prefix}${src}`;
         img.setAttribute('src', new URL(imagePath, base.origin).href);
+      } else if (contentRoot && src.startsWith('./media_')) {
+        // hlx6 media bus src is site-wide: keep it for same-site pastes, else use the source site
+        const sameSite = context?.org?.toLowerCase() === details.org.toLowerCase()
+          && context?.site?.toLowerCase() === details.site.toLowerCase();
+        if (!sameSite) {
+          img.setAttribute('src', `https://${details.branch}--${details.site}--${details.org}.aem.page/${src.slice(2)}`);
+        }
       } else {
         const rootMedia = !isDaSource && (isAemSource || proxied)
           && (variant ? src.startsWith('./') : /^\.\/media_[^/?#]+(?:[?#].*)?$/.test(src));
@@ -882,17 +890,9 @@ function createFileExplorerView() {
   };
 }
 
-function createVersioningView() {
-  return {
-    id: 'versions',
-    label: 'Versions',
-    section: 'Editor',
-    firstParty: true,
-    load: async () => {
-      await import('../ew-canvas-versions/ew-canvas-versions.js');
-      return document.createElement('ew-canvas-versions');
-    },
-  };
+async function loadCanvasVersionAdapter() {
+  const { canvasVersionAdapter } = await import('../ew-canvas-versions/canvas-version-adapter.js');
+  return canvasVersionAdapter;
 }
 
 export function createPreflightView() {
@@ -1051,7 +1051,7 @@ export async function getCanvasToolPanelViews({ org, site }) {
     createOutlineView(),
     createMetadataView(),
     createFileExplorerView(),
-    createVersioningView(),
+    createVersionHistoryView({ loadAdapter: loadCanvasVersionAdapter }),
     createCommentsView(),
     createPreflightView(),
     ...library.map((ext) => extensionToPanelView(ext, 'Library')),

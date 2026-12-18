@@ -1,6 +1,7 @@
 import { LitElement, html, nothing } from 'da-lit';
 import { getNx, getNx2, getNx2Api } from '../../../scripts/utils.js';
 import getSheet from '../../shared/sheet.js';
+import { canEditAccessPolicy } from '../../shared/utils.js';
 import {
   buildSlots, siteNames, parseMembers, addMembers, removeMember, scopeLabel, filterSlots,
   activeQuery, folderRulePath, parseFolderPath, parsePagePath, removeScope, hasPermissionsSheet,
@@ -113,7 +114,7 @@ class DaPermissions extends LitElement {
     this._rules = [];
     this._httpStatus = null;
     this._sites = [];
-    this._readOnly = false;
+    this._readOnly = true;
     this._busy = false;
     this._query = '';
     this._adding = null;
@@ -139,7 +140,7 @@ class DaPermissions extends LitElement {
     this._adding = null;
     this._confirmRemove = null;
     if (orgChanged) {
-      this._readOnly = false;
+      this._readOnly = true;
       this._busy = false;
       this._load();
     }
@@ -147,6 +148,7 @@ class DaPermissions extends LitElement {
 
   async _load() {
     const { org } = this;
+    this._readOnly = true;
     if (!org) {
       this._rules = [];
       this._sites = [];
@@ -154,9 +156,11 @@ class DaPermissions extends LitElement {
     }
     this._status = 'loading';
     const { source } = await getNx2Api();
-    const [configResult, list] = await Promise.all([
+    const [configResult, list, canEdit] = await Promise.all([
       loadOrgConfig(org),
       source.list({ org }).catch(() => ({})),
+      // DA permission rules are org-owned, including in the site-filtered view.
+      canEditAccessPolicy(org),
     ]);
     // The org changed again while this load was in flight — drop this result.
     if (this.org !== org) return;
@@ -164,6 +168,8 @@ class DaPermissions extends LitElement {
     this._rules = configResult.rules;
     this._httpStatus = configResult.httpStatus ?? null;
     this._sites = list.ok ? list.items.filter((item) => !item.ext).map((item) => item.name) : [];
+    this._accessOrg = org;
+    this._readOnly = !canEdit;
   }
 
   get _slots() {
@@ -179,7 +185,11 @@ class DaPermissions extends LitElement {
   }
 
   get _editable() {
-    return this._status === 'ok' && !this._readOnly;
+    return this._status === 'ok' && this._accessOrg === this.org && !this._readOnly;
+  }
+
+  get _canMutate() {
+    return this._editable && !this._busy;
   }
 
   _onFilterInput({ target }) {
@@ -187,6 +197,7 @@ class DaPermissions extends LitElement {
   }
 
   _onAddOpen({ detail }) {
+    if (!this._canMutate) return;
     this._adding = { path: detail.path, level: detail.level };
   }
 
@@ -195,6 +206,7 @@ class DaPermissions extends LitElement {
   }
 
   async _onAdd({ detail }) {
+    if (!this._canMutate) return;
     const { path, level, value } = detail;
     this._adding = null;
     const who = parseMembers(value);
@@ -215,6 +227,7 @@ class DaPermissions extends LitElement {
   }
 
   _onRemoveRequest({ detail }) {
+    if (!this._canMutate) return;
     this._confirmRemove = { path: detail.path, level: detail.level, who: detail.who };
   }
 
@@ -224,6 +237,7 @@ class DaPermissions extends LitElement {
 
   // Without `who`, removes all permissions of the scope.
   async _confirmRemoveNow() {
+    if (!this._canMutate || !this._confirmRemove) return;
     const { path, level, who } = this._confirmRemove;
     this._confirmRemove = null;
     const remove = who ? (config, p) => removeMember(config, p, level, who) : removeScope;
@@ -232,6 +246,7 @@ class DaPermissions extends LitElement {
 
   // Drop the result if the org changed mid-save; a site change still applies (rules are org-wide).
   async _mutate(mutateFn, path = null) {
+    if (!this._canMutate) return;
     const { org } = this;
     this._busy = true;
     const result = await mutatePermissions(org, mutateFn);
@@ -267,6 +282,7 @@ class DaPermissions extends LitElement {
   }
 
   async _onOpenPathDialog(kind) {
+    if (!this._canMutate) return;
     this._pathError = null;
     this._pathDialog = kind;
     await this.updateComplete;
@@ -275,6 +291,7 @@ class DaPermissions extends LitElement {
 
   _onPathSubmit(e) {
     e?.preventDefault();
+    if (!this._canMutate || !this._pathDialog) return;
     const kind = this._pathDialog;
     const input = this.shadowRoot.querySelector('.path-input');
     const result = kind === 'page' ? parsePagePath(input?.value) : parseFolderPath(input?.value);
@@ -370,7 +387,7 @@ class DaPermissions extends LitElement {
         </div>`;
     }
     if (this._status === 'no-access') {
-      return html`<p class="permissions-message">You don't have admin access to this org.</p>`;
+      return html`<p class="permissions-message">You don't have read access to this org's permissions configuration.</p>`;
     }
     if (this._status === 'error') {
       return html`<p class="permissions-message">Could not load permissions (${this._httpStatus}).</p>`;
@@ -410,7 +427,7 @@ class DaPermissions extends LitElement {
 
   _renderPathDialog() {
     const kind = this._pathDialog;
-    if (!kind) return nothing;
+    if (!kind || !this._editable) return nothing;
     const error = this._pathError;
     const { placeholder, hint } = PATH_KINDS.find((item) => item.value === kind);
     return html`
@@ -445,7 +462,7 @@ class DaPermissions extends LitElement {
   }
 
   _renderRemoveDialog() {
-    if (!this._confirmRemove) return nothing;
+    if (!this._confirmRemove || !this._editable) return nothing;
     const { path, level, who } = this._confirmRemove;
     const label = scopeLabel(path, this.site);
     const text = who

@@ -1,4 +1,5 @@
-import { getNx, getNx2Api, isValidSiteIdentifier } from '../../../../scripts/utils.js';
+import { getNx, getNx2Api } from '../../../../scripts/utils.js';
+import { isValidSiteIdentifier } from '../../../shared/site-origin.js';
 import { daFetch } from '../../../shared/utils.js';
 
 const { DA_ADMIN } = await import(`${getNx()}/utils/utils.js`);

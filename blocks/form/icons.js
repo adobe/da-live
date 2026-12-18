@@ -38,6 +38,10 @@ const FILES = {
   copy: 's2-icon-copy-20-n',
   copied: 's2-icon-checkmark-20-n',
   altText: 's2-icon-imagetext-20-n',
+  file: 's2-icon-file-20-n',
+  upload: 's2-icon-upload-20-n',
+  cloud: 's2-icon-cloud-20-n',
+  image: 's2-icon-image-20-n',
 };
 
 /** The loaded icon elements, by icon name. Icons that failed to load are left out. */

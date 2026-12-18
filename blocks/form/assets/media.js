@@ -4,6 +4,12 @@ const WEB_PROTOCOLS = ['http:', 'https:'];
 /** Finds where the path of a URL ends and its query or fragment starts. */
 const QUERY_OR_FRAGMENT = /[?#]/;
 
+/** Matches DA preview proxy domains replaced in user-facing URLs. */
+const PREVIEW_PROXY_DOMAIN = /\.(?:stage-)?preview\.da\.live$/;
+
+/** The EDS preview host suffix used for user-facing Media Bus URLs. */
+const AEM_PREVIEW_DOMAIN = '.aem.page';
+
 /**
  * Reads the lowercase extension of a file name.
  * @param {string} [fileName] The file name.
@@ -41,7 +47,8 @@ function lastPathSegment(href) {
 
 /**
  * Resolves the URL an image previews from. Media bus paths only load from the site's
- * preview origin.
+ * preview origin. The origin is known once the preview sign-in settled, so no image
+ * requests before then fail as unauthenticated.
  * @param {object} options The asset reference.
  * @param {string} options.href The stored asset URL.
  * @param {string} [options.previewOrigin] The site's preview origin.
@@ -49,7 +56,10 @@ function lastPathSegment(href) {
  *   or for a value that is no web URL.
  */
 function resolvePreviewHref({ href, previewOrigin }) {
-  const url = parseHref(href, previewOrigin ? `${previewOrigin}/` : undefined);
+  if (!previewOrigin) {
+    return undefined;
+  }
+  const url = parseHref(href, `${previewOrigin}/`);
   return WEB_PROTOCOLS.includes(url?.protocol) ? url.href : undefined;
 }
 
@@ -58,7 +68,10 @@ function resolvePreviewHref({ href, previewOrigin }) {
  * @param {string} href The URL.
  * @returns {string} The file name, or its encoded form when it cannot be decoded.
  */
-function fileNameFromHref(href) {
+export function fileNameFromHref(href) {
+  if (typeof href !== 'string' || !href) {
+    return '';
+  }
   const segment = lastPathSegment(href);
   try {
     return decodeURIComponent(segment);
@@ -88,11 +101,47 @@ export function describeAsset({ href, name, previewOrigin }) {
 }
 
 /**
+ * Maps a preview proxy origin to the site's public preview origin.
+ * @param {string} [previewOrigin] The site's preview origin.
+ * @returns {string|undefined} The public preview origin, or the input when not a proxy host.
+ */
+function toAemPageOrigin(previewOrigin) {
+  const url = parseHref(previewOrigin);
+  if (!url || !PREVIEW_PROXY_DOMAIN.test(url.hostname)) {
+    return previewOrigin;
+  }
+  return `${url.protocol}//${url.hostname.replace(PREVIEW_PROXY_DOMAIN, AEM_PREVIEW_DOMAIN)}`;
+}
+
+/**
+ * Resolves a stored asset URL to a usable web URL. Absolute web URLs do not change.
+ * Relative Media Bus paths resolve against the site's public preview origin without their
+ * URL fragment.
+ * @param {object} options The asset reference.
+ * @param {string} [options.href] The stored asset URL.
+ * @param {string} [options.previewOrigin] The site's preview origin.
+ * @returns {string} A usable web URL, or the stored `href` while the origin is unknown.
+ */
+export function resolveUsableHref({ href, previewOrigin }) {
+  if (!href) {
+    return '';
+  }
+  const resolvedHref = resolvePreviewHref({
+    href,
+    previewOrigin: toAemPageOrigin(previewOrigin),
+  });
+  if (!resolvedHref) {
+    return href;
+  }
+  return parseHref(href) ? href : resolvedHref.split('#')[0];
+}
+
+/**
  * Decodes a URL for display without throwing.
  * @param {string} href The URL.
  * @returns {string} The decoded URL, or the URL itself when it cannot be decoded.
  */
-function decodeForDisplay(href) {
+export function decodeHrefForDisplay(href) {
   try {
     return decodeURI(href);
   } catch {
@@ -108,7 +157,7 @@ function decodeForDisplay(href) {
  * @returns {{ base: string, stem: string, tail: string }} The decoded URL parts.
  */
 export function splitHrefForDisplay(href) {
-  const text = decodeForDisplay(href);
+  const text = decodeHrefForDisplay(href);
   const queryStart = text.search(QUERY_OR_FRAGMENT);
   const pathEnd = queryStart === -1 ? text.length : queryStart;
   const stemStart = text.lastIndexOf('/', pathEnd - 1) + 1;

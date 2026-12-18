@@ -1,6 +1,6 @@
 /* eslint-disable object-curly-newline */
 /* eslint-disable no-use-before-define */
-import { HLX_ADMIN, AEM_API, DA_ADMIN, ALLOWED_TOKEN, object2sheet } from './utils.js';
+import { HLX_ADMIN, AEM_API, DA_ADMIN, ALLOWED_TOKEN, object2sheet, sheet2object } from './utils.js';
 import { loadIms, handleSignIn } from './ims.js';
 
 export { AEM_API, loadIms, handleSignIn };
@@ -78,6 +78,16 @@ export const config = {
   }),
 
   save: withArgs(async ({ org, site, body }) => {
+    if (await isHlx6(org, site)) {
+      return daFetch({
+        url: `${AEM_API}/${org}/sites/${site}/config/editor/da.json`,
+        opts: {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify(sheet2object(JSON.parse(body))),
+        },
+      });
+    }
     const url = await getDaApiPath(CONFIG, org, site);
     const formData = new FormData();
     formData.append(CONFIG, body);
@@ -224,7 +234,10 @@ export const source = {
     }
     const nextToken = resp?.headers?.get?.('da-continuation-token') || null;
     const { permissions } = resp || {};
-    if (!resp?.ok) return { ok: false, items: [], continuationToken: nextToken, permissions };
+    if (!resp?.ok) {
+      const { status } = resp ?? {};
+      return { ok: false, items: [], continuationToken: nextToken, permissions, status };
+    }
     let raw;
     try {
       raw = await resp.json();

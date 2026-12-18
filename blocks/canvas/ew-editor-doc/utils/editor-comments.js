@@ -64,6 +64,7 @@ export function createEditorComments({ getView, getPort, getContainer }) {
   let controller = null;
   let gutterOff = null;
   let bridgeOff = null;
+  let syncedOff = null;
 
   return {
     get controller() { return controller; },
@@ -81,22 +82,23 @@ export function createEditorComments({ getView, getPort, getContainer }) {
 
     loadStore(wsProvider) {
       if (!store) return;
+      const target = store;
+      let started = false;
       const doLoad = () => {
-        store.load().catch((err) => {
+        // Changes sent while the connection was down are lost, so a reconnect reloads them all.
+        const run = started ? target.refresh() : target.load();
+        started = true;
+        run.catch((err) => {
           // eslint-disable-next-line no-console
           console.warn('[comments] store load failed', err);
         });
       };
-      if (wsProvider.synced) {
-        doLoad();
-        return;
-      }
+      if (wsProvider.synced) doLoad();
       const onSynced = (isSynced) => {
-        if (!isSynced) return;
-        wsProvider.off('synced', onSynced);
-        doLoad();
+        if (isSynced) doLoad();
       };
       wsProvider.on('synced', onSynced);
+      syncedOff = () => wsProvider.off('synced', onSynced);
     },
 
     setupGutter() {
@@ -113,6 +115,8 @@ export function createEditorComments({ getView, getPort, getContainer }) {
     },
 
     teardown() {
+      syncedOff?.();
+      syncedOff = null;
       gutterOff?.();
       gutterOff = null;
       bridgeOff?.();

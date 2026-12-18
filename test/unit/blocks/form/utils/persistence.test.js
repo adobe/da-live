@@ -1,7 +1,7 @@
 import { expect } from '@esm-bundle/chai';
 import '../../../setup-nx.js';
-import { attachPersistence } from '../../../../../blocks/form/utils/persistence.js';
-import { createEngine } from '../../../../../deps/da-sc-sdk/dist/index.js';
+import { attachPersistence, htmlSerializer, serializeJson } from '../../../../../blocks/form/utils/persistence.js';
+import { convertHtmlToJson, convertJsonToHtml, createEngine } from '../../../../../deps/da-sc-sdk/dist/index.js';
 import { IMAGE_URL } from '../helpers/sdk-types.js';
 
 // Minimal editor stub. `setValues(next, model)` simulates a real mutation by
@@ -29,12 +29,12 @@ function makeEditor(initial = {}) {
 }
 
 // A controllable save stub. Returns a Promise that resolves only when the
-// test calls `release(callIndex)`. Tracks every (path, html) call.
+// test calls `release(callIndex)`. Tracks every (path, body) call.
 function makeSave() {
   const calls = [];
   const resolvers = [];
-  const save = ({ path, html }) => new Promise((resolve, reject) => {
-    calls.push({ path, html });
+  const save = ({ path, body }) => new Promise((resolve, reject) => {
+    calls.push({ path, body });
     resolvers.push({ resolve, reject });
   });
   return {
@@ -52,28 +52,28 @@ describe('attachPersistence', () => {
   it('does not save when notify() is called with no mutation (same values reference)', async () => {
     const editor = makeEditor();
     const { save, calls } = makeSave();
-    const p = attachPersistence(editor, { path: '/x', save });
+    const persistence = attachPersistence(editor, { path: '/x', save });
 
-    p.notify();
-    p.notify();
+    persistence.notify();
+    persistence.notify();
     await tick();
     expect(calls).to.have.lengthOf(0);
-    p.detach();
+    persistence.detach();
   });
 
   it('saves once after a mutation', async () => {
     const editor = makeEditor();
     const { save, calls, release } = makeSave();
-    const p = attachPersistence(editor, { path: '/x', save });
+    const persistence = attachPersistence(editor, { path: '/x', save });
 
     editor.setValues({ a: 1 });
-    p.notify();
+    persistence.notify();
     await tick();
     expect(calls).to.have.lengthOf(1);
     expect(calls[0].path).to.equal('/x');
-    expect(calls[0].html).to.include('demo');
+    expect(calls[0].body).to.include('demo');
     release();
-    p.detach();
+    persistence.detach();
   });
 
   it('coalesces concurrent mutations during an in-flight save (single-flight + re-queue)', async () => {
@@ -82,17 +82,17 @@ describe('attachPersistence', () => {
     // the LATEST values. Prevents out-of-order overwrites on slow networks.
     const editor = makeEditor();
     const { save, calls, release } = makeSave();
-    const p = attachPersistence(editor, { path: '/x', save });
+    const persistence = attachPersistence(editor, { path: '/x', save });
 
     editor.setValues({ a: 1 });
-    p.notify(); // → save #1 starts (call 0)
+    persistence.notify(); // → save #1 starts (call 0)
     await tick();
     expect(calls).to.have.lengthOf(1);
 
     editor.setValues({ a: 2 });
-    p.notify(); // mid-flight: should NOT start save #2 yet
+    persistence.notify(); // mid-flight: should NOT start save #2 yet
     editor.setValues({ a: 3 });
-    p.notify(); // still mid-flight: still pending
+    persistence.notify(); // still mid-flight: still pending
     await tick();
     expect(calls).to.have.lengthOf(1); // still one — no concurrent save
 
@@ -101,28 +101,28 @@ describe('attachPersistence', () => {
     // After settle, the loop re-iterates because pending is true. The
     // second save reads the LATEST state — should serialize a:3, not a:2.
     expect(calls).to.have.lengthOf(2);
-    expect(calls[1].html).to.include('>3<'); // latest value present
-    expect(calls[1].html).to.not.include('>2<'); // intermediate never serialized
+    expect(calls[1].body).to.include('>3<'); // latest value present
+    expect(calls[1].body).to.not.include('>2<'); // intermediate never serialized
     release(1);
     await tick();
 
     // No further saves — pending was cleared at the second iteration.
     editor.setValues({ a: 4 });
-    p.notify();
+    persistence.notify();
     await tick();
     expect(calls).to.have.lengthOf(3); // third save fires fresh
     release(2);
-    p.detach();
+    persistence.detach();
   });
 
   it('detach() prevents subsequent saves', async () => {
     const editor = makeEditor();
     const { save, calls } = makeSave();
-    const p = attachPersistence(editor, { path: '/x', save });
+    const persistence = attachPersistence(editor, { path: '/x', save });
 
-    p.detach();
+    persistence.detach();
     editor.setValues({ a: 1 });
-    p.notify();
+    persistence.notify();
     await tick();
     expect(calls).to.have.lengthOf(0);
   });
@@ -130,16 +130,16 @@ describe('attachPersistence', () => {
   it('detach() mid-flight lets the current save settle without crashing', async () => {
     const editor = makeEditor();
     const { save, calls, release } = makeSave();
-    const p = attachPersistence(editor, { path: '/x', save });
+    const persistence = attachPersistence(editor, { path: '/x', save });
 
     editor.setValues({ a: 1 });
-    p.notify();
+    persistence.notify();
     await tick();
     expect(calls).to.have.lengthOf(1);
 
-    p.detach(); // detach while save in flight
+    persistence.detach(); // detach while save in flight
     editor.setValues({ a: 2 });
-    p.notify(); // ignored — detached
+    persistence.notify(); // ignored — detached
     release(0);
     await tick();
     // Only the in-flight save settles; no re-iteration because the detached
@@ -150,10 +150,10 @@ describe('attachPersistence', () => {
   it('does not crash when save throws — and stops the loop instead of retrying forever', async () => {
     const editor = makeEditor();
     const { save, calls, fail } = makeSave();
-    const p = attachPersistence(editor, { path: '/x', save });
+    const persistence = attachPersistence(editor, { path: '/x', save });
 
     editor.setValues({ a: 1 });
-    p.notify();
+    persistence.notify();
     await tick();
     expect(calls).to.have.lengthOf(1);
 
@@ -164,10 +164,10 @@ describe('attachPersistence', () => {
     expect(calls).to.have.lengthOf(1);
 
     editor.setValues({ a: 2 });
-    p.notify();
+    persistence.notify();
     await tick();
     expect(calls).to.have.lengthOf(2);
-    p.detach();
+    persistence.detach();
   });
 
   it('skips the save when convertJsonToHtml returns an error (no schemaName)', async () => {
@@ -182,19 +182,19 @@ describe('attachPersistence', () => {
       },
     };
     const { save, calls } = makeSave();
-    const p = attachPersistence(editor, { path: '/x', save });
+    const persistence = attachPersistence(editor, { path: '/x', save });
 
     editor.mutate({ a: 2 });
-    p.notify();
+    persistence.notify();
     await tick();
     expect(calls).to.have.lengthOf(0);
 
     // Mutating to a valid doc should now save normally.
     editor._state = { document: { metadata: { schemaName: 'demo' }, data: { a: 3 } } };
-    p.notify();
+    persistence.notify();
     await tick();
     expect(calls).to.have.lengthOf(1);
-    p.detach();
+    persistence.detach();
   });
 
   it('writes a rich-text value into a block of its own', async () => {
@@ -207,15 +207,15 @@ describe('attachPersistence', () => {
       document: { metadata: { schemaName: 'demo' }, data: {} },
     });
     const { save, calls, release } = makeSave();
-    const p = attachPersistence(editor, { path: '/x', save });
+    const persistence = attachPersistence(editor, { path: '/x', save });
 
     editor.setField('/data/body', '<p>Hello <strong>bold</strong></p>');
-    p.notify();
+    persistence.notify();
     await tick();
-    expect(calls[0].html).to.include('self://rich-text#body-1');
-    expect(calls[0].html).to.include('<p>Hello <strong>bold</strong></p>');
+    expect(calls[0].body).to.include('self://rich-text#body-1');
+    expect(calls[0].body).to.include('<p>Hello <strong>bold</strong></p>');
     release();
-    p.detach();
+    persistence.detach();
   });
 
   const assetSchema = {
@@ -233,20 +233,20 @@ describe('attachPersistence', () => {
     const data = { hero: { src: hero, alt: 'A hero' } };
     const editor = makeEditor();
     const { save, calls, release } = makeSave();
-    const p = attachPersistence(editor, { path: '/x', save });
+    const persistence = attachPersistence(editor, { path: '/x', save });
 
     editor.setValues(data);
-    p.notify();
+    persistence.notify();
     await tick();
-    expect(calls[0].html).to.not.include('<img');
+    expect(calls[0].body).to.not.include('<img');
     release();
     await tick();
 
     editor.setValues({ ...data }, modelFor(data));
-    p.notify();
+    persistence.notify();
     await tick();
-    expect(calls[1].html).to.include(`<img src="${hero}" alt="A hero">`);
-    p.detach();
+    expect(calls[1].body).to.include(`<img src="${hero}" alt="A hero">`);
+    persistence.detach();
   });
 
   it('reads the config on every save to write images from other hosts as links', async () => {
@@ -257,21 +257,107 @@ describe('attachPersistence', () => {
     const { save, calls, release } = makeSave();
     let asLinks = false;
     const getConfig = () => ({ externalImagesAsLinks: asLinks });
-    const p = attachPersistence(editor, { path: '/x', save, getConfig });
+    const persistence = attachPersistence(editor, { path: '/x', save, serialize: htmlSerializer(getConfig) });
 
     editor.setValues(data, modelFor(data));
-    p.notify();
+    persistence.notify();
     await tick();
-    expect(calls[0].html).to.include(`<img src="${aem}" alt="">`);
+    expect(calls[0].body).to.include(`<img src="${aem}" alt="">`);
     release();
     await tick();
 
     asLinks = true;
     editor.setValues({ ...data }, modelFor(data));
-    p.notify();
+    persistence.notify();
     await tick();
-    expect(calls[1].html).to.include(`<a href="${aem}">${aem}</a>`);
-    expect(calls[1].html).to.include(`<img src="${upload}" alt="">`);
-    p.detach();
+    expect(calls[1].body).to.include(`<a href="${aem}">${aem}</a>`);
+    expect(calls[1].body).to.include(`<img src="${upload}" alt="">`);
+    persistence.detach();
+  });
+
+  it('saves a .json document as is, { metadata, data }, without HTML', async () => {
+    const editor = makeEditor();
+    const calls = [];
+    const save = async (args) => { calls.push(args); };
+    const persistence = attachPersistence(editor, { path: '/x.json', serialize: serializeJson, save });
+
+    editor.setValues({ name: 'Mug' });
+    persistence.notify();
+    await tick();
+    expect(calls).to.deep.equal([{
+      path: '/x.json',
+      body: JSON.stringify({ metadata: { schemaName: 'demo' }, data: { name: 'Mug' } }),
+    }]);
+    persistence.detach();
+  });
+});
+
+describe('serializeJson', () => {
+  it('leaves out empty data values, as the HTML writer does', () => {
+    const document = {
+      metadata: { schemaName: 'demo', note: '' },
+      data: {
+        name: 'Mug',
+        blank: ' ',
+        none: null,
+        count: 0,
+        draft: false,
+        tags: ['', 'red', { label: '' }],
+        links: [{ label: '', url: '' }],
+        hero: { src: '', alt: 'A mug' },
+      },
+    };
+    expect(JSON.parse(serializeJson({ document }).body)).to.deep.equal({
+      metadata: { schemaName: 'demo', note: '' },
+      data: { name: 'Mug', count: 0, draft: false, tags: ['red'], hero: { alt: 'A mug' } },
+    });
+  });
+
+  it('keeps an empty data object for a document without values', () => {
+    const document = { metadata: { schemaName: 'demo' }, data: { rows: [{ label: '' }] } };
+    expect(JSON.parse(serializeJson({ document }).body)).to.deep.equal({ metadata: { schemaName: 'demo' }, data: {} });
+  });
+
+  it('saves the same data as a round trip through the SDK HTML writer', () => {
+    const link = { type: 'object', properties: { label: { type: 'string' }, url: { type: 'string' } } };
+    const strings = { type: 'array', items: { type: 'string' } };
+    const schema = {
+      type: 'object',
+      properties: {
+        name: { type: 'string' },
+        blank: { type: 'string' },
+        count: { type: 'number' },
+        draft: { type: 'boolean' },
+        day: { type: 'string', format: 'date' },
+        none: strings,
+        blanks: strings,
+        tags: strings,
+        empty: link,
+        half: link,
+        links: { type: 'array', items: link },
+        nested: { type: 'object', properties: { inner: link } },
+      },
+    };
+    const json = {
+      metadata: { schemaName: 'demo' },
+      data: {
+        name: 'Mug',
+        blank: ' ',
+        count: 0,
+        draft: false,
+        day: '',
+        none: [],
+        blanks: [''],
+        tags: ['', 'red', ''],
+        empty: { label: '', url: '' },
+        half: { label: '', url: '/x' },
+        links: [{ label: '', url: '' }, { label: 'a', url: '' }],
+        nested: { inner: { label: '', url: '' } },
+      },
+    };
+    const { model } = createEngine({ schema, document: json }).getState();
+    const { html } = convertJsonToHtml({ json, model });
+    const viaHtml = convertHtmlToJson({ html }).json.data;
+    expect(JSON.parse(serializeJson({ document: json }).body).data).to.deep.equal(viaHtml);
   });
 });

@@ -366,8 +366,7 @@ class EwFileExplorer extends LitElement {
       window.location.hash = `#/${itemHashPath(item)}`;
       return;
     }
-    const editor = item.ext === 'html' ? configured : '';
-    const url = getEditPath({ path: item.path, ext: item.ext, editor });
+    const url = getEditPath({ path: item.path, ext: item.ext, editor: configured });
     window.open(url, '_blank', 'noopener,noreferrer');
   }
 

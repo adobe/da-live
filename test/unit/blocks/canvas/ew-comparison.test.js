@@ -9,29 +9,98 @@ const page = { org: 'example', site: 'site', path: 'page' };
 
 before(async () => {
   comparison = await import('../../../../blocks/canvas/ew-comparison/comparison.js');
-  await import('../../../../blocks/canvas/ew-comparison/ew-canvas-compare.js');
+  await import('../../../../blocks/shared/version/ew-canvas-compare.js');
 });
 
 describe('comparison renderer ownership', () => {
   it('loads the renderer from the comparison module', async () => {
-    await import('../../../../blocks/canvas/ew-comparison/ew-canvas-compare.js');
+    await import('../../../../blocks/shared/version/ew-canvas-compare.js');
     expect(customElements.get('ew-canvas-compare')).to.be.a('function');
   });
 
-  it('makes version history consume the comparison-owned renderer', async () => {
-    const source = await readFile({ path: '../../../../blocks/canvas/ew-canvas-versions/ew-canvas-versions.js' });
-    expect(source).to.include("import '../ew-comparison/ew-canvas-compare.js';");
-    expect(source).not.to.include("import './ew-canvas-compare.js';");
+  it('makes version history consume the shared renderer', async () => {
+    const source = await readFile({ path: '../../../../blocks/shared/version/ew-canvas-versions.js' });
+    expect(source).to.include("import './ew-canvas-compare.js';");
   });
 
   it('keeps the comparison component and renderer independent of version history', async () => {
     const source = await readFile({ path: '../../../../blocks/canvas/ew-comparison/ew-comparison.js' });
-    expect(source).to.include("import './ew-canvas-compare.js';");
-    expect(source).not.to.include('ew-canvas-versions/');
-    const renderer = await readFile({ path: '../../../../blocks/canvas/ew-comparison/ew-canvas-compare.js' });
-    expect(renderer).not.to.include('ew-canvas-versions/');
-    const stylesheet = await fetch('/blocks/canvas/ew-comparison/ew-canvas-compare.css');
+    expect(source).to.include("import '../../shared/version/ew-canvas-compare.js';");
+    expect(source).not.to.include('ew-canvas-versions');
+    const renderer = await readFile({ path: '../../../../blocks/shared/version/ew-canvas-compare.js' });
+    expect(renderer).not.to.include('ew-canvas-versions');
+    const stylesheet = await fetch('/blocks/shared/version/ew-canvas-compare.css');
     expect(stylesheet.ok).to.equal(true);
+  });
+});
+
+describe('compare popover area', () => {
+  let element;
+  let anchors;
+  let popoverPrototype;
+  let originalShow;
+
+  beforeEach(() => {
+    popoverPrototype = customElements.get('nx-popover').prototype;
+    originalShow = popoverPrototype.show;
+    popoverPrototype.show = () => {};
+  });
+
+  afterEach(() => {
+    element?.remove();
+    anchors?.forEach((anchor) => anchor.remove());
+    if (originalShow) popoverPrototype.show = originalShow;
+    else delete popoverPrototype.show;
+  });
+
+  it('covers every element of the area the host passes', async () => {
+    anchors = ['left: 10px; top: 20px; width: 100px; height: 50px', 'left: 200px; top: 5px; width: 40px; height: 30px']
+      .map((css) => {
+        const anchor = document.createElement('div');
+        anchor.style.cssText = `position: fixed; ${css}`;
+        document.body.append(anchor);
+        return anchor;
+      });
+    element = document.createElement('ew-canvas-compare');
+    element.getArea = () => [...anchors, null];
+    element.dom = document.createElement('div');
+    document.body.append(element);
+    await element.updateComplete;
+    const { style } = element.shadowRoot.querySelector('nx-popover');
+    expect([style.left, style.top, style.width, style.height])
+      .to.deep.equal(['10px', '5px', '230px', '65px']);
+  });
+});
+
+describe('compare popover styles', () => {
+  let element;
+
+  beforeEach(() => {
+    element = document.createElement('ew-canvas-compare');
+    element.dom = document.createElement('div');
+  });
+
+  afterEach(() => element.remove());
+
+  it('adds the host editor styles after its own', async () => {
+    document.body.append(element);
+    await element.updateComplete;
+    const own = [...element.shadowRoot.adoptedStyleSheets];
+    const editorStyle = new CSSStyleSheet();
+    element.styles = [editorStyle];
+    await element.updateComplete;
+    expect(element.shadowRoot.adoptedStyleSheets).to.deep.equal([...own, editorStyle]);
+  });
+
+  it('keeps the host editor styles when it is attached again', async () => {
+    const editorStyle = new CSSStyleSheet();
+    element.styles = [editorStyle];
+    document.body.append(element);
+    await element.updateComplete;
+    element.remove();
+    document.body.append(element);
+    await element.updateComplete;
+    expect(element.shadowRoot.adoptedStyleSheets.at(-1)).to.equal(editorStyle);
   });
 });
 
@@ -40,8 +109,11 @@ describe('version-history comparison consumer', () => {
   let popoverPrototype;
   let originalShow;
 
+  let canvasVersionAdapter;
+
   before(async () => {
-    await import('../../../../blocks/canvas/ew-canvas-versions/ew-canvas-versions.js');
+    await import('../../../../blocks/shared/version/ew-canvas-versions.js');
+    ({ canvasVersionAdapter } = await import('../../../../blocks/canvas/ew-canvas-versions/canvas-version-adapter.js'));
   });
 
   beforeEach(() => {
@@ -58,6 +130,7 @@ describe('version-history comparison consumer', () => {
 
   it('keeps the version preview modal, split toggle, focus trap, and close cleanup', async () => {
     versions = document.createElement('ew-canvas-versions');
+    versions.adapter = canvasVersionAdapter;
     document.body.append(versions);
     await versions.updateComplete;
     let cleaned = false;
@@ -151,7 +224,7 @@ describe('embedded existing comparison view', () => {
       document.body.append(element);
       await element.updateComplete;
       const sheet = new CSSStyleSheet();
-      sheet.replaceSync(await (await fetch('/blocks/canvas/ew-comparison/ew-canvas-compare.css')).text());
+      sheet.replaceSync(await (await fetch('/blocks/shared/version/ew-canvas-compare.css')).text());
       element.shadowRoot.adoptedStyleSheets = [sheet];
       const color = (selector) => getComputedStyle(
         element.shadowRoot.querySelector(selector),
@@ -181,7 +254,7 @@ describe('embedded existing comparison view', () => {
     document.body.append(element);
     await element.updateComplete;
     const sheet = new CSSStyleSheet();
-    sheet.replaceSync(await (await fetch('/blocks/canvas/ew-comparison/ew-canvas-compare.css')).text());
+    sheet.replaceSync(await (await fetch('/blocks/shared/version/ew-canvas-compare.css')).text());
     element.shadowRoot.adoptedStyleSheets = [sheet];
 
     const split = element.shadowRoot.querySelector('.ew-cc-split');
@@ -189,7 +262,7 @@ describe('embedded existing comparison view', () => {
     expect(tables).to.have.length(2);
     expect(tables.map((table) => [...table.querySelectorAll('tr')].map((row) => row.textContent.trim())))
       .to.deep.equal([
-        ['Cards', 'Omnichannel', 'Inventory', 'Store Ops', 'Employee Dev'],
+        ['cards', 'Omnichannel', 'Inventory', 'Store Ops', 'Employee Dev'],
         ['cards', 'Omnichannel', 'Inventory', 'Store Ops', 'Employee Dev'],
       ]);
     expect(tables.map((table) => table.querySelector('tr:nth-child(n+2) ins, tr:nth-child(n+2) del')))
@@ -698,14 +771,71 @@ describe('comparison content normalization', () => {
   });
 
   it('collapses single-paragraph table cells so editor rows match live rows', () => {
-    const editorCell = comparison.normalizeComparisonHtml('<div class="tableWrapper"><table><tbody><tr><td><p>Omnichannel</p></td></tr></tbody></table></div>', page);
-    const liveCell = comparison.normalizeComparisonHtml('<table><tbody><tr><td>Omnichannel</td></tr></tbody></table>', page);
+    const editorCell = comparison.normalizeComparisonHtml('<div class="tableWrapper"><table><tbody><tr><td><p>columns</p></td></tr><tr><td><p>Omnichannel</p></td></tr></tbody></table></div>', page);
+    const liveCell = comparison.normalizeComparisonHtml('<table><tbody><tr><td>columns</td></tr><tr><td>Omnichannel</td></tr></tbody></table>', page);
     expect(editorCell).to.include('<td>Omnichannel</td>');
     expect(editorCell).to.equal(liveCell);
     // Multi-paragraph and non-paragraph cells are left untouched
     const multi = comparison.normalizeComparisonHtml('<table><tbody><tr><td><p>A</p><p>B</p></td><td><ul><li>C</li></ul></td></tr></tbody></table>', page);
     expect(multi).to.include('<td><p>A</p><p>B</p></td>');
     expect(multi).to.include('<td><ul><li>C</li></ul></td>');
+  });
+
+  it('matches editor list items with live list items', async () => {
+    const { buildCompareDom } = await import('../../../../blocks/shared/version/compare.js');
+    // Live markdown renders item text directly, with line breaks between the items
+    const live = '<ul>\n<li><strong>4.8/5</strong> from reviews</li>\n<li>Returns</li>\n</ul>\n<ol>\n<li>First</li>\n</ol>';
+    const editor = '<ul><li><p><strong>4.8/5</strong> from reviews</p></li><li><p>Returns</p></li></ul><ol><li><p>First</p></li></ol>';
+    expect(comparison.normalizeComparisonHtml(editor, page)).to.include('<li><strong>4.8/5</strong> from reviews</li>');
+    const { dom } = await buildCompareDom({
+      htmlA: comparison.normalizeComparisonHtml(live, page),
+      htmlB: comparison.normalizeComparisonHtml(editor, page),
+      closeOnOutsideClick: false,
+    });
+    expect(dom.querySelectorAll('ins, del').length).to.equal(0);
+    // Multi-paragraph items and items with nested lists are left untouched
+    const multi = comparison.normalizeComparisonHtml('<ul><li><p>A</p><p>B</p></li><li><p>C</p><ul><li>D</li></ul></li></ul>', page);
+    expect(multi).to.include('<li><p>A</p><p>B</p></li>');
+    expect(multi).to.include('<li><p>C</p><ul><li>D</li></ul></li>');
+  });
+
+  it('matches editor block names and site URLs in text with live', async () => {
+    const { buildCompareDom } = await import('../../../../blocks/shared/version/compare.js');
+    // Live markdown title-cases block names and the markdown converter turns .aem.page into
+    // .aem.live everywhere; the editor keeps the class names and the text as authored
+    const live = '<p><a href="https://main--site--example.aem.page/other">https://main--site--example.aem.live/other</a></p><table><tbody><tr><td>Cards (tiles large)</td></tr><tr><td>Card one</td></tr></tbody></table><table><tbody><tr><td colspan="2">Section Metadata</td></tr><tr><td>Style</td><td>See https://main--site--example.aem.live/style</td></tr></tbody></table>';
+    const editor = '<p><a href="https://main--site--example.aem.page/other">https://main--site--example.aem.page/other</a></p><div class="tableWrapper"><table><tbody><tr><td><p>cards (tiles-large)</p></td></tr><tr><td><p>Card one</p></td></tr></tbody></table></div><div class="tableWrapper"><table><tbody><tr><td colspan="2"><p>section-metadata</p></td></tr><tr><td><p>Style</p></td><td><p>See https://main--site--example.hlx.page/style</p></td></tr></tbody></table></div>';
+    const normalized = comparison.normalizeComparisonHtml(editor, page);
+    expect(normalized).to.include('<td>cards (tiles-large)</td>');
+    expect(normalized).to.include('<td>Card one</td>');
+    expect(normalized).to.include('<td colspan="2">section-metadata</td>');
+    const { dom } = await buildCompareDom({
+      htmlA: comparison.normalizeComparisonHtml(live, page),
+      htmlB: normalized,
+      closeOnOutsideClick: false,
+    });
+    expect(dom.querySelectorAll('ins, del').length).to.equal(0);
+    // A renamed block still shows as changed
+    const renamed = await buildCompareDom({
+      htmlA: comparison.normalizeComparisonHtml('<table><tbody><tr><td>Cards</td></tr></tbody></table>', page),
+      htmlB: comparison.normalizeComparisonHtml('<table><tbody><tr><td><p>columns</p></td></tr></tbody></table>', page),
+      closeOnOutsideClick: false,
+    });
+    expect(renamed.dom.querySelector('del')?.textContent).to.include('cards');
+    expect(renamed.dom.querySelector('ins')?.textContent).to.include('columns');
+  });
+
+  it('reads an editor block name the way saving does', async () => {
+    const { buildCompareDom } = await import('../../../../blocks/shared/version/compare.js');
+    // Saving keeps only the first text of the name row as the block's class
+    const live = '<table><tbody><tr><td>Cards</td></tr><tr><td>Card one</td></tr></tbody></table>';
+    const editor = '<div class="tableWrapper"><table><tbody><tr><td><p><strong>Cards</strong></p><p>tiles</p></td></tr><tr><td><p>Card one</p></td></tr></tbody></table></div>';
+    const { dom } = await buildCompareDom({
+      htmlA: comparison.normalizeComparisonHtml(live, page),
+      htmlB: comparison.normalizeComparisonHtml(editor, page),
+      closeOnOutsideClick: false,
+    });
+    expect(dom.querySelectorAll('ins, del').length).to.equal(0);
   });
 
   it('loads delivered markdown using the shared API and treats only live 404 as an empty baseline', async () => {

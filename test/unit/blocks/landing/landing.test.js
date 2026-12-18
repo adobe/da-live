@@ -557,7 +557,7 @@ describe('landing Content section', () => {
       await updateLanding();
       expect(new URL(fileItems()[0].href).pathname).to.equal('/form');
       expect(fileItems()[1].href).to.equal('https://experience.adobe.com/editor/b');
-      expect(new URL(fileItems()[2].href).pathname).to.equal('/sheet');
+      expect(new URL(fileItems()[2].href).pathname).to.equal('/form');
       for (const item of fileItems()) {
         expect(item.shadowRoot.querySelector('a[href]').href).to.equal(item.href);
       }
