@@ -68,7 +68,7 @@ export function createLimiter({
 
   const delay = () => Math.max(nextStart, pausedUntil) - now();
 
-  // cost: counted requests; a browser call to a new api.aem.live URL costs 2 (preflight + call)
+  // cost: how many requests a call counts as; a call at cost 2 runs at half the rate
   const limit = async (task, { cost = 1, signal } = {}) => {
     signal?.throwIfAborted();
     await acquire(signal);
@@ -100,7 +100,6 @@ function getPauseMs(resp) {
   return seconds > 0 ? Math.min(seconds * 1000, PAUSE_MS) : PAUSE_MS;
 }
 
-// A 429 on a preflight reaches fetch as a TypeError, so a TypeError counts as a rate limit too.
 export async function withRetry(task, {
   limit, cost, signal, retries = RETRIES, onPause,
 }) {
@@ -108,31 +107,16 @@ export async function withRetry(task, {
   if (pausedFor > 0 && !signal?.aborted) onPause?.(pausedFor);
   // Pause inside the task, so the pause holds before limit() frees the slot for a queued call.
   const pausing = async () => {
-    try {
-      const resp = await task();
-      if (resp?.status === 429) limit.pause(getPauseMs(resp));
-      return resp;
-    } catch (e) {
-      if (e instanceof TypeError) limit.pause(PAUSE_MS);
-      throw e;
-    }
+    const resp = await task();
+    if (resp?.status === 429) limit.pause(getPauseMs(resp));
+    return resp;
   };
   for (let attempt = 0; ; attempt += 1) {
-    let resp;
-    let error;
-    try {
-      // eslint-disable-next-line no-await-in-loop
-      resp = await limit(pausing, { cost, signal });
-    } catch (e) {
-      if (!(e instanceof TypeError)) throw e;
-      error = e;
-    }
-    if (!error && resp?.status !== 429) return resp;
+    // eslint-disable-next-line no-await-in-loop
+    const resp = await limit(pausing, { cost, signal });
+    if (resp?.status !== 429) return resp;
     onPause?.(limit.pausedFor());
-    if (attempt >= retries) {
-      if (error) throw error;
-      return resp;
-    }
+    if (attempt >= retries) return resp;
   }
 }
 
