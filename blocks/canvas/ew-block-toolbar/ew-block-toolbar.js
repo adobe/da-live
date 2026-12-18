@@ -8,6 +8,7 @@ import { requestComment } from '../editor-utils/command-helpers.js';
 import { commentsDisabled } from '../editor-utils/comments-bridge.js';
 import { canvasBus } from '../utils/canvas-bus.js';
 import { toolbarController } from '../editor-utils/toolbar-controller.js';
+import { trackToolbarAnchor } from '../editor-utils/toolbar-anchor.js';
 import {
   clearKeyboardFocus,
   focusFirstItem,
@@ -83,6 +84,8 @@ class EwBlockToolbar extends LitElement {
   disconnectedCallback() {
     super.disconnectedCallback();
     this._unsubscribeSelection?.();
+    this._stopAnchor?.();
+    this._stopAnchor = null;
   }
 
   _selectedBlockPos() {
@@ -224,11 +227,7 @@ class EwBlockToolbar extends LitElement {
   }
 
   show(blockName, variant = '') {
-    const main = document.querySelector('main');
-    if (main) {
-      const { left, width } = main.getBoundingClientRect();
-      this.style.setProperty('--toolbar-anchor-x', `${left + width / 2}px`);
-    }
+    this._stopAnchor ??= trackToolbarAnchor(this);
     const sameBlock = this.open && this._blockName === blockName;
     this._blockPos = this._selectedBlockPos();
     this._blockName = blockName;
@@ -243,6 +242,8 @@ class EwBlockToolbar extends LitElement {
   }
 
   hide() {
+    this._stopAnchor?.();
+    this._stopAnchor = null;
     this.classList.remove('open');
   }
 
