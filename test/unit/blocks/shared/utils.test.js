@@ -464,6 +464,29 @@ describe('daFetch', () => {
     expect(resp.permissions).to.deep.equal(['read', 'write']);
   });
 
+  it('Sends the token only in Authorization to the AEM admin APIs', async () => {
+    const savedIMS = window.adobeIMS;
+    window.localStorage.setItem('nx-ims', 'true');
+    window.adobeIMS = { getAccessToken: () => ({ token: 'test-token' }) };
+    let capturedOpts;
+    window.fetch = (url, opts) => {
+      capturedOpts = opts;
+      return Promise.resolve(new Response('ok', { status: 200 }));
+    };
+
+    try {
+      await daFetch('https://admin.hlx.page/preview/o/r/main/p');
+      expect(capturedOpts.headers.Authorization).to.equal('Bearer test-token');
+      expect(capturedOpts.headers['x-content-source-authorization']).to.be.undefined;
+
+      await daFetch('https://api.aem.live/o/sites/r/preview/p');
+      expect(capturedOpts.headers.Authorization).to.equal('Bearer test-token');
+      expect(capturedOpts.headers['x-content-source-authorization']).to.be.undefined;
+    } finally {
+      window.adobeIMS = savedIMS;
+    }
+  });
+
   it('On 401 with no token, dispatches banner instead of redirecting to IMS', async () => {
     window.localStorage.removeItem('nx-ims');
     const savedIMS = window.adobeIMS;
@@ -1024,7 +1047,7 @@ describe('fetchConfigBusOptions', () => {
       await fetchConfigBusOptions({ org: `preview-options-${index}`, site: 'site' });
       expect(options.credentials).to.equal('include');
       expect(options.headers.Authorization).to.equal('Bearer test-token');
-      expect(options.headers['x-content-source-authorization']).to.equal('Bearer test-token');
+      expect(options.headers['x-content-source-authorization']).to.be.undefined;
     } finally {
       window.adobeIMS = savedIms;
       if (savedLocalStorage === null) localStorage.removeItem('nx-ims');
