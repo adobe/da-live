@@ -33,6 +33,10 @@ export default class SearchEngine extends EventTarget {
     this._cancelCrawl = undefined;
     this._searchRun?.abort();
     this._searchRun = undefined;
+    this.unwatchPause();
+  }
+
+  unwatchPause() {
     this._stopWatching?.();
     this._stopWatching = undefined;
     clearTimeout(this._tickTimer);
@@ -92,10 +96,17 @@ export default class SearchEngine extends EventTarget {
     this._readPaths = new Set();
   }
 
-  watchPause() {
-    if (!this._pause) return;
-    this._stopWatching ??= this._pause.onPause(this.tickPause);
-    if (this._pause.pausedFor()) this.tickPause();
+  // Reports the site's pauses while the run's task waits on them.
+  async watchPause(run, task) {
+    if (this._pause) {
+      this._stopWatching ??= this._pause.onPause(this.tickPause);
+      if (this._pause.pausedFor()) this.tickPause();
+    }
+    try {
+      return await task();
+    } finally {
+      if (this._searchRun === run) this.unwatchPause();
+    }
   }
 
   async getSource(run) {
@@ -116,17 +127,18 @@ export default class SearchEngine extends EventTarget {
     this._pattern = getSearchPattern({ term, caseSensitive: this._caseSensitive });
     this._pause = await getPathPause(startPath);
     if (this._searchRun !== run) return;
-    this.watchPause();
     const source = await this.getSource(run);
-    let scope;
-    try {
-      scope = await this.getSearchScope(startPath, this._pause && source);
-    } catch (error) {
-      if (isAbort(error)) return;
-      throw error;
-    }
-    if (this._searchRun !== run) return;
-    await this.scan({ run, source, ...scope });
+    await this.watchPause(run, async () => {
+      let scope;
+      try {
+        scope = await this.getSearchScope(startPath, this._pause && source);
+      } catch (error) {
+        if (isAbort(error)) return;
+        throw error;
+      }
+      if (this._searchRun !== run) return;
+      await this.scan({ run, source, ...scope });
+    });
   }
 
   async resume() {
@@ -135,7 +147,8 @@ export default class SearchEngine extends EventTarget {
     const { folders, files } = this._unread;
     this._unread = undefined;
     this.updateList();
-    await this.scan({ run, source: await this.getSource(run), paths: folders, files });
+    const source = await this.getSource(run);
+    await this.watchPause(run, () => this.scan({ run, source, paths: folders, files }));
   }
 
   async scan({ run, source, paths, files }) {
@@ -214,7 +227,6 @@ export default class SearchEngine extends EventTarget {
     }
     const pattern = getSearchPattern({ term: this._term, caseSensitive: this._caseSensitive });
     const { _pause: pause } = this;
-    this.watchPause();
     const source = await this.getSource(run);
     let replaced = 0;
     let skipped = 0;
@@ -261,7 +273,7 @@ export default class SearchEngine extends EventTarget {
       else if (result.error) errors.push(result);
     }, 10);
     const targets = this._items.filter((item) => item.matchContext?.snippets.length);
-    await Promise.all(targets.map((match) => queue.push(match)));
+    await this.watchPause(run, () => Promise.all(targets.map((match) => queue.push(match))));
     if (this._searchRun !== run) return { cancelled: true };
     return { replaced, skipped, errors };
   }
