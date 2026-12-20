@@ -861,6 +861,40 @@ describe('SearchEngine', () => {
       expect(searchEngine.unread).to.equal(undefined);
     });
 
+    it('stops saying the site is busy once the search ends', async () => {
+      globalThis.__crawlMock = crawlFile;
+      fetchStub.resolves(new Response('old text', { status: 200 }));
+      await settle(searchEngine.getMatches(site, 'old'));
+      const details = [];
+      searchEngine.addEventListener('updated', ({ detail }) => details.push(detail));
+      await pauseSite(30);
+      await clock.tickAsync(30000);
+      expect(details).to.deep.equal([]);
+    });
+
+    it('says the site is busy while a resumed search waits', async () => {
+      const deep = { path: `${site}/busy/deep.html`, name: 'deep', ext: 'html' };
+      let crawls = 0;
+      globalThis.__crawlMock = (conf) => {
+        crawls += 1;
+        const first = crawls === 1;
+        return {
+          results: first ? conf.callback(file) : conf.callback(deep),
+          getListErrors: () => (first ? [{ path: `${site}/busy`, status: 429 }] : []),
+        };
+      };
+      fetchStub.resolves(new Response('old text', { status: 200 }));
+      await settle(searchEngine.getMatches(site, 'old'));
+      await pauseSite(30);
+      fetchStub.resolves(new Response('old text', { status: 200 }));
+      const details = [];
+      searchEngine.addEventListener('updated', ({ detail }) => details.push(detail));
+      const start = Date.now();
+      await settle(searchEngine.resume());
+      expect(details.some((detail) => detail.pausedFor > 0)).to.be.true;
+      expect(Date.now() - start).to.be.at.least(30000);
+    });
+
     it('keeps legacy sites unpaced and reports files it could not read', async () => {
       const legacyFile = { path: '/org/site/page.html', name: 'page', ext: 'html' };
       searchEngine.getSearchScope.resolves({ paths: ['/org/site'], files: [] });
@@ -895,6 +929,19 @@ describe('SearchEngine', () => {
       ]);
       expect(requests[2].body instanceof Blob).to.equal(true);
       expect(Date.now() - start).to.be.at.least(60000);
+    });
+
+    it('stops saying the site is busy once a replace ends', async () => {
+      searchEngine._pause = await getPathPause(site);
+      searchEngine._term = 'old';
+      searchEngine._items = [{ ...file, matchContext: CONTENT }];
+      fetchStub.callsFake(async (href, opts) => new Response(opts?.body ? '' : 'old text', { status: 200 }));
+      await settle(searchEngine.replaceMatches({ replacement: 'new' }));
+      const details = [];
+      searchEngine.addEventListener('updated', ({ detail }) => details.push(detail));
+      await pauseSite(30);
+      await clock.tickAsync(30000);
+      expect(details).to.deep.equal([]);
     });
 
     it('does not save after a cancel while the save waits for the site', async () => {
