@@ -19,10 +19,21 @@ export function itemHashPath(item) {
 
 // Builds the published AEM preview URL for a doc/sheet, e.g.
 // https://main--site--org.aem.page/path — same format as da-list's "Copy URLs".
-export function getAemUrl(item) {
-  if (!item?.path || !item.ext) return '';
+function getUrlParts(item) {
   const [org, site, ...pathParts] = sanitizePathParts(item.path.replace(/\.html$/, ''));
   const pageName = pathParts.pop();
   pathParts.push(pageName === 'index' ? '' : pageName);
-  return `https://main--${site}--${org}.aem.page/${pathParts.join('/')}`;
+  return { org, site, path: `/${pathParts.join('/')}` };
+}
+
+export function getAemUrl(item) {
+  if (!item?.path || !item.ext) return '';
+  const { org, site, path } = getUrlParts(item);
+  return `https://main--${site}--${org}.aem.page${path}`;
+}
+
+// Site-root-relative URL of a page, e.g. `/folder/page`.
+export function getSitePath(item) {
+  if (!item?.path || !item.ext) return '';
+  return getUrlParts(item).path;
 }

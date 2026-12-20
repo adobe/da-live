@@ -144,6 +144,34 @@ describe('da-link-dialog', () => {
     expect(el._urlError).to.equal('');
   });
 
+  it('shows a Browse button only when a browse handler is set', async () => {
+    await mount({ open: true });
+    expect(el.shadowRoot.querySelector('.link-browse')).to.be.null;
+    el.browse = async () => undefined;
+    await el.updateComplete;
+    expect(el.shadowRoot.querySelector('.link-browse').getAttribute('aria-label')).to.equal('Browse');
+  });
+
+  it('puts a browsed URL into the URL field and keeps the other fields', async () => {
+    await mount({ open: true, showTitle: true, browse: async () => '/docs/page' });
+    el.shadowRoot.querySelector('input[name="link-text"]').value = 'Text';
+    el.shadowRoot.querySelector('input[name="link-title"]').value = 'Tip';
+    await el._onBrowse(new Event('click'));
+    const input = (name) => el.shadowRoot.querySelector(`input[name="${name}"]`).value;
+    expect(input('link-href')).to.equal('/docs/page');
+    expect(input('link-text')).to.equal('Text');
+    expect(input('link-title')).to.equal('Tip');
+  });
+
+  it('browses from the typed URL and keeps it when browsing is cancelled', async () => {
+    let given;
+    await mount({ open: true, browse: async (href) => { given = href; } });
+    el.shadowRoot.querySelector('input[name="link-href"]').value = ' /typed ';
+    await el._onBrowse(new Event('click'));
+    expect(given).to.equal('/typed');
+    expect(el.shadowRoot.querySelector('input[name="link-href"]').value).to.equal(' /typed ');
+  });
+
   it('emits close when Cancel button is clicked', async () => {
     await mount({ open: true });
     let cancelled = false;
