@@ -93,3 +93,9 @@
 .form-switch:hover .form-switch-input:not(:checked) + .form-switch-track {
   border-color: var(--s2-gray-900);
 }
+
+/* The field the author selected elsewhere, such as on the live preview, shows the focus
+   indicator without taking the focus. */
+:host([active]:not([disabled])) .form-switch:not(.has-error) .form-switch-track {
+  outline-color: var(--s2-blue-800);
+}

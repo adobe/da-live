@@ -426,6 +426,11 @@ describe('ew-form-fields outline jumps', () => {
 
     expect(scrolled).to.equal(true);
     expect(editor.shadowRoot.activeElement).to.equal(null);
+    expect(field.hasAttribute('active')).to.equal(true);
+
+    editor.nav = { pointer: '/data/hero', origin: NAV_ORIGIN.EDITOR, seq: 2 };
+    await editor.updateComplete;
+    expect(field.hasAttribute('active')).to.equal(false);
     editor.remove();
   });
 });

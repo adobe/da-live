@@ -320,6 +320,16 @@ class Editor extends LitElement {
    * @param {string} [pointer] The JSON pointer of the field.
    * @returns {string} The active class with its leading space, or an empty string.
    */
+  /**
+   * Tells whether a field is the selected one, so it shows the focus indicator even when the
+   * selection did not move the focus to it.
+   * @param {string} [pointer] The JSON pointer of the field.
+   * @returns {boolean} Whether the field is selected.
+   */
+  _isActive(pointer) {
+    return !!pointer && this.nav?.pointer === pointer;
+  }
+
   _activeClass(pointer) {
     return pointer && this.nav?.pointer === pointer ? ' is-active' : '';
   }
@@ -493,6 +503,7 @@ class Editor extends LitElement {
           .error=${error}
           .description=${description}
           .value=${currentValue}
+          ?active=${this._isActive(pointer)}
           ?disabled=${readonly}
           @change=${(event) => this._onSelectInput(node, event)}
         >
@@ -514,6 +525,7 @@ class Editor extends LitElement {
           .error=${error}
           .description=${description}
           ?checked=${!!value}
+          ?active=${this._isActive(pointer)}
           ?disabled=${readonly}
           @change=${(event) => this._onBooleanInput(node, event)}
         >${label}${showRequired ? html`<span class="is-required">*</span>` : nothing}</ew-form-checkbox>
@@ -533,6 +545,7 @@ class Editor extends LitElement {
           .min=${minimum}
           .max=${maximum}
           .step=${node.kind === 'integer' ? 1 : undefined}
+          ?active=${this._isActive(pointer)}
           ?disabled=${readonly}
           @input=${(event) => this._onNumberInput(node, event)}
         ></ew-form-number-field>
@@ -550,6 +563,7 @@ class Editor extends LitElement {
           .error=${error}
           .description=${description}
           .value=${value ?? ''}
+          ?active=${this._isActive(pointer)}
           ?disabled=${readonly}
           @input=${(event) => this._onTextInput(node, event)}
         ></ew-form-date>
@@ -567,6 +581,7 @@ class Editor extends LitElement {
           .error=${error}
           .description=${description}
           .value=${value ?? ''}
+          ?active=${this._isActive(pointer)}
           ?disabled=${readonly}
           @input=${(event) => this._onTextInput(node, event)}
           @change=${(event) => this._onRichTextCommit(node, event)}
@@ -583,6 +598,7 @@ class Editor extends LitElement {
           .error=${error}
           .description=${description}
           .value=${value ?? ''}
+          ?active=${this._isActive(pointer)}
           ?disabled=${readonly}
           @input=${(event) => this._onTextInput(node, event)}
         ></ew-form-textarea>
@@ -598,6 +614,7 @@ class Editor extends LitElement {
         .error=${error}
         .description=${description}
         .value=${value ?? ''}
+        ?active=${this._isActive(pointer)}
         ?disabled=${readonly}
         @input=${(event) => this._onTextInput(node, event)}
       ></ew-form-input>

@@ -12,6 +12,7 @@ class FormCheckbox extends LitElement {
     description: { type: String },
     error: { type: String },
     disabled: { type: Boolean, reflect: true },
+    active: { type: Boolean, reflect: true },
   };
 
   connectedCallback() {

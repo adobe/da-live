@@ -17,6 +17,7 @@ class FormTextarea extends LitElement {
     name: { type: String },
     required: { type: Boolean },
     disabled: { type: Boolean, reflect: true },
+    active: { type: Boolean, reflect: true },
   };
 
   connectedCallback() {

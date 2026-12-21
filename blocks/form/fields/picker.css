@@ -70,3 +70,13 @@
 .form-field.has-error .form-field-icon {
   inset-inline-end: 30px;
 }
+
+/* The field the author selected elsewhere, such as on the live preview, shows the focus
+   indicator without taking the focus. */
+:host([active]:not([disabled])) .form-picker-wrap select {
+  outline-color: var(--s2-blue-800);
+}
+
+:host([active]:not([disabled])) .form-field:not(.has-error) .form-picker-wrap select {
+  border-color: var(--s2-gray-900);
+}

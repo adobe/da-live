@@ -52,6 +52,7 @@ class FormRichText extends LitElement {
     error: { type: String },
     required: { type: Boolean },
     disabled: { type: Boolean, reflect: true },
+    active: { type: Boolean, reflect: true },
     _editorState: { state: true },
     _focused: { state: true },
     _link: { state: true },
