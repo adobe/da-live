@@ -48,6 +48,10 @@ export default class DaSites extends LitElement {
       }
     }
     this._ready = true;
+    import('../landing-chat/landing-chat.js').catch((error) => {
+      // eslint-disable-next-line no-console
+      console.warn('Could not load the landing chat.', error);
+    });
     if (this.tiles) {
       this.tiles.slot = 'tiles';
       this.append(this.tiles);
@@ -223,6 +227,7 @@ export default class DaSites extends LitElement {
       <div class="da-site-container">
         ${this.greeting ? html`
           <div class="da-site-greeting"><slot name="greeting"></slot></div>` : nothing}
+        <da-landing-chat></da-landing-chat>
         <div class="da-site-header">
           <h2>Recents</h2>
         </div>

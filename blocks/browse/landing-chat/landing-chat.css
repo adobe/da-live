@@ -1,0 +1,9 @@
+:host {
+  display: block;
+  max-width: 720px;
+  margin: 0 auto;
+}
+
+nx-ao-input {
+  margin-bottom: var(--s2-spacing-600);
+}
