@@ -286,7 +286,6 @@ class EwBlockToolbar extends LitElement {
   _onOpenFragment(path) {
     const { origin, pathname, search } = window.location;
     window.open(`${origin}${pathname}${search}#/${this.org}/${this.site}${path}`, '_blank');
-    window.addEventListener('focus', () => canvasBus.wysiwygRerenderRequest.emit(), { once: true });
   }
 
   _renderOpenFragment() {

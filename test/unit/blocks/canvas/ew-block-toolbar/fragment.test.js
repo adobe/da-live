@@ -2,7 +2,7 @@ import { expect } from '@esm-bundle/chai';
 import sinon from 'sinon';
 import { EditorState, NodeSelection } from 'da-y-wrapper';
 import { getSchema } from 'da-parser';
-import { setNx } from '../../../../../scripts/utils.js';
+import { setNx, getNx2 } from '../../../../../scripts/utils.js';
 
 setNx('/test/fixtures/nx', { hostname: 'example.com' });
 
@@ -11,7 +11,9 @@ const { fragmentPath } = await import('../../../../../blocks/canvas/ew-block-too
 const { resolveNodeSelectPos } = await import('../../../../../blocks/canvas/ew-editor-wysiwyg/utils/handlers.js');
 const { selectedNodePayload } = await import('../../../../../blocks/canvas/ew-editor-doc/utils/selection.js');
 const { selectedBlockDescriptor } = await import('../../../../../blocks/canvas/editor-utils/selection-toolbar.js');
-const { canvasBus } = await import('../../../../../blocks/canvas/utils/canvas-bus.js');
+const { resolvePlacement } = await import('../../../../../blocks/canvas/drop/placement.js');
+const { PAYLOAD_KIND } = await import('../../../../../blocks/canvas/drop/payload.js');
+const { getImageDocumentVersion } = await import(`${getNx2()}/public/utils/quick-edit-images.js`);
 
 const schema = getSchema();
 const link = (href, text = 'fragment link') => schema.text(text, [schema.marks.link.create({ href })]);
@@ -47,6 +49,22 @@ describe('getFragmentHref', () => {
     expect(getFragmentHref(para(link('/about')))).to.equal(null);
     expect(getFragmentHref(para(schema.text('plain')))).to.equal(null);
     expect(getFragmentHref(null)).to.equal(null);
+  });
+});
+
+describe('dropping onto a bare-link fragment', () => {
+  it('places the drop next to the fragment paragraph', () => {
+    const { doc, pos } = stateWith(para(link('/fragments/promo')));
+    const target = {
+      editor: 'wysiwyg',
+      type: 'boundary',
+      anchor: { kind: 'block', index: pos + 1 },
+      side: 'after',
+      documentVersion: getImageDocumentVersion(doc),
+    };
+    const payload = { kind: PAYLOAD_KIND.HTML };
+    const { type, pos: at } = resolvePlacement({ view: { state: { doc } }, target, payload });
+    expect({ type, at }).to.deep.equal({ type: 'insert', at: doc.content.size });
   });
 });
 
@@ -126,20 +144,11 @@ describe('ew-block-toolbar fragment actions', () => {
     expect(button('.block-open-fragment')).to.equal(null);
   });
 
-  it('opens the fragment in a new tab and re-renders the layout on return', async () => {
+  it('opens the fragment in a new tab', async () => {
     const open = sinon.stub(window, 'open');
-    const rerenders = [];
-    const unsubscribe = canvasBus.wysiwygRerenderRequest.subscribe(() => rerenders.push(1));
-    try {
-      await showFor(table('fragment', link('/fragments/promo')));
-      button('.block-open-fragment').click();
-      const { origin, pathname, search } = window.location;
-      expect(open.calledOnceWith(`${origin}${pathname}${search}#/adobe/bacom/fragments/promo`, '_blank')).to.equal(true);
-      window.dispatchEvent(new Event('focus'));
-      window.dispatchEvent(new Event('focus'));
-      expect(rerenders).to.have.length(1);
-    } finally {
-      unsubscribe();
-    }
+    await showFor(table('fragment', link('/fragments/promo')));
+    button('.block-open-fragment').click();
+    const { origin, pathname, search } = window.location;
+    expect(open.calledOnceWith(`${origin}${pathname}${search}#/adobe/bacom/fragments/promo`, '_blank')).to.equal(true);
   });
 });
