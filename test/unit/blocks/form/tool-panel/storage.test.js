@@ -1,4 +1,5 @@
 import { expect } from '@esm-bundle/chai';
+import '../../../setup-nx.js';
 import {
   PINNED_VIEWS_KEY,
   persistActiveView,
