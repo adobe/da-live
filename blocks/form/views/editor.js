@@ -469,6 +469,7 @@ class Editor extends LitElement {
         .altError=${this._error(`${pointer}/alt`)}
         .sources=${this.assetSources}
         .previewOrigin=${this.previewOrigin}
+        ?active=${this._isActive(pointer)}
         ?disabled=${!!node.readonly}
         @change=${(event) => this._onAssetChange(node, event)}
       ></ew-form-asset>

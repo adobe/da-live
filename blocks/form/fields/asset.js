@@ -128,6 +128,7 @@ class FormAsset extends LitElement {
     error: { type: String },
     required: { type: Boolean },
     disabled: { type: Boolean, reflect: true },
+    active: { type: Boolean, reflect: true },
 
     sources: { attribute: false },
     previewOrigin: { type: String },

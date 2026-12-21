@@ -133,6 +133,16 @@ describe('ew-form-fields primitive controls', () => {
     expect(el.shadowRoot.querySelector('fieldset[data-pointer="/data/heroImage"]')).to.equal(null);
   });
 
+  it('marks the selected asset field as active', async () => {
+    const el = await mountEditor(objectRoot([mediaNode({ value: { src: './media_example.png' } })]));
+    const field = el.shadowRoot.querySelector('ew-form-asset');
+    expect(field.hasAttribute('active')).to.equal(false);
+
+    el.nav = { pointer: field.dataset.pointer, origin: NAV_ORIGIN.EDITOR, seq: 1 };
+    await el.updateComplete;
+    expect(field.hasAttribute('active')).to.equal(true);
+  });
+
   it('shows a missing-file error reported on the asset src', async () => {
     const el = await mountEditor(objectRoot([mediaNode({ value: { alt: 'A hero' } })]));
     el.state = {

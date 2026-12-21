@@ -29,6 +29,8 @@
   border: 1px solid var(--s2-gray-300);
   border-radius: var(--s2-corner-radius-500);
   background: var(--s2-gray-25);
+  outline: 2px solid transparent;
+  outline-offset: 2px;
 }
 
 .asset.has-preview {
@@ -292,4 +294,14 @@ nx-dialog p {
   input {
     width: 100%;
   }
+}
+
+/* The field the author selected, here or on the live preview, shows the focus indicator
+   without taking the focus. */
+:host([active]:not([disabled])) .asset {
+  outline-color: var(--s2-blue-800);
+}
+
+:host([active]:not([disabled])) .form-field:not(.has-error) .asset:not(.is-dragging) {
+  border-color: var(--s2-gray-900);
 }
