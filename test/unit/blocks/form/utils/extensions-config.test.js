@@ -11,13 +11,13 @@ describe('form extensions config', () => {
 
   it('reads the library columns, and a full view with its schemas and group', () => {
     const ext = toExtension({
-      title: ' Kiosk Preview ', path: '/tools/kiosk.html', icon: '/icons/kiosk.svg', experience: 'full-view', schemas: 'roast, menu ,', group: 'Previews',
+      title: ' Product Preview ', path: '/tools/product.html', icon: '/icons/product.svg', experience: 'full-view', schemas: 'roast, menu ,', group: 'Previews',
     }, ctx);
     expect(ext).to.deep.equal({
-      name: 'kiosk-preview',
-      title: 'Kiosk Preview',
-      sources: ['https://main--site--org.aem.live/tools/kiosk.html'],
-      icon: '/icons/kiosk.svg',
+      name: 'product-preview',
+      title: 'Product Preview',
+      sources: ['https://main--site--org.aem.live/tools/product.html'],
+      icon: '/icons/product.svg',
       experience: 'view',
       schemas: ['roast', 'menu'],
       org: 'org',

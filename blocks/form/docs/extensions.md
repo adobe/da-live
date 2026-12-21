@@ -12,7 +12,7 @@ Extensions are rows of the org or site `sc-library` sheet, managed in **Config >
 
 | Column | Value |
 |---|---|
-| `title` | Name shown in the header tab or the tools panel, for example `Kiosk preview` |
+| `title` | Name shown in the header tab or the tools panel, for example `Product preview` |
 | `path` | URL of the extension page. A path starting with `/` resolves on the site, `https://<branch>--<site>--<org>.aem.live/<path>` |
 | `icon` | Optional icon URL, as in `library`. Accepted, not shown yet |
 | `experience` | Empty (default) opens it in the tools panel; `split-view` adds it to the header as a view next to the fields; `full-view` adds it as a view that fills the editor |
@@ -77,7 +77,7 @@ Both are requests: `{ action, requestId, details }`, answered with `{ action: 's
 
 | Action | `details` | Effect |
 |---|---|---|
-| `setSelection` | `{ pointer, path? }` | Selects the field or group, scrolls to it and focuses it. In a `full-view` view the editor first switches to **Editor** |
+| `setSelection` | `{ pointer, path?, focus? }` | Selects the field or group, scrolls to it and focuses it. In a `full-view` view the editor first switches to **Editor**. With `focus: false` it shows the field without taking the focus or changing the view, for example to follow a click in a preview |
 | `setValue` | `{ pointer, value, expected?, path? }` | Writes a leaf field, as if the author typed it |
 
 `setValue` writes strings, numbers, integers, booleans, enum values and assets (`{ src, alt? }`); `null` or `''` clears the field. The author's pending typing in that field is applied first. With `expected`, the write is refused when the field no longer holds that value, and the answer carries the current one, so the extension can show it instead of overwriting the author. The write is an unsaved edit: the editor saves it as usual, and live data reports it with `source: 'self'`.
@@ -118,3 +118,17 @@ An extension can also implement the contract itself: listen for the `ready` mess
 - Preview settings, such as channels, devices or URLs, belong to the extension: read them from its own config sheet or from the site config with the `token`.
 - Locales and other cross-document concerns are up to the extension, built from these capabilities.
 - The extension page needs to allow being framed by `https://da.live`.
+
+### Framing the customer's website
+
+A preview extension can frame the customer's website and stream it the draft. Each step below is needed; without the mode step, clicks and typing on the page do nothing.
+
+- Frame the website with `createPreviewHost` from `https://da.live/nx/public/sc-preview/v1/host.js` (da-nx [`docs/sc-preview-sdk.md`](https://github.com/adobe/da-nx/blob/main/docs/sc-preview-sdk.md), § Host). It sends only to the framed origin and does the handshake, acks and resends.
+- Pass it `liveData`: `host.sendRecord({ path, schema: json.metadata.schemaName, data: json.data })`, but only when the record changed (compare `JSON.stringify` of it with the last one sent). The editor also sends `liveData` when only the selection changed; sending the same record again re-renders the website, in the middle of the author's next click on the page.
+- Send the selection with `host.sendSelection({ path, pointer })`. The pointer must be into `data`: remove the leading `/data` (`/data/name` → `/name`, `/data` → `''`), and send `''` (no field) for a selection outside `data`.
+- Turn on click to edit in `onSelectable`. The page starts in browse mode, so call `host.setMode('edit')` when `host.editable` and the editor's capabilities include both `setSelection` and `setValue`, else `host.setMode('select')` when `host.selectable` and they include `setSelection`, else `host.setMode('browse')`. Do it again when `onSelectable` reports `false` (the page left) and after creating a new host.
+- Map `onSelect` to `setSelection('/data' + pointer, { path })`, with `focus: false` when the page sends it (an edit on the page started), and `onEdit` to `setValue('/data' + pointer, value, { path })`: the page's pointers are into `data`. Both pass the `path` the page showed, so the editor refuses them for another document.
+- The website's `connect({ hosts })` must list your extension's origin; the SDK default is `https://da.live` only.
+- Frame the website in a sandbox (for example `allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox allow-downloads`, never `allow-top-navigation`), and never frame a page on your extension's own origin: it could reach into the extension and the token.
+- Fix the website's host in your settings. A URL template must not let the document path choose the host, or a document could send its draft to any site.
+- Treat every listed website as trusted: it receives the draft and, with `onEdit`, can change or clear any editable field of the open document.

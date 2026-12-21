@@ -10,25 +10,25 @@ const ext = (name, extra = {}) => ({
 });
 
 describe('form views', () => {
-  const kiosk = ext('kiosk', { group: 'Previews' });
+  const product = ext('product', { group: 'Previews' });
   const wknd = ext('wknd', { group: 'Previews', layout: 'split' });
   const report = ext('report', { layout: 'full', schemas: ['menu'] });
   const panel = { name: 'panel', title: 'Panel', experience: 'inline', schemas: [] };
 
   it('lists JSON Preview, then the views for the schema', () => {
-    const ids = (schema) => documentViews([kiosk, panel, report, wknd], schema).map((v) => v.id);
-    expect(ids('roast')).to.deep.equal(['json', 'extension:kiosk', 'extension:wknd']);
-    expect(ids('menu')).to.deep.equal(['json', 'extension:kiosk', 'extension:report', 'extension:wknd']);
+    const ids = (schema) => documentViews([product, panel, report, wknd], schema).map((v) => v.id);
+    expect(ids('roast')).to.deep.equal(['json', 'extension:product', 'extension:wknd']);
+    expect(ids('menu')).to.deep.equal(['json', 'extension:product', 'extension:report', 'extension:wknd']);
   });
 
   it('shares one tab per group, showing the view on screen, the last pick or the first', () => {
-    const views = documentViews([kiosk, wknd], 'roast');
+    const views = documentViews([product, wknd], 'roast');
     let prefs = pinTab(emptyPrefs(), 'group:Previews', true);
     const tab = (p, current) => viewTabs(views, p, current)[1];
 
     expect(viewTabs(views, prefs).map((t) => [t.key, t.pinned])).to.deep.equal([['json', false], ['group:Previews', true]]);
-    expect(tab(prefs)).to.include({ name: 'Previews', label: 'KIOSK', view: 'extension:kiosk' });
-    expect(tab(prefs).members.map((m) => m.id)).to.deep.equal(['extension:kiosk', 'extension:wknd']);
+    expect(tab(prefs)).to.include({ name: 'Previews', label: 'PRODUCT', view: 'extension:product' });
+    expect(tab(prefs).members.map((m) => m.id)).to.deep.equal(['extension:product', 'extension:wknd']);
     expect(tab(prefs, 'extension:wknd').label).to.equal('WKND');
 
     prefs = pickView(prefs, views[2]);
@@ -39,7 +39,7 @@ describe('form views', () => {
   it('separates the extension views in the picker only when there are any', () => {
     const items = (exts) => viewPickerItems(viewTabs(documentViews(exts, 'menu')));
     expect(items([panel])).to.deep.equal([{ value: 'json', label: 'JSON Preview' }]);
-    expect(items([kiosk, wknd, report])).to.deep.equal([
+    expect(items([product, wknd, report])).to.deep.equal([
       { section: 'Editor' },
       { value: 'json', label: 'JSON Preview' },
       { section: 'Extensions' },

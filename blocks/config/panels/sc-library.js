@@ -47,14 +47,14 @@ export default {
       label: 'Title',
       hint: 'Label of the panel or view. An extension with the same title as an org extension replaces it.',
       required: true,
-      placeholder: 'Kiosk preview',
+      placeholder: 'Product preview',
     },
     {
       key: 'path',
       label: 'Path',
       hint: 'https:// URL of the app, or a path on this site. Separate several sources with commas.',
       required: true,
-      placeholder: 'https://main--kiosk--org.aem.live/tools/preview.html',
+      placeholder: 'https://main--site--org.aem.live/tools/preview.html',
     },
     {
       key: 'icon',

@@ -113,7 +113,7 @@ describe('apps panel', () => {
 });
 
 describe('sc-library panel', () => {
-  const VIEW = { title: 'Kiosk', path: 'https://kiosk.example.com/preview.html', experience: 'split-view' };
+  const VIEW = { title: 'Product', path: 'https://product.example.com/preview.html', experience: 'split-view' };
 
   it('uses the library columns, plus schemas and group', () => {
     expect(scExtensions.columns.map((c) => c.key)).to.deep.equal(['title', 'path', 'icon', 'experience', 'schemas', 'group', 'ref']);
@@ -137,7 +137,7 @@ describe('sc-library panel', () => {
   });
 
   it('matches org and site extensions by title, ignoring case and spaces', () => {
-    const site = { ...VIEW, title: 'kiosk', experience: 'full-view' };
+    const site = { ...VIEW, title: 'product', experience: 'full-view' };
     const scoped = { own: multi('sc-library', [site]), inherited: multi('sc-library', [VIEW]), pending: null };
     const { items } = rowStates(scExtensions, { ...scoped, sheet: 'sc-library' });
     expect(items).to.deep.equal([{ row: site, index: 0, overrides: true }]);

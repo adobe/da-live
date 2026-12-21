@@ -248,12 +248,12 @@ describe('ew-form-editor', () => {
       expect(notify.called).to.equal(false);
     });
 
-    const kiosk = {
-      name: 'kiosk', title: 'Kiosk', sources: ['https://kiosk.example.com/'], experience: 'view', schemas: [], layout: 'split', group: 'Previews',
+    const product = {
+      name: 'product', title: 'Product', sources: ['https://product.example.com/'], experience: 'view', schemas: [], layout: 'split', group: 'Previews',
     };
-    const wknd = { ...kiosk, name: 'wknd', title: 'WKND', sources: ['https://wknd.example.com/'] };
+    const wknd = { ...product, name: 'wknd', title: 'WKND', sources: ['https://wknd.example.com/'] };
     const report = {
-      ...kiosk, name: 'report', title: 'Report', layout: 'full', group: '', schemas: ['menu'],
+      ...product, name: 'report', title: 'Report', layout: 'full', group: '', schemas: ['menu'],
     };
 
     async function mountWithViews(exts) {
@@ -268,17 +268,17 @@ describe('ew-form-editor', () => {
     }
 
     it('shares one tab per group, with a menu that picks the view', async () => {
-      const ready = await mountWithViews([kiosk, report, wknd]);
+      const ready = await mountWithViews([product, report, wknd]);
       await mountSwitch();
       expect(nxPicker().items.map((item) => item.label ?? item.section))
         .to.deep.equal(['Editor', 'JSON Preview', 'Extensions', 'Previews']);
       pick('group:Previews', true);
       await settle(ready);
-      expect(ready._view).to.equal('extension:kiosk');
+      expect(ready._view).to.equal('extension:product');
 
       const main = control.querySelector('.form-view-split > .form-view-segment');
       const trigger = control.querySelector('.form-view-menu-trigger');
-      expect(main.textContent.trim()).to.equal('Kiosk');
+      expect(main.textContent.trim()).to.equal('Product');
       expect(main.getAttribute('aria-pressed')).to.equal('true');
       expect(trigger.getAttribute('aria-label')).to.equal('Choose Previews view');
       const items = [...control.querySelectorAll('[role="menuitemradio"]')];
@@ -301,11 +301,11 @@ describe('ew-form-editor', () => {
     });
 
     it('opens a split view next to the fields and a full view alone, without remounting fields', async () => {
-      const ready = await mountWithViews([kiosk, { ...report, schemas: [] }]);
+      const ready = await mountWithViews([product, { ...report, schemas: [] }]);
       const fields = ready.shadowRoot.querySelector('ew-form-fields');
       const workspace = ready.shadowRoot.querySelector('.ew-form-workspace');
 
-      formEvents.viewRequest.emit('extension:kiosk');
+      formEvents.viewRequest.emit('extension:product');
       await ready.updateComplete;
       expect(workspace.dataset.mode).to.equal('split');
       expect(ready.shadowRoot.querySelector('.ew-form-content').hidden).to.equal(false);
@@ -320,30 +320,30 @@ describe('ew-form-editor', () => {
     });
 
     it('shows the split icon only on tabs and menu items of split views', async () => {
-      const ready = await mountWithViews([kiosk, wknd, { ...report, schemas: [] }]);
+      const ready = await mountWithViews([product, wknd, { ...report, schemas: [] }]);
       formEvents.viewRequest.emit({ pin: 'group:Previews', pinned: true });
       formEvents.viewRequest.emit({ pin: 'extension:report', pinned: true });
       await mountSwitch();
       await settle(ready);
       const segments = [...control.querySelectorAll('.form-view-segment:not(.form-view-menu-trigger)')];
       expect(segments.map((b) => [b.textContent.trim(), !!b.querySelector('svg')]))
-        .to.deep.equal([['Editor', false], ['Kiosk', true], ['Report', false]]);
+        .to.deep.equal([['Editor', false], ['Product', true], ['Report', false]]);
       const items = [...control.querySelectorAll('[role="menuitemradio"]')];
       expect(items.map((item) => !!item.querySelector('svg'))).to.deep.equal([true, true]);
     });
 
     it('makes room for the fields when an extension selects one in a full view', async () => {
-      const ready = await mountWithViews([kiosk, { ...report, schemas: [] }]);
+      const ready = await mountWithViews([product, { ...report, schemas: [] }]);
       const ask = (pointer) => {
         let answer;
         formEvents.jumpRequest.emit({ pointer, origin: 'extension', reply: (r) => { answer = r; } });
         return answer;
       };
 
-      formEvents.viewRequest.emit('extension:kiosk');
+      formEvents.viewRequest.emit('extension:product');
       expect(ask('/data/name')).to.deep.equal({ ok: true });
       expect(ready._navigation).to.include({ pointer: '/data/name', origin: 'extension' });
-      expect(ready._view).to.equal('extension:kiosk');
+      expect(ready._view).to.equal('extension:product');
 
       formEvents.viewRequest.emit('extension:report');
       formEvents.jumpRequest.emit({ pointer: '/data/name', origin: 'extension', focus: false });
