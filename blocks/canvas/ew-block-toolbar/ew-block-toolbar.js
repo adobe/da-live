@@ -106,7 +106,7 @@ class EwBlockToolbar extends LitElement {
    * handler, so close it when the user's selection leaves this block instead.
    * Our own toggles keep the same block selected, so they don't close it. */
   _onSelectionState({ surface, block }) {
-    this.requestUpdate();
+    if (this.open) this.requestUpdate();
     if (surface !== 'wysiwyg') return;
     const pos = this._selectedBlockPos();
     const moved = !block || pos === null || pos !== this._blockPos;
