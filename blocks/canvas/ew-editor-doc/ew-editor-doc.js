@@ -250,8 +250,10 @@ export class EwEditorDoc extends LitElement {
     const proseIndex = activeContentProseIndex(pmView);
     const { kind, ...descriptor } = describeDocSelection(pmView);
     const sel = this._controllerCtx?.selectedBlockData;
-    const blockSelectedData = descriptor.selectionType === SEL_BLOCK
-      && sel?.pos === descriptor.selFrom ? sel.blockSelectedData : null;
+    const sameBlock = descriptor.selectionType === SEL_BLOCK && sel?.pos === descriptor.selFrom;
+    // Forget the data once the selection leaves its block, so it can't reattach later.
+    if (sel && !sameBlock) this._controllerCtx.selectedBlockData = null;
+    const blockSelectedData = sameBlock ? sel.blockSelectedData : null;
     const selKey = `${descriptor.selFrom}|${descriptor.selTo}|${kind}|${blockSelectedData ?? ''}`;
     const unchanged = blockIndex === this._lastDocBlockIndex
       && selKey === this._lastDocSelKey;

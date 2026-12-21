@@ -557,6 +557,20 @@ describe('EwEditorDoc — block item on the doc selection', () => {
     el._onDocSelectionChange(view);
     expect(received.at(-1).blockSelectedData).to.equal(null);
   });
+
+  it('does not bring the item back when another path reselects that block', () => {
+    const { tablePos, cellTextPos } = buildTableDoc(editor.view);
+    const { view } = editor;
+    view.dispatch(view.state.tr.setSelection(NodeSelection.create(view.state.doc, tablePos)));
+    el._controllerCtx.selectedBlockData = { pos: tablePos, blockSelectedData: 'item-1' };
+    el._onDocSelectionChange(view);
+    view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, cellTextPos)));
+    el._onDocSelectionChange(view);
+    view.dispatch(view.state.tr.setSelection(NodeSelection.create(view.state.doc, tablePos)));
+    el._onDocSelectionChange(view);
+    expect(received.map((d) => d.blockSelectedData)).to.deep.equal(['item-1', null, null]);
+    expect(el._controllerCtx.selectedBlockData).to.equal(null);
+  });
 });
 
 describe('EwEditorDoc - teardown on removal (#1406)', () => {

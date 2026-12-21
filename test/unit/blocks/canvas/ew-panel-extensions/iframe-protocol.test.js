@@ -782,6 +782,12 @@ describe('setupIframeChannel live document subscription', () => {
     ]);
     messages.splice(2);
 
+    canvasBus.editorDocState.emit();
+    await wait(170);
+    expect(messages[2]).to.include({ action: 'liveDocument' });
+    expect(messages[2].selection).to.deep.equal({ blockIndex: 1, blockSelectedData: 'item-1' });
+    messages.splice(2);
+
     const previous = currentView;
     currentView = makeDocument('Updated second');
     disposeView(previous);
