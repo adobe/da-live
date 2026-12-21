@@ -433,6 +433,22 @@ describe('ew-form-fields outline jumps', () => {
     expect(field.hasAttribute('active')).to.equal(false);
     editor.remove();
   });
+
+  it('clears the selection without scrolling when an extension selects the whole document', async () => {
+    const editor = await mountEditor(groupRoot());
+    const field = editor.shadowRoot.querySelector('[data-pointer="/data/hero/heading"]');
+    editor.nav = { pointer: '/data/hero/heading', origin: NAV_ORIGIN.EXTENSION, focus: false, seq: 1 };
+    await editor.updateComplete;
+    const root = editor.shadowRoot.querySelector('[data-pointer="/data"]');
+    let scrolled = false;
+    root.scrollIntoView = () => { scrolled = true; };
+    editor.nav = { pointer: '/data', origin: NAV_ORIGIN.EXTENSION, focus: false, seq: 2 };
+    await editor.updateComplete;
+
+    expect(scrolled).to.equal(false);
+    expect(field.hasAttribute('active')).to.equal(false);
+    editor.remove();
+  });
 });
 
 describe('ew-form-fields pending input', () => {

@@ -202,6 +202,8 @@ class Editor extends LitElement {
     if (nextOrigin === NAV_ORIGIN.OUTLINE) {
       this._scrollTo(nextPointer);
     } else if (nextOrigin === NAV_ORIGIN.EXTENSION) {
+      // An extension selecting the whole document clears the selection: nothing to scroll to.
+      if (nextPointer === this.state?.model?.root?.pointer) return;
       const element = this._scrollTo(nextPointer);
       if (this.nav.focus !== false) this._focus(element);
     }
