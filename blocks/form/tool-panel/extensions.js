@@ -1,7 +1,7 @@
 import { formEvents } from '../events.js';
 import { appliesTo, fetchFormExtensions, isView } from '../utils/extensions-config.js';
-import { createExtensionView } from '../../shared/extensions/panel-view.js';
-import { normalizeBranch } from '../../shared/preview-url.js';
+import { toPreviewProxyUrl } from '../../shared/preview-proxy.js';
+import { getPreviewOrigin, normalizeBranch } from '../../shared/preview-url.js';
 
 // The form has no branch picker: report the `?ref=` code branch like canvas does before it
 // resolves one, `main` otherwise.
@@ -72,12 +72,33 @@ class SchemaGate extends HTMLElement {
 }
 if (!customElements.get('ew-form-schema-gate')) customElements.define('ew-form-schema-gate', SchemaGate);
 
+/** A panel extension as a tool panel view, shown in `<ew-panel-extension>` like canvas does. */
+function toPanelView(ext) {
+  const proxyOpts = { getUrl: getPreviewOrigin, currentOrg: ext.org };
+  return {
+    id: ext.name,
+    label: ext.title,
+    section: 'Extensions',
+    cacheKey: JSON.stringify(ext.sources),
+    experience: ext.experience,
+    sources: ext.sources.map((source) => toPreviewProxyUrl(source, proxyOpts)),
+    icon: toPreviewProxyUrl(ext.icon, proxyOpts),
+    load: async () => {
+      await import('../../shared/extensions/ew-panel-extension.js');
+      return Object.assign(document.createElement('ew-panel-extension'), {
+        extension: ext,
+        connect: connectFormExtension,
+      });
+    },
+  };
+}
+
 /** The panel extensions of the `sc-library` sheet, as tool panel views. */
 export async function getExtensionViews(context) {
   return (await fetchFormExtensions(context))
     .filter((ext) => !isView(ext))
     .map((ext) => {
-      const view = createExtensionView(ext, { section: 'Extensions', connect: connectFormExtension });
+      const view = toPanelView(ext);
       if (!ext.schemas.length) return view;
       const { load } = view;
       view.load = async () => Object.assign(document.createElement('ew-form-schema-gate'), {

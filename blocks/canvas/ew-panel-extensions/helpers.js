@@ -5,14 +5,13 @@ import { getNx, getNx2Api, sanitizeName } from '../../../scripts/utils.js';
 import { daFetch, getAuthToken } from '../../shared/utils.js';
 import { fetchLibrarySource } from '../../shared/library-source.js';
 import { CON_ORIGIN } from '../../shared/constants.js';
-import { getPreviewProxyDetails, ensurePreviewProxySession } from '../../shared/preview-proxy.js';
+import { getPreviewProxyDetails, ensurePreviewProxySession, toPreviewProxyUrl } from '../../shared/preview-proxy.js';
 import { getPreviewOrigin } from '../editor-utils/editor-utils.js';
 import { getCanvasBranch } from '../utils/branch.js';
 import { htmlToProse } from '../../edit/utils/helpers.js';
 import { getExtensionsBridge } from '../editor-utils/extensions-bridge.js';
 import { getBlockPositions } from '../editor-utils/blocks.js';
-import { fetchConfiguredExtensions, isLibraryExtension } from '../../shared/extensions/config.js';
-import { createExtensionView } from '../../shared/extensions/panel-view.js';
+import { calculateSources, getIsPluginAllowed } from '../../shared/extensions/config.js';
 import { createVersionHistoryView } from '../../shared/version/version-history-view.js';
 import {
   getCommentsBridge,
@@ -21,7 +20,8 @@ import {
   commentsDisabled,
 } from '../editor-utils/comments-bridge.js';
 
-const { getFirstSheet } = await import(`${getNx()}/utils/daConfig.js`);
+const { hashChange } = await import(`${getNx()}/utils/utils.js`);
+const { fetchDaConfigs, getFirstSheet } = await import(`${getNx()}/utils/daConfig.js`);
 
 const ref = new URLSearchParams(window.location.search).get('ref') || 'main';
 const branch = sanitizeName(ref, false, false) || 'main';
@@ -414,7 +414,16 @@ export async function getBlockVariants(path, context) {
 // Extension config
 // ---------------------------------------------------------------------------
 
+const OOTB_PLUGINS = new Set(['blocks', 'templates', 'icons', 'placeholders']);
+
+/** First-party library tools + AEM Assets (not flagged `ootb` in plugin metadata). */
+const LIBRARY_PLUGIN_NAMES = new Set([...OOTB_PLUGINS, 'aem-assets', 'aem-assets-panel']);
+
 const LIBRARY_PANEL_ORDER = ['blocks', 'icons', 'templates', 'placeholders', 'aem-assets', 'aem-assets-panel'];
+
+function isLibraryExtension(ext) {
+  return LIBRARY_PLUGIN_NAMES.has(ext.name);
+}
 
 function sortLibraryExtensions(list) {
   const orderOf = (name) => {
@@ -434,12 +443,40 @@ function mergePlugin(list, plugin) {
   }
 }
 
+// A config with only a "library" sheet keeps its rows at the top level.
+function getLibraryRows(conf) {
+  if (conf?.library?.data) return conf.library.data;
+  return conf?.[':sheetname'] === 'library' ? conf.data || [] : [];
+}
+
 export async function fetchExtensions(org, site) {
-  const { extensions, configs } = await fetchConfiguredExtensions(org, site);
-  if (!configs.length) return [];
+  const configs = await Promise.all(fetchDaConfigs({ org, site }));
+  const validConfigs = configs.filter((conf) => !conf?.error).reverse();
+  if (!validConfigs.length) return [];
+
+  const rows = validConfigs.flatMap(getLibraryRows);
+
+  const seen = new Set();
+  const extensions = rows.reduce((acc, row) => {
+    if (!row.title || !getIsPluginAllowed(row.ref)) return acc;
+    const name = row.title.trim().toLowerCase().replaceAll(' ', '-');
+    if (seen.has(name)) return acc;
+    seen.add(name);
+    acc.push({
+      name,
+      title: row.title.trim(),
+      sources: calculateSources(org, site, row.path),
+      experience: row.experience || 'inline',
+      format: row.format || '',
+      icon: row.icon || '',
+      ootb: OOTB_PLUGINS.has(name),
+      org,
+    });
+    return acc;
+  }, []);
 
   try {
-    const entries = configs.flatMap((conf) => getFirstSheet(conf) || []);
+    const entries = validConfigs.flatMap((conf) => getFirstSheet(conf) || []);
     const hasRepo = entries.find((entry) => entry.key === 'aem.repositoryId')?.value;
     if (hasRepo) {
       const { getAssetsPanelPlugin } = await import('./aem-assets.js');
@@ -896,12 +933,8 @@ export function createMetadataView() {
   };
 }
 
-async function connectCanvasExtension(opts) {
-  const { connectCanvasExtension: connect } = await import('./ew-panel-extensions.js');
-  return connect(opts);
-}
-
 export function extensionToPanelView(ext, section) {
+  const proxyOpts = { getUrl: getPreviewOrigin, currentOrg: ext.org };
   if (ext.name === 'blocks') {
     return {
       id: ext.name,
@@ -929,26 +962,69 @@ export function extensionToPanelView(ext, section) {
     };
   }
 
-  const view = createExtensionView(ext, { section, connect: connectCanvasExtension });
-  const loadExtension = view.load;
-  view.load = async () => {
-    if (ext.name === 'aem-assets-panel') {
-      await import('../ew-canvas-assets/ew-canvas-assets.js');
-      const el = document.createElement('ew-canvas-assets');
-      el.org = ext.org;
-      el.site = ext.site;
+  const view = {
+    id: ext.name,
+    label: ext.title,
+    section,
+    firstParty: ext.ootb,
+    ...(!ext.ootb && { cacheKey: JSON.stringify(ext.sources || []) }),
+    experience: ext.experience,
+    // Window extensions open in a new tab where the user authenticates via sidekick.
+    sources: ext.ootb || ext.experience === 'window'
+      ? ext.sources
+      : (ext.sources || []).map(
+        (source) => toPreviewProxyUrl(source, proxyOpts),
+      ),
+    icon: ext.ootb ? ext.icon : toPreviewProxyUrl(ext.icon, proxyOpts),
+    load: async () => {
+      if (ext.name === 'aem-assets-panel') {
+        await import('../ew-canvas-assets/ew-canvas-assets.js');
+        const el = document.createElement('ew-canvas-assets');
+        el.org = ext.org;
+        el.site = ext.site;
+        return el;
+      }
+      const { connectCanvasExtension } = await import('./ew-panel-extensions.js');
+      const el = document.createElement('ew-panel-extension');
+      el.extension = ext;
+      el.connect = connectCanvasExtension;
       return el;
-    }
-    // Registers <ew-panel-library>, which renders the first-party library extensions.
-    await import('./ew-panel-extensions.js');
-    return loadExtension();
+    },
   };
 
-  if (ext.name === 'aem-assets' || ext.name === 'aem-assets-panel') {
+  if (ext.experience === 'fullsize-dialog' || ext.name === 'aem-assets-panel') {
     view.loadModal = async (container, onClose) => {
-      const { renderAssets } = await import('./aem-assets.js');
-      await renderAssets({ container, org: ext.org, site: ext.site, onClose });
-      return () => { };
+      if (ext.name === 'aem-assets' || ext.name === 'aem-assets-panel') {
+        const { renderAssets } = await import('./aem-assets.js');
+        await renderAssets({ container, org: ext.org, site: ext.site, onClose });
+        return () => { };
+      }
+
+      const iframe = document.createElement('iframe');
+      iframe.className = 'ext-iframe';
+      const src = toPreviewProxyUrl(ext.sources?.[0] ?? '', proxyOpts);
+      await ensurePreviewProxySession(src, proxyOpts);
+      iframe.src = src;
+      iframe.title = ext.title;
+      iframe.allow = 'clipboard-write *';
+      container.append(iframe);
+
+      let destroyChannel = () => { };
+      iframe.addEventListener('load', async () => {
+        let hashState;
+        const unsub = hashChange.subscribe((s) => { hashState = s; });
+        unsub();
+        const { setupIframeChannel } = await import('./iframe-protocol.js');
+        const { destroy } = await setupIframeChannel({
+          iframe,
+          hashState: hashState ?? {},
+          getView: () => getExtensionsBridge().view,
+          onClose,
+        });
+        destroyChannel = destroy;
+      }, { once: true });
+
+      return () => destroyChannel();
     };
   }
 

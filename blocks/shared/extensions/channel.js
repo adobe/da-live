@@ -12,8 +12,7 @@ const normalizePath = (value) => (value || '').replace(/^\/+/, '');
 /**
  * The editor-neutral half of the extension host: one MessageChannel per extension iframe, the
  * `ready` handshake (context, IMS token, capabilities) and the actions every editor supports.
- * Each editor adds its own actions through `onMessage`, which runs first and returns true when
- * it handled the message.
+ * Every other message goes to the editor's `onMessage`.
  *
  * @param {object} opts
  * @param {HTMLIFrameElement} opts.iframe
@@ -23,7 +22,7 @@ const normalizePath = (value) => (value || '').replace(/^\/+/, '');
  * @param {object} [opts.capabilities] editor capabilities; `chatTurnCompleted` is always added
  * @param {string} [opts.editor] names the editor in the `ready` message; left out by default,
  *   so canvas sends none and an extension that finds no `editor` is in canvas
- * @param {(data: object, port: MessagePort) => boolean} [opts.onMessage]
+ * @param {(data: object, port: MessagePort) => void} [opts.onMessage]
  * @param {Function} [opts.onClose]
  * @returns {Promise<{ channel: MessageChannel, destroy: () => void }>}
  */
@@ -52,21 +51,23 @@ export async function createExtensionChannel({
       unsubscribeTurn = undefined;
       return;
     }
-    if (onMessage?.(data, port)) return;
-
     if (action === 'setHash') {
       window.location.hash = details;
+      return;
     }
-    if (action === 'setHref' && isValidHref(details)) {
-      window.location.href = details;
+    if (action === 'setHref') {
+      if (isValidHref(details)) window.location.href = details;
+      return;
     }
     if (action === 'closeLibrary') {
       onClose?.();
+      return;
     }
     if (action === 'showPanel') {
       document.dispatchEvent(
         new CustomEvent(PANEL_EVENT.OPEN, { detail: { section: 'tools', id: details } }),
       );
+      return;
     }
     if (action === 'setPrompt') {
       const text = typeof details === 'string' ? details : details.text;
@@ -74,7 +75,9 @@ export async function createExtensionChannel({
       document.dispatchEvent(
         new CustomEvent(PANEL_EVENT.OPEN, { detail: { section: 'chat', options: { text, autoSend } } }),
       );
+      return;
     }
+    onMessage?.(data, port);
   };
 
   const ref = new URLSearchParams(window.location.search).get('ref') || 'main';
@@ -128,5 +131,5 @@ export async function createExtensionChannel({
     channel.port2.close();
   };
 
-  return { channel, targetOrigin, destroy };
+  return { channel, destroy };
 }

@@ -116,6 +116,4 @@ class EwPanelExtension extends LitElement {
   }
 }
 
-if (!customElements.get('ew-panel-extension')) {
-  customElements.define('ew-panel-extension', EwPanelExtension);
-}
+customElements.define('ew-panel-extension', EwPanelExtension);
