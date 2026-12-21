@@ -14,7 +14,7 @@ export const MODE = Object.freeze({ CONTENT: 'content', FULL: 'full', SPLIT: 'sp
 const STORAGE_PREFIX = 'ew-form-views';
 
 /** The view id of a view extension. */
-export const extensionViewId = (name) => `extension:${name}`;
+const extensionViewId = (name) => `extension:${name}`;
 
 const JSON_VIEW = Object.freeze({ id: VIEW.JSON, label: 'JSON Preview', layout: LAYOUT.SPLIT, group: '' });
 

@@ -7,7 +7,7 @@
 import { all, validator, required, icon, ref } from '../editors/validators.js';
 import { VALIDATION } from '../messages.js';
 
-export const EXPERIENCES = ['split-view', 'full-view'];
+const EXPERIENCES = ['split-view', 'full-view'];
 
 // The editor names each row from its title, so "My App" and "my app" are the same extension.
 export const nameOf = (row) => (row.title ?? '').trim().toLowerCase().replaceAll(' ', '-');

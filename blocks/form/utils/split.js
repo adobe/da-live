@@ -7,7 +7,7 @@ export const SPLIT = { min: 25, max: 75, step: 5, initial: 50 };
 const STORAGE_KEY = 'ew-form-split';
 
 /** Keeps a width inside the range where both panes stay usable. */
-export const clampSplit = (value) => Math.round(Math.min(SPLIT.max, Math.max(SPLIT.min, value)));
+const clampSplit = (value) => Math.round(Math.min(SPLIT.max, Math.max(SPLIT.min, value)));
 
 /**
  * The width at a pointer position.

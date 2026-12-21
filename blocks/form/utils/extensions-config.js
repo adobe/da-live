@@ -8,13 +8,13 @@ const { fetchDaConfigs } = await import(`${getNx()}/utils/daConfig.js`);
  * `library` sheet plus schemas and group; `experience` also says how a header view shows.
  * Canvas never reads it.
  */
-export const EXTENSIONS_SHEET = 'sc-library';
+const EXTENSIONS_SHEET = 'sc-library';
 
 /** Where an extension opens: the tools panel, or a view of the header switch. */
-export const EXPERIENCE = Object.freeze({ PANEL: 'panel', VIEW: 'view' });
+const EXPERIENCE = Object.freeze({ PANEL: 'panel', VIEW: 'view' });
 
 /** The `experience` values of header views, by the layout they show in. */
-export const VIEW_EXPERIENCES = Object.freeze({ 'split-view': 'split', 'full-view': 'full' });
+const VIEW_EXPERIENCES = Object.freeze({ 'split-view': 'split', 'full-view': 'full' });
 
 /** How a view shows: next to the fields, or in place of them. */
 export const LAYOUT = Object.freeze({ FULL: 'full', SPLIT: 'split' });

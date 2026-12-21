@@ -2,12 +2,12 @@
  * The form's tools panel tabs, kept for the browser tab's session like canvas's
  * (`blocks/canvas/utils/panel.js`), under keys of its own: the two editors offer different views.
  */
-export const ACTIVE_VIEW_KEY = 'ew-form-tool-panel-active-view';
+const ACTIVE_VIEW_KEY = 'ew-form-tool-panel-active-view';
 export const PINNED_VIEWS_KEY = 'ew-form-tool-panel-pinned-views';
 
 const DEFAULT_PINNED = ['outline'];
 
-export function readActiveView(storage = globalThis.sessionStorage) {
+function readActiveView(storage = globalThis.sessionStorage) {
   try {
     return storage.getItem(ACTIVE_VIEW_KEY);
   } catch {
