@@ -99,7 +99,7 @@ The da-nx SDK wraps the same messages (see da-nx `docs/sdk-messaging.md`):
 import DA_SDK from 'https://da.live/nx/utils/sdk.js';
 
 const { actions, capabilities } = await DA_SDK;
-if (capabilities?.liveData === 1 && typeof actions.subscribeLiveData === 'function') {
+if (capabilities?.liveData === 1) {
   actions.subscribeLiveData(({ json, selection, source }) => {
     if (source !== 'self') render(json?.data, json?.metadata.schemaName, selection?.pointer);
   });
@@ -126,7 +126,7 @@ A preview extension can frame the customer's website and stream it the draft. Ea
 - Frame the website with `createPreviewHost` from `https://da.live/nx/public/sc-preview/v1/host.js` (da-nx [`docs/sc-preview-sdk.md`](https://github.com/adobe/da-nx/blob/main/docs/sc-preview-sdk.md), § Host). It sends only to the framed origin and does the handshake, acks and resends.
 - Pass it `liveData`: `host.sendRecord({ path, schema: json.metadata.schemaName, data: json.data })`, but only when the record changed (compare `JSON.stringify` of it with the last one sent). The editor also sends `liveData` when only the selection changed; sending the same record again re-renders the website, in the middle of the author's next click on the page.
 - Send the selection with `host.sendSelection({ path, pointer })`. The pointer must be into `data`: remove the leading `/data` (`/data/name` → `/name`, `/data` → `''`), and send `''` (no field) for a selection outside `data`.
-- Turn on click to edit in `onSelectable`. The page starts in browse mode, so call `host.setMode('edit')` when `host.editable` and the editor's capabilities include both `setSelection` and `setValue`, else `host.setMode('select')` when `host.selectable` and they include `setSelection`, else `host.setMode('browse')`. Do it again when `onSelectable` reports `false` (the page left) and after creating a new host.
+- Turn on click to edit in `onSelectable`. The page starts in browse mode, so when `host.selectable`, call `host.setMode('edit')` if the editor's capabilities include both `setSelection` and `setValue`, else `host.setMode('select')` if they include `setSelection`; otherwise call `host.setMode('browse')`. Do it again when `onSelectable` reports `false` (the page left) and after creating a new host.
 - Map `onSelect` to `setSelection('/data' + pointer, { path })`, with `focus: false` when the page sends it (an edit on the page started), and `onEdit` to `setValue('/data' + pointer, value, { path })`: the page's pointers are into `data`. Both pass the `path` the page showed, so the editor refuses them for another document.
 - The website's `connect({ hosts })` must list your extension's origin; the SDK default is `https://da.live` only.
 - Frame the website in a sandbox (for example `allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox allow-downloads`, never `allow-top-navigation`), and never frame a page on your extension's own origin: it could reach into the extension and the token.
