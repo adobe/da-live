@@ -1,6 +1,7 @@
 import { LitElement, html, nothing } from 'da-lit';
 import { getNx } from '../../../scripts/utils.js';
 import { formEvents } from '../events.js';
+import { viewPickerItems } from '../utils/views.js';
 
 await import(`${getNx()}/blocks/shared/picker/picker.js`);
 
@@ -37,7 +38,7 @@ class ViewPicker extends LitElement {
     if (!this._state?.ready || !tabs.length) return nothing;
     return html`<nx-picker class="form-view-picker"
       multiple
-      .items=${tabs.map((tab) => ({ value: tab.key, label: tab.name }))}
+      .items=${viewPickerItems(tabs)}
       .values=${tabs.filter((tab) => tab.pinned).map((tab) => tab.key)}
       .labelOverride=${'Views'}
       placeholder="Views"

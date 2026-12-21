@@ -270,7 +270,8 @@ describe('ew-form-editor', () => {
     it('shares one tab per group, with a menu that picks the view', async () => {
       const ready = await mountWithViews([kiosk, report, wknd]);
       await mountSwitch();
-      expect(nxPicker().items.map((item) => item.label)).to.deep.equal(['JSON Preview', 'Previews']);
+      expect(nxPicker().items.map((item) => item.label ?? item.section))
+        .to.deep.equal(['Editor', 'JSON Preview', 'Extensions', 'Previews']);
       pick('group:Previews', true);
       await settle(ready);
       expect(ready._view).to.equal('extension:kiosk');

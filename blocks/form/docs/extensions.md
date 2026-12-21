@@ -26,7 +26,7 @@ Unknown `experience` values fall back to the tools panel, so a typo never hides 
 
 ### Views in the header
 
-The header shows **Editor**, then the tabs the author pinned. **JSON Preview** is built in. Nothing is pinned by default, and while nothing is pinned the header shows **Editor** as a plain title rather than a lone tab: the author pins tabs from the **Views** picker at the end of the header, which works like the **Panels** picker of the tools panel, with a check after each pinned view. The choice is remembered per org and site. The picker lists every view offered for the document's schema; pinning one also opens it.
+The header shows **Editor**, then the tabs the author pinned. **JSON Preview** is built in. Nothing is pinned by default, and while nothing is pinned the header shows **Editor** as a plain title rather than a lone tab: the author pins tabs from the **Views** picker at the end of the header, which works like the **Panels** picker of the tools panel, with a check after each pinned view. The choice is remembered per org and site. The picker lists every view offered for the document's schema, the editor's own **JSON Preview** under **Editor** and the views from the `sc-library` sheet under **Extensions**; pinning one also opens it.
 
 - A `group` tab is labelled with its active member: the view on screen, otherwise the last one picked, otherwise the first. Its menu button switches members. Pinning applies to the whole group; each member keeps its own split or full layout. A group with one member is a plain tab.
 - A view shown next to the fields has the split icon before its label, on its tab and in its group menu. Each pane scrolls on its own. A `full-view` view has no icon and fills the editor.

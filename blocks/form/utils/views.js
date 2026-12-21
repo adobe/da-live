@@ -54,9 +54,11 @@ export const tabKey = (view) => (view.group ? `group:${view.group}` : view.id);
 /**
  * The tabs of the views, in the order of their first member. A tab shows its active member:
  * the view on screen, otherwise the last pick of the group, otherwise its first view.
- * A tab, and each member, is `split` when its view shows next to the fields.
+ * A tab, and each member, is `split` when its view shows next to the fields. A tab is
+ * `extension` when its views come from the `sc-library` sheet rather than the editor.
  * @returns {{ key: string, label: string, name: string, view: string, pinned: boolean,
- *   split: boolean, members: { id: string, label: string, split: boolean }[] }[]}
+ *   split: boolean, extension: boolean,
+ *   members: { id: string, label: string, split: boolean }[] }[]}
  */
 export function viewTabs(views, prefs = emptyPrefs(), current = VIEW.CONTENT) {
   const tabs = new Map();
@@ -76,9 +78,27 @@ export function viewTabs(views, prefs = emptyPrefs(), current = VIEW.CONTENT) {
       view: active.id,
       pinned: prefs.pinned?.includes(key) ?? false,
       split: isSplit(active),
+      extension: members.some((view) => view.ext),
       members: members.map(({ id, label, ...view }) => ({ id, label, split: isSplit(view) })),
     };
   });
+}
+
+/**
+ * The items of the Views picker: the editor's own views, then the extension views, under
+ * section headings like the Panels picker of the tools panel. Without extension views there
+ * is nothing to separate, so no headings.
+ */
+export function viewPickerItems(tabs) {
+  const item = (tab) => ({ value: tab.key, label: tab.name });
+  const builtIn = tabs.filter((tab) => !tab.extension);
+  const extensions = tabs.filter((tab) => tab.extension);
+  if (!extensions.length) return builtIn.map(item);
+  return [
+    ...(builtIn.length ? [{ section: 'Editor' }, ...builtIn.map(item)] : []),
+    { section: 'Extensions' },
+    ...extensions.map(item),
+  ];
 }
 
 /** Pins or unpins a tab. */

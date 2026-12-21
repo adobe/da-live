@@ -2,7 +2,7 @@ import { expect } from '@esm-bundle/chai';
 import '../../../setup-nx.js';
 import {
   MODE, documentViews, emptyPrefs, loadViewPrefs, pickView, pinTab, saveViewPrefs,
-  viewMode, viewTabs,
+  viewMode, viewPickerItems, viewTabs,
 } from '../../../../../blocks/form/utils/views.js';
 
 const ext = (name, extra = {}) => ({
@@ -34,6 +34,18 @@ describe('form views', () => {
     prefs = pickView(prefs, views[2]);
     expect(tab(prefs).view).to.equal('extension:wknd');
     expect(pickView(prefs, views[0])).to.equal(prefs);
+  });
+
+  it('separates the extension views in the picker only when there are any', () => {
+    const items = (exts) => viewPickerItems(viewTabs(documentViews(exts, 'menu')));
+    expect(items([panel])).to.deep.equal([{ value: 'json', label: 'JSON Preview' }]);
+    expect(items([kiosk, wknd, report])).to.deep.equal([
+      { section: 'Editor' },
+      { value: 'json', label: 'JSON Preview' },
+      { section: 'Extensions' },
+      { value: 'group:Previews', label: 'Previews' },
+      { value: 'extension:report', label: 'REPORT' },
+    ]);
   });
 
   it('pins and unpins tabs', () => {
