@@ -11,6 +11,7 @@ import { config, file, library } from './stores.js';
 import aemAssets from './panels/aem-assets.js';
 import apps from './panels/apps.js';
 import experienceWorkspace from './panels/experience-workspace.js';
+import editorPaths from './panels/editor-paths.js';
 import { blocks, templates, icons, placeholders } from './panels/library.js';
 import plugins from './panels/plugins.js';
 import prepare from './panels/prepare.js';
@@ -101,6 +102,14 @@ export const TABS = [
         store: config(SHEETS.flags),
         docs: 'https://www.aem.live/docs/ew/da-is-ew',
         panel: experienceWorkspace,
+      },
+      {
+        id: 'editor-paths',
+        label: 'Editor paths',
+        scopes: BOTH,
+        store: config(SHEETS.data),
+        docs: 'https://www.aem.live/docs/ew/da-is-ew',
+        panel: editorPaths,
       },
       {
         id: 'sheet-editor',

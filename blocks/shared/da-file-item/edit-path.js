@@ -1,8 +1,20 @@
 import { getNx2 } from '../../../scripts/utils.js';
 
-const { EDITOR, getConfiguredEditor, toEditorName } = await import(`${getNx2()}/utils/editor-path.js`);
+const editorPath = await import(`${getNx2()}/utils/editor-path.js`);
+const { EDITOR, compileEditorPathRules } = editorPath;
+const { getConfiguredEditor, parseEditorPathRule, toEditorName } = editorPath;
 
-export { EDITOR, getConfiguredEditor, toEditorName };
+export { EDITOR, compileEditorPathRules };
+export { getConfiguredEditor, parseEditorPathRule, toEditorName };
+
+export function compileEditorPathResolver(editorConfs, defaultEditor) {
+  const resolveRule = compileEditorPathRules(editorConfs);
+  return (path) => {
+    const rule = resolveRule(path);
+    if (!rule) return { editor: defaultEditor };
+    return rule.editor === undefined ? { ...rule, editor: defaultEditor } : rule;
+  };
+}
 
 /**
  * Returns the editor link of a file. `.json` files open in the sheet editor, or in the

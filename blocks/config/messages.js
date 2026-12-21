@@ -127,6 +127,11 @@ export const VALIDATION = {
     imageModifiers: 'Use URL query parameters, e.g. quality=85&width=1200.',
   },
   apps: { url: 'Enter the app URL.' },
+  editorPaths: {
+    path: 'Enter a path pattern beginning with /.',
+    wildcard: 'Use ** only as a complete path segment.',
+    editor: 'Enter the editor URL or path.',
+  },
   plugins: {
     reserved: 'This name is reserved for a Library panel.',
     url: 'Enter the plugin URL.',

@@ -7,7 +7,9 @@ import { INHERITANCE, ROWS } from '../messages.js';
 // `idKey` column; `duplicate` overrides the message), and `owns(row)` limits the panel to some
 // rows of a shared sheet.
 const idOf = (panel) => panel.idOf ?? ((row) => row[panel.idKey]);
-export const ownedRows = (panel, json, sheet) => getRows(json, sheet).filter(panel.owns ?? Boolean);
+export const ownedRows = (panel, json, sheet) => getRows(json, sheet)
+  .filter(panel.owns ?? Boolean)
+  .map(panel.readRow ?? ((row) => row));
 
 // The list as the editor will see it: org rows (or the site rows that replace them), then
 // site-only rows. `index` points into the own rows; `saved` is the own rows as loaded.
@@ -51,7 +53,7 @@ export function rowErrors(panel, rows, { index, row }) {
 // Rows to write: the sheet's rows this panel doesn't own (kept first, in order), then its rows.
 export function rowsToSave(panel, json, rows, sheet) {
   const others = panel.owns ? getRows(json, sheet).filter((row) => !panel.owns(row)) : [];
-  return [...others, ...rows];
+  return [...others, ...rows.map(panel.writeRow ?? ((row) => row))];
 }
 
 const sameRow = (a, b) => {

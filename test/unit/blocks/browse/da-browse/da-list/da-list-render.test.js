@@ -1,6 +1,7 @@
 /* eslint-disable no-underscore-dangle */
 import { expect } from '@esm-bundle/chai';
 import { spy } from 'sinon';
+import { ICONS } from '../../../../../../blocks/shared/icons.js';
 
 const { setNx } = await import('../../../../../../scripts/utils.js');
 setNx('/test/fixtures/nx', { hostname: 'example.com' });
@@ -469,6 +470,30 @@ describe('da-list render', () => {
     const labels = [...el.shadowRoot.querySelectorAll('.da-list-types-row')];
     const sheet = labels.find((label) => label.textContent.trim() === 'Sheet');
     expect(sheet).to.exist;
+  });
+
+  it('renders form editor defaults and matching editor.path display overrides', async () => {
+    await fixture({
+      defaultEditor: '/edit#',
+      editorConfs: [
+        '/o/r/forms/=/form#|/img/icons/s2-icon-folder-20-n.svg#icon|Campaign',
+      ],
+      listItems: [{ path: '/o/r/forms/dashboard.html', name: 'dashboard', ext: 'html' }],
+    });
+    const item = el.shadowRoot.querySelector('da-file-item');
+    await item.updateComplete;
+    expect(item.shadowRoot.querySelector('.da-item-list-item-type-label').textContent.trim())
+      .to.equal('Campaign');
+    expect(item.shadowRoot.querySelector('.da-item-list-item-type svg use').getAttribute('href'))
+      .to.equal('/img/icons/s2-icon-folder-20-n.svg#icon');
+
+    el.editorConfs = ['/o/r/forms/=/form#'];
+    await rerender();
+    await item.updateComplete;
+    expect(item.shadowRoot.querySelector('.da-item-list-item-type-label').textContent.trim())
+      .to.equal('Structured content');
+    expect(item.shadowRoot.querySelector('.da-item-list-item-type svg use').getAttribute('href'))
+      .to.equal(`${ICONS.file}#icon`);
   });
 
   it('filters by type and restores all types', async () => {

@@ -49,3 +49,22 @@ export function getTypeLabel(ext) {
   if (VIDEO_EXTS.includes(ext)) return 'Video';
   return ext.toUpperCase();
 }
+
+const EDITOR_TYPE_DEFAULTS = {
+  form: {
+    id: 'structured-content',
+    label: 'Structured content',
+    icon: `${ICONS.file}#icon`,
+  },
+};
+
+export function resolveTypeDisplay(ext, editorName, rule = {}) {
+  const isDocument = ext === 'html' || ext === 'json';
+  const defaults = isDocument ? EDITOR_TYPE_DEFAULTS[editorName] : null;
+  const label = (isDocument && rule.label) || defaults?.label || getTypeLabel(ext);
+  return {
+    id: defaults?.id && !rule.label ? defaults.id : `type:${label.toLocaleLowerCase()}`,
+    label,
+    icon: (isDocument && rule.icon) || defaults?.icon || `${iconPathForExt(ext)}#icon`,
+  };
+}

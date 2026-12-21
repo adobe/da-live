@@ -1,9 +1,9 @@
 import { LitElement, html, nothing } from 'da-lit';
 import { getNx, getNx2, getNx2Api } from '../../../scripts/utils.js';
 import { itemHashPath, getAemUrl, getSitePath } from '../../shared/daFiles.js';
-import { iconPathForExt } from '../../shared/icons.js';
+import { resolveTypeDisplay } from '../../shared/icons.js';
 import { EMPTY_DOC, fetchDaConfigs, getEditorConfigs } from '../../shared/utils.js';
-import getEditPath, { EDITOR, getConfiguredEditor, toEditorName } from '../../shared/da-file-item/edit-path.js';
+import getEditPath, { compileEditorPathResolver, EDITOR, toEditorName } from '../../shared/da-file-item/edit-path.js';
 import getSheet from '../../shared/sheet.js';
 import { chatTurnCompleted } from '../../shared/chat-panel.js';
 import '../../shared/da-name-dialog/da-name-dialog.js';
@@ -324,6 +324,7 @@ class EwFileExplorer extends LitElement {
       const context = await editorContext;
       if (gen !== this._loadGen) return;
       this._editorContext = context;
+      this._editorPathCache = new WeakMap();
       this._cache = cache;
       this._expanded = expanded;
       this._treeRoot = treeRoot;
@@ -405,11 +406,28 @@ class EwFileExplorer extends LitElement {
     try {
       const configs = await Promise.all(fetchDaConfigs({ org, site }));
       const { editorConfs } = getEditorConfigs(configs);
-      return { editorConfs };
+      return { editorConfs, resolveEditorPath: compileEditorPathResolver(editorConfs, '') };
     } catch {
       // Without configs, files open in their default editors.
-      return {};
+      return { resolveEditorPath: compileEditorPathResolver([], '') };
     }
+  }
+
+  _resolveEditorPath(item) {
+    const cached = this._editorPathCache?.get(item);
+    if (cached?.path === item.path && cached.ext === item.ext) return cached;
+    const context = this._editorContext ?? {};
+    const rule = context.resolveEditorPath
+      ? context.resolveEditorPath(item.path)
+      : { editor: '' };
+    const resolved = {
+      rule,
+      display: resolveTypeDisplay(item.ext, toEditorName(rule.editor), rule),
+      path: item.path,
+      ext: item.ext,
+    };
+    this._editorPathCache?.set(item, resolved);
+    return resolved;
   }
 
   _onItemClick(item) {
@@ -422,8 +440,8 @@ class EwFileExplorer extends LitElement {
       return;
     }
     if (item.ext === 'link') return;
-    const { editorConfs } = this._editorContext ?? {};
-    const configured = getConfiguredEditor(item.path, editorConfs, '');
+    const { rule } = this._resolveEditorPath(item);
+    const configured = rule.editor;
     if (item.ext === 'html' && toEditorName(configured) !== EDITOR.FORM) {
       window.location.hash = `#/${itemHashPath(item)}`;
       return;
@@ -641,7 +659,7 @@ class EwFileExplorer extends LitElement {
         aria-disabled="${unpickable || nothing}"
         @click="${() => this._onItemClick(item)}">
         <div class="row-cell" role="gridcell">
-          <svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><use href="${iconPathForExt(item.ext)}#icon"></use></svg>
+          <svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><use href="${this._resolveEditorPath(item).display.icon}"></use></svg>
           <span class="label">
             ${item.name}
             ${hint === undefined ? nothing : html`<span class="path-hint">${hint}</span>`}

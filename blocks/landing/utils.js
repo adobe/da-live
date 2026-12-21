@@ -1,5 +1,5 @@
 import { getFileItemHref } from '../shared/da-file-item/navigation.js';
-import { getConfiguredEditor } from '../shared/da-file-item/edit-path.js';
+import { compileEditorPathResolver } from '../shared/da-file-item/edit-path.js';
 
 const METADATA_CONCURRENCY = 4;
 
@@ -24,11 +24,12 @@ export function getFileHref({ item, href = window.location.href, editor = '/edit
 }
 
 export function getListItems({ files, favorites, editor = '/edit#', editorConfs }) {
+  const resolveEditorPath = compileEditorPathResolver(editorConfs, editor);
   return files.map((item) => ({
     ...item,
     href: getFileHref({
       item,
-      editor: getConfiguredEditor(item.path, editorConfs, editor),
+      editor: resolveEditorPath(item.path).editor,
     }),
     folderHref: getBrowseHref({ path: item.path.slice(0, item.path.lastIndexOf('/')) }),
     imagePreview: false,

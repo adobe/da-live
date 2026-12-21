@@ -1,12 +1,13 @@
 import { LitElement, html, nothing } from 'da-lit';
 import { getNx, getNx2Api } from '../../../../scripts/utils.js';
-import { getTypeLabel, iconPathForExt } from '../../../shared/icons.js';
-import { getConfiguredEditor } from '../../../shared/da-file-item/edit-path.js';
+import { resolveTypeDisplay } from '../../../shared/icons.js';
+import { compileEditorPathResolver, toEditorName } from '../../../shared/da-file-item/edit-path.js';
 import { getFileItemHref } from '../../../shared/da-file-item/navigation.js';
 import { loadFilenames, matchFilenames } from './utils.js';
 
 const { listKeydown } = await import(`${getNx()}/blocks/shared/utils/list-nav.js`);
 const { loadStyle } = await import(`${getNx()}/utils/utils.js`);
+const EMPTY_EDITOR_CONFS = [];
 const style = await loadStyle(import.meta.url);
 await import(`${getNx()}/blocks/shared/search/search.js`);
 await import(`${getNx()}/blocks/shared/popover/popover.js`);
@@ -121,19 +122,32 @@ export default class DaBrowseSearch extends LitElement {
 
   updateSuggestions() {
     const catalog = this._catalog;
+    const editorConfs = this.editorConfs ?? EMPTY_EDITOR_CONFS;
+    const defaultEditor = this.editorConfs ? this.defaultEditor : this.editor;
+    if (this._compiledEditorConfs !== editorConfs
+      || this._compiledDefaultEditor !== defaultEditor) {
+      this._editorPathResolver = compileEditorPathResolver(editorConfs, defaultEditor);
+      this._compiledEditorConfs = editorConfs;
+      this._compiledDefaultEditor = defaultEditor;
+      this._editorPathCache = new WeakMap();
+    }
     const matches = matchFilenames({
       items: catalog?.items ?? [],
       query: this.value,
       matchCase: this.matchCase !== false,
     });
     this._suggestions = [
-      ...matches.slice(0, 5).map((item) => ({
-        value: item.path,
-        label: item.name,
-        description: getTypeLabel(item.ext),
-        icon: `${iconPathForExt(item.ext)}#icon`,
-        item,
-      })),
+      ...matches.slice(0, 5).map((item) => {
+        const rule = this.getEditorPathForItem(item);
+        const display = resolveTypeDisplay(item.ext, toEditorName(rule.editor), rule);
+        return {
+          value: item.path,
+          label: item.name,
+          description: display.label,
+          icon: display.icon,
+          item,
+        };
+      }),
       { value: 'search', label: 'Search this folder and subfolders', description: 'Filenames and content', action: true },
     ];
     if (catalog?.error) this._status = `Could not load all filenames: ${catalog.error}`;
@@ -142,6 +156,14 @@ export default class DaBrowseSearch extends LitElement {
     else this._status = matches.length > 5 ? `Showing 5 of ${matches.length} matching filenames` : undefined;
     if (!this._suggestions.some((item) => item.value === this._active)) this._active = undefined;
     this.showSuggestions();
+  }
+
+  getEditorPathForItem(item) {
+    const cached = this._editorPathCache?.get(item);
+    if (cached?.path === item.path) return cached.rule;
+    const rule = this._editorPathResolver(item.path);
+    this._editorPathCache?.set(item, { path: item.path, rule });
+    return rule;
   }
 
   async loadCatalog(catalog, snapshot) {
@@ -217,9 +239,7 @@ export default class DaBrowseSearch extends LitElement {
     const request = {};
     this._navigationRequest = request;
     try {
-      const editor = this.editorConfs
-        ? getConfiguredEditor(option.item.path, this.editorConfs, this.defaultEditor)
-        : this.editor;
+      const { editor } = this.getEditorPathForItem(option.item);
       const href = await getFileItemHref({ ...option.item, editor });
       if (this._navigationRequest === request && this.isConnected && !this.disabled) {
         this.navigate(href);

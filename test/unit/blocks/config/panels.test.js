@@ -13,6 +13,7 @@ import { validateBlock, validateTemplate, validateIcon, validatePlaceholder } fr
 import { validateRow as validateApp } from '../../../../blocks/config/panels/apps.js';
 import translation, { validateOption, validateLanguage } from '../../../../blocks/config/panels/translation.js';
 import experienceWorkspace from '../../../../blocks/config/panels/experience-workspace.js';
+import editorPaths, { validateRow as validateEditorPath } from '../../../../blocks/config/panels/editor-paths.js';
 import sheetEditor from '../../../../blocks/config/panels/sheet-editor.js';
 
 const multi = (name, rows) => ({ [name]: { data: rows }, ':names': [name], ':type': 'multi-sheet' });
@@ -79,6 +80,60 @@ describe('experience-workspace panel', () => {
 
   it('links to the setup app for the site', () => {
     expect(experienceWorkspace.setup.url('o', 's')).to.match(/\/ew-setup\/ew-setup#\/o\/s$/);
+  });
+});
+
+describe('editor-paths panel', () => {
+  const savedRule = { key: 'editor.path', value: '/forms/**=https://da.live/form#' };
+
+  it('edits editor.path rules with separate path, editor, icon and type fields', () => {
+    const { items } = rowStates(editorPaths, {
+      own: multi('data', [savedRule]),
+      inherited: null,
+      pending: null,
+      sheet: 'data',
+    });
+    expect(items[0].row).to.include({
+      path: '/forms/**',
+      editor: 'https://da.live/form#',
+      icon: '',
+      label: '',
+    });
+  });
+
+  it('accepts segment and recursive wildcards, validating destinations and icon URLs', () => {
+    expect(validateEditorPath({
+      path: '/forms/foo*/**',
+      editor: 'https://da.live/form#',
+      icon: '/img/icons/s2-icon-filetext-20-n.svg#icon',
+      label: 'Structured content',
+    })).to.deep.equal({});
+    expect(validateEditorPath({ path: 'forms/**', editor: '/form#' })).to.have.keys('path');
+    expect(validateEditorPath({ path: '/forms/foo**bar', editor: '/form#' })).to.have.keys('path');
+    expect(validateEditorPath({ path: '/forms/**', editor: 'form#' })).to.have.keys('editor');
+    expect(validateEditorPath({ path: '/forms/**', editor: '/form#', icon: 'icon.svg' })).to.have.keys('icon');
+  });
+
+  it('writes extended values and keeps other data-sheet rows intact', () => {
+    const json = multi('data', [{ key: 'aem.repositoryId', value: 'author-p1-e2.adobeaemcloud.com' }, savedRule]);
+    const editedRule = {
+      ...editorPaths.readRow(savedRule),
+      icon: '/img/icons/s2-icon-filetext-20-n.svg#icon',
+      label: 'Story',
+    };
+    expect(rowsToSave(editorPaths, json, [editedRule], 'data')).to.deep.equal([
+      { key: 'aem.repositoryId', value: 'author-p1-e2.adobeaemcloud.com' },
+      {
+        key: 'editor.path',
+        value: '/forms/**=https://da.live/form#|/img/icons/s2-icon-filetext-20-n.svg#icon|Story',
+      },
+    ]);
+  });
+
+  it('preserves unrecognized legacy values when an editor-path list is saved', () => {
+    const legacy = { key: 'editor.path', value: '/form#' };
+    const row = editorPaths.readRow(legacy);
+    expect(rowsToSave(editorPaths, multi('data', [legacy]), [row], 'data')).to.deep.equal([legacy]);
   });
 });
 

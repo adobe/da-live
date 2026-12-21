@@ -1,6 +1,6 @@
 import { html, repeat, nothing } from 'da-lit';
-import { getTypeLabel, iconPathForExt } from '../../../shared/icons.js';
-import { getConfiguredEditor } from '../../../shared/da-file-item/edit-path.js';
+import { resolveTypeDisplay } from '../../../shared/icons.js';
+import { compileEditorPathResolver, toEditorName } from '../../../shared/da-file-item/edit-path.js';
 import { getNx, getNx2 } from '../../../../scripts/utils.js';
 import DaListBase from '../da-list-base/da-list-base.js';
 import { EMPTY_LIST_CSS } from '../../../shared/empty-list.js';
@@ -10,6 +10,7 @@ import '../../../shared/da-file-item/da-file-item.js';
 await import(`${getNx()}/blocks/shared/popover/popover.js`);
 
 const { loadStyle } = await import(`${getNx()}/utils/utils.js`);
+const EMPTY_EDITOR_CONFS = [];
 const [FORM, BUTTONS, EMPTY_LIST, STYLE] = await Promise.all([
   loadStyle(`${getNx2()}/styles/form.css`),
   loadStyle(`${getNx2()}/styles/buttons.css`),
@@ -57,6 +58,7 @@ export default class DaList extends DaListBase {
     super();
     this._collapsedTypes = new Set();
     this._hiddenTypes = new Set();
+    this._editorPathCache = new WeakMap();
   }
 
   async loadDialog() {
@@ -280,19 +282,50 @@ export default class DaList extends DaListBase {
   }
 
   getEditorForItem(item) {
-    return this.editorConfs
-      ? getConfiguredEditor(item.path, this.editorConfs, this.defaultEditor)
-      : this.editor;
+    return this.getEditorPathForItem(item).editor;
+  }
+
+  getEditorPathForItem(item) {
+    const editorConfs = this.editorConfs ?? EMPTY_EDITOR_CONFS;
+    const defaultEditor = this.editorConfs ? this.defaultEditor : this.editor;
+    if (this._compiledEditorConfs !== editorConfs
+      || this._compiledDefaultEditor !== defaultEditor) {
+      this._editorPathResolver = compileEditorPathResolver(editorConfs, defaultEditor);
+      this._compiledEditorConfs = editorConfs;
+      this._compiledDefaultEditor = defaultEditor;
+      this._editorPathCache = new WeakMap();
+    }
+
+    const cached = this._editorPathCache.get(item);
+    if (cached?.path === item.path && cached.ext === item.ext) return cached;
+
+    const rule = this._editorPathResolver(item.path);
+    const resolved = {
+      ...rule,
+      path: item.path,
+      ext: item.ext,
+      typeDisplay: resolveTypeDisplay(item.ext, toEditorName(rule.editor), rule),
+    };
+    this._editorPathCache.set(item, resolved);
+    return resolved;
+  }
+
+  getTypeDisplayForItem(item) {
+    return this.getEditorPathForItem(item).typeDisplay;
   }
 
   get filteredItems() {
     return this._hiddenTypes.size
-      ? this._listItems.filter((item) => !this._hiddenTypes.has(getTypeLabel(item.ext)))
+      ? this._listItems.filter((item) => {
+        const { label } = this.getTypeDisplayForItem(item);
+        return !this._hiddenTypes.has(label);
+      })
       : this._listItems;
   }
 
   get allTypeLabels() {
-    return sortTypeLabels(new Set(this._listItems.map((item) => getTypeLabel(item.ext))));
+    const labels = this._listItems.map((item) => this.getTypeDisplayForItem(item).label);
+    return sortTypeLabels(new Set(labels));
   }
 
   get groupedItems() {
@@ -301,7 +334,7 @@ export default class DaList extends DaListBase {
 
     const buckets = new Map();
     items.forEach((item) => {
-      const label = getTypeLabel(item.ext);
+      const { label } = this.getTypeDisplayForItem(item);
       if (!buckets.has(label)) buckets.set(label, []);
       buckets.get(label).push(item);
     });
@@ -402,6 +435,7 @@ export default class DaList extends DaListBase {
           date="${item.lastModified}"
           ext="${item.ext}"
           editor="${this.getEditorForItem(item)}"
+          .typeDisplay=${this.getTypeDisplayForItem(item)}
           .href=${item.href}
           .imagePreview=${item.imagePreview}
           .folder=${this.showFolder ? {
@@ -556,7 +590,10 @@ export default class DaList extends DaListBase {
         <h4 class="da-list-types-title">Types</h4>
         <div class="da-list-types-options">
         ${labels.map((label) => {
-      const item = this._listItems.find((entry) => getTypeLabel(entry.ext) === label);
+      const item = this._listItems.find(
+        (entry) => this.getTypeDisplayForItem(entry).label === label,
+      );
+      const { icon } = this.getTypeDisplayForItem(item);
       return html`
           <label class="nx-checkbox da-list-types-row">
             <input
@@ -565,7 +602,7 @@ export default class DaList extends DaListBase {
               ?disabled=${this._bulkLoading}
               @click=${() => this.toggleTypeVisibility(label)}>
             <svg class="da-list-type-icon" viewBox="0 0 20 20" aria-hidden="true">
-              <use href="${iconPathForExt(item.ext)}#icon"></use>
+              <use href="${icon}"></use>
             </svg>
             <span>${this.getDisplayTypeLabel(label)}</span>
           </label>
