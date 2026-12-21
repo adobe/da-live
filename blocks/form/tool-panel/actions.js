@@ -14,7 +14,9 @@ const isDataPointer = (pointer) => typeof pointer === 'string'
  * `{ ok: true }`, or `{ ok: false, error }`. `path` is optional and defaults to the open
  * document; another document is `not-open`.
  *
- * - `setSelection({ pointer, path? })`: selects, scrolls to and focuses the field or group.
+ * - `setSelection({ pointer, path?, focus? })`: selects, scrolls to and focuses the field or
+ *   group. With `focus: false` it shows the field without taking the focus or changing the view,
+ *   for an extension where the author keeps typing (an edit in a live preview).
  * - `setValue({ pointer, value, expected?, path? })`: writes one field, as the author's input
  *   would; `null` or `''` clears it. `ok` means applied to the open document, not saved: the
  *   editor saves it as any edit. Errors: `not-found`, `unsupported` (a group or an array),
@@ -50,6 +52,7 @@ export function createFormActions({ path, onWrite } = {}) {
     formEvents.jumpRequest.emit({
       pointer,
       origin: NAV_ORIGIN.EXTENSION,
+      ...(details.focus === false && { focus: false }),
       reply: (answer) => { result = answer; },
     });
     return result;

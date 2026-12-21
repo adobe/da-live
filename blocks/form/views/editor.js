@@ -202,7 +202,8 @@ class Editor extends LitElement {
     if (nextOrigin === NAV_ORIGIN.OUTLINE) {
       this._scrollTo(nextPointer);
     } else if (nextOrigin === NAV_ORIGIN.EXTENSION) {
-      this._focus(this._scrollTo(nextPointer));
+      const element = this._scrollTo(nextPointer);
+      if (this.nav.focus !== false) this._focus(element);
     }
   }
 

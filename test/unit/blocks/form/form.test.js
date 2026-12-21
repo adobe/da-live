@@ -346,6 +346,10 @@ describe('ew-form-editor', () => {
       expect(ready._view).to.equal('extension:kiosk');
 
       formEvents.viewRequest.emit('extension:report');
+      formEvents.jumpRequest.emit({ pointer: '/data/name', origin: 'extension', focus: false });
+      expect(ready._view).to.equal('extension:report');
+      expect(ready._navigation).to.include({ pointer: '/data/name', focus: false });
+
       expect(ask('/data/name')).to.deep.equal({ ok: true });
       expect(ready._view).to.equal(VIEW.CONTENT);
 

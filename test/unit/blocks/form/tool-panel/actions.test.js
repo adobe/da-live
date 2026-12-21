@@ -31,7 +31,11 @@ describe('createFormActions', () => {
 
     expect(handled).to.equal(true);
     expect(requests[0]).to.include({ pointer: '/data/title', origin: NAV_ORIGIN.EXTENSION });
+    expect(requests[0]).to.not.have.property('focus');
     expect(reply).to.deep.equal({ action: 'sdkResponse', requestId: 'r1', result: { ok: true } });
+
+    send(actions, 'setSelection', { pointer: '/data/title', focus: false });
+    expect(requests[1]).to.include({ pointer: '/data/title', focus: false });
   });
 
   it('answers not-open for another document or when no editor listens', () => {

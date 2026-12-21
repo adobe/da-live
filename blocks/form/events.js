@@ -20,9 +20,9 @@ export const VIEW = Object.freeze({
  */
 export const formEvents = Object.freeze({
   /**
-   * `{ pointer, origin, reply }`: the field or group to reveal in the editor. `origin` defaults
-   * to the outline; an extension's request also gets the field focused and is answered through
-   * `reply({ ok })` or `reply({ ok: false, error })`.
+   * `{ pointer, origin, focus?, reply }`: the field or group to reveal in the editor. `origin`
+   * defaults to the outline; an extension's request also gets the field focused, unless `focus`
+   * is false, and is answered through `reply({ ok })` or `reply({ ok: false, error })`.
    */
   jumpRequest: createChannel(),
   /**

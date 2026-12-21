@@ -415,6 +415,19 @@ describe('ew-form-fields outline jumps', () => {
     expect(selected).to.deep.equal([]);
     editor.remove();
   });
+
+  it('shows the field an extension selects without focus, leaving the focus where it is', async () => {
+    const editor = await mountEditor(groupRoot());
+    const field = editor.shadowRoot.querySelector('[data-pointer="/data/hero/heading"]');
+    let scrolled = false;
+    field.scrollIntoView = () => { scrolled = true; };
+    editor.nav = { pointer: '/data/hero/heading', origin: NAV_ORIGIN.EXTENSION, focus: false, seq: 1 };
+    await editor.updateComplete;
+
+    expect(scrolled).to.equal(true);
+    expect(editor.shadowRoot.activeElement).to.equal(null);
+    editor.remove();
+  });
 });
 
 describe('ew-form-fields pending input', () => {

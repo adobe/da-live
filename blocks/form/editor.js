@@ -284,8 +284,9 @@ class Form extends LitElement {
    * again still scrolls to it.
    * @param {string} pointer The JSON pointer of the field.
    * @param {string|null} [origin] The view that made the selection, `editor` or `outline`.
+   * @param {boolean} [focus] False to show an extension's selection without focusing it.
    */
-  _onSelect = (pointer, origin = null) => {
+  _onSelect = (pointer, origin = null, focus = true) => {
     if (!pointer) {
       return;
     }
@@ -293,6 +294,7 @@ class Form extends LitElement {
     this._navigation = {
       pointer,
       origin,
+      focus,
       seq: (this._navigation?.seq ?? 0) + 1,
     };
   };
@@ -300,10 +302,12 @@ class Form extends LitElement {
   /**
    * Reveals a field the outline or an extension asked for. An extension's request is answered
    * through `reply`: the field must exist in the open document. A view that hides the fields
-   * makes room for them: a view that fills the editor goes back to Content.
-   * @param {{ pointer: string, origin?: string, reply?: (result: object) => void }} request
+   * makes room for them: a view that fills the editor goes back to Content. With `focus: false`
+   * the view stays as it is and the field is shown without taking the focus.
+   * @param {{ pointer: string, origin?: string, focus?: boolean,
+   *   reply?: (result: object) => void }} request
    */
-  _onJumpRequest = ({ pointer, origin = NAV_ORIGIN.OUTLINE, reply }) => {
+  _onJumpRequest = ({ pointer, origin = NAV_ORIGIN.OUTLINE, focus = true, reply }) => {
     if (origin !== NAV_ORIGIN.EXTENSION) {
       this._onSelect(pointer, origin);
       return;
@@ -317,8 +321,8 @@ class Form extends LitElement {
       return;
     }
     const view = this._currentView();
-    if (view && viewMode(view) === MODE.FULL) this._view = VIEW.CONTENT;
-    this._onSelect(pointer, origin);
+    if (focus && view && viewMode(view) === MODE.FULL) this._view = VIEW.CONTENT;
+    this._onSelect(pointer, origin, focus);
     reply?.({ ok: true });
   };
 
