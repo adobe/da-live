@@ -399,6 +399,29 @@ describe('ew-form-fields outline jumps', () => {
     expect(await scrolledBy(NAV_ORIGIN.EDITOR)).to.equal(false);
   });
 
+  it('selects the field the author focuses or clicks, and the group from its title', async () => {
+    const root = groupRoot();
+    root.children.push({
+      kind: 'array',
+      pointer: '/data/tags',
+      label: 'Tags',
+      items: [{ kind: 'string', pointer: '/data/tags/0', label: 'Tag', value: '' }],
+    });
+    const editor = await mountEditor(root);
+    const selected = [];
+    editor.onSelect = (pointer) => selected.push(pointer);
+    const find = (selector) => editor.shadowRoot.querySelector(selector);
+
+    find('[data-pointer="/data/hero/heading"]').shadowRoot.querySelector('input')
+      .dispatchEvent(new FocusEvent('focusin', { bubbles: true, composed: true }));
+    find('ew-form-input[data-pointer="/data/title"]').click();
+    find('ew-form-input[data-pointer="/data/tags/0"]').click();
+    find('.form-node[data-pointer="/data/hero"] legend').click();
+
+    expect(selected).to.deep.equal(['/data/hero/heading', '/data/title', '/data/tags/0', '/data/hero']);
+    editor.remove();
+  });
+
   it('scrolls to and focuses the field an extension selects, keeping the selection on it', async () => {
     const editor = await mountEditor(groupRoot());
     const selected = [];

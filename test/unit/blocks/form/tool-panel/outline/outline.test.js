@@ -130,6 +130,25 @@ describe('ew-form-outline', () => {
     expect(outline.shadowRoot.querySelectorAll('[aria-current]').length).to.equal(1);
   });
 
+  it('marks the innermost group around a selected field', async () => {
+    formEvents.formState.emit({ model: { root: sampleRoot() } });
+    const outline = await mountOutline();
+    const current = () => [...outline.shadowRoot.querySelectorAll('[aria-current]')]
+      .map((button) => button.dataset.pointer);
+
+    formEvents.selectionState.emit({ pointer: '/data/hero/heading', origin: NAV_ORIGIN.EDITOR, seq: 1 });
+    await outline.updateComplete;
+    expect(current()).to.deep.equal(['/data/hero']);
+
+    formEvents.selectionState.emit({ pointer: '/data/tags/0', origin: NAV_ORIGIN.EDITOR, seq: 2 });
+    await outline.updateComplete;
+    expect(current()).to.deep.equal(['/data/tags']);
+
+    formEvents.selectionState.emit({ pointer: '/data/title', origin: NAV_ORIGIN.EDITOR, seq: 3 });
+    await outline.updateComplete;
+    expect(current()).to.deep.equal(['/data']);
+  });
+
   it('brings the row of a selection made in the editor into view', async () => {
     formEvents.formState.emit({ model: { root: sampleRoot() } });
     const outline = await mountOutline();

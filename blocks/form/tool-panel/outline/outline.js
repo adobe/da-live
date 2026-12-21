@@ -18,6 +18,26 @@ function childGroups(node) {
 }
 
 /**
+ * Finds the group whose row marks a selection: the selected group, or the innermost group
+ * around a selected field.
+ * @param {object} root The root node of the model.
+ * @param {string} [pointer] The JSON pointer of the selection.
+ * @returns {string|null} The JSON pointer of the group, or null without a selection.
+ */
+function currentGroup(root, pointer) {
+  if (!pointer) return null;
+  let group = null;
+  let node = root;
+  while (node) {
+    if (pointer !== node.pointer && !pointer.startsWith(`${node.pointer}/`)) break;
+    group = node.pointer;
+    node = childGroups(node).find(({ child }) => pointer === child.pointer
+      || pointer.startsWith(`${child.pointer}/`))?.child;
+  }
+  return group;
+}
+
+/**
  * Lists the groups of the structured content document in the tool panel,
  * marks the current selection and asks the editor to reveal a group on click.
  */
@@ -52,9 +72,9 @@ class FormOutline extends LitElement {
     formEvents.jumpRequest.emit({ pointer });
   }
 
-  _renderGroup(node, index) {
+  _renderGroup(node, index, current) {
     const groups = childGroups(node);
-    const isCurrent = this._nav?.pointer === node.pointer;
+    const isCurrent = current === node.pointer;
     const label = index ? `#${index} ${node.label}` : node.label;
 
     return html`
@@ -68,7 +88,7 @@ class FormOutline extends LitElement {
           @click=${() => this._jump(node.pointer)}
         >${label}</button>
         ${groups.length ? html`
-          <ul>${groups.map(({ child, index: position }) => this._renderGroup(child, position))}</ul>
+          <ul>${groups.map(({ child, index: position }) => this._renderGroup(child, position, current))}</ul>
         ` : nothing}
       </li>
     `;
@@ -79,7 +99,8 @@ class FormOutline extends LitElement {
       return html`<p class="placeholder">The outline appears once a document is open.</p>`;
     }
 
-    return html`<nav aria-label="Outline"><ul>${this._renderGroup(this._root, null)}</ul></nav>`;
+    const current = currentGroup(this._root, this._nav?.pointer);
+    return html`<nav aria-label="Outline"><ul>${this._renderGroup(this._root, null, current)}</ul></nav>`;
   }
 }
 

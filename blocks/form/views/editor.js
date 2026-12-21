@@ -32,6 +32,21 @@ function firstFocusable(element) {
   return null;
 }
 
+/**
+ * Finds the field an event inside a group came from. Fields are the `ew-form-*` elements
+ * that carry a `data-pointer`; groups and array items are plain elements, and the array
+ * item menu carries no `data-pointer`.
+ * @param {Event} event The group's `click` or `focusin` event.
+ * @returns {string|null} The JSON pointer of the field, or null outside a field.
+ */
+function fieldPointer(event) {
+  const path = event.composedPath();
+  const end = path.indexOf(event.currentTarget);
+  const field = path.slice(0, end < 0 ? path.length : end)
+    .find((node) => node.dataset?.pointer && node.localName?.startsWith('ew-form-'));
+  return field?.dataset.pointer ?? null;
+}
+
 /** The stylesheet of the editor, adopted by its shadow root. */
 const style = await loadStyle(import.meta.url);
 
@@ -248,17 +263,17 @@ class Editor extends LitElement {
   }
 
   /**
-   * Selects a group when the author clicks or focuses inside it. Group containers (object
-   * fieldsets, array sections, structured array items) claim the selection for their own
-   * pointer and stop propagation. Native bubbling ensures the innermost container wins, so
-   * clicking a leaf input inside nested groups activates the closest group.
+   * Selects the field or group the author clicks or focuses. Group containers (object
+   * fieldsets, array sections, structured array items) handle the event and stop its
+   * propagation, so the innermost group handles it. It selects the field the event came
+   * from, or the group itself when the event came from no field, such as its title.
    * @param {string} pointer The JSON pointer of the group.
    * @param {Event} event The group's `click` or `focusin` event.
    */
   _onGroupActivate(pointer, event) {
     event.stopPropagation();
     if (this._revealing) return;
-    this._select(pointer);
+    this._select(fieldPointer(event) ?? pointer);
   }
 
   /**
@@ -919,7 +934,7 @@ class Editor extends LitElement {
       /**
        * Selects a structured item when the author clicks or focuses inside it. Primitive
        * items deliberately do nothing, so the event bubbles up to the surrounding array
-       * section and selects the array.
+       * section, which selects the item's field.
        * @param {Event} event The item's `click` or `focusin` event.
        */
       const itemActivate = (event) => {
