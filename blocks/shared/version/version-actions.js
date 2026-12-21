@@ -1,18 +1,58 @@
 import { DOMSerializer, Y } from 'da-y-wrapper';
 import { aem2doc, getSchema, yDocToProsemirror } from 'da-parser';
 import { formatDate } from '../utils.js';
-import { getNx2Api } from '../../../scripts/utils.js';
-import { formatVersions } from './helpers.js';
+import { getNx2Api, getPathLimiter, getPacedRetry } from '../../../scripts/utils.js';
+import { AEM_ORIGIN } from '../constants.js';
+import { formatVersions, formatLogEvents } from './helpers.js';
 import { wrapTablesInWrappers } from './compare.js';
 
-// Fetch and format the version list for a document path.
+// shortcut: the admin log is site-wide with no path filter, so only the last
+// 7 days are scanned, within LOG_BUDGET_MS; widen if audits need more.
+const LOG_SINCE = '7d';
+const LOG_MAX_PAGES = 10;
+const LOG_BUDGET_MS = 2000;
+
+// Preview/publish/unpreview/unpublish events for the doc from the admin audit log.
+// Best effort: failures yield no events, and the scan stops at LOG_BUDGET_MS with
+// what it has so far, so the version list never waits long on it.
+export async function fetchLogEvents(path) {
+  const entries = [];
+  const signal = AbortSignal.timeout(LOG_BUDGET_MS);
+  const scan = (async () => {
+    const [{ daFetch, isHlx6, AEM_API }, limit] = await Promise.all([
+      getNx2Api(), getPathLimiter(path)]);
+    const retry = limit && await getPacedRetry({ limit });
+    const call = (task) => (retry ? retry(task, { signal }) : task());
+    const [, org, site] = path.split('/');
+    const base = await isHlx6(org, site)
+      ? `${AEM_API}/${org}/sites/${site}/log`
+      : `${AEM_ORIGIN}/log/${org}/${site}/main`;
+    let url = `${base}?since=${LOG_SINCE}`;
+    for (let page = 0; url && page < LOG_MAX_PAGES && !signal.aborted; page += 1) {
+      // eslint-disable-next-line no-await-in-loop, no-loop-func
+      const resp = await call(() => daFetch({ url, opts: { method: 'GET', signal } }));
+      if (!resp.ok) break;
+      // eslint-disable-next-line no-await-in-loop
+      const json = await resp.json();
+      entries.push(...(json.entries ?? []));
+      if (json.links?.next) url = new URL(json.links.next, base).href;
+      else if (json.nextToken) url = `${base}?since=${LOG_SINCE}&nextToken=${encodeURIComponent(json.nextToken)}`;
+      else url = null;
+    }
+  })().catch(() => {});
+  const timedOut = new Promise((resolve) => { signal.addEventListener('abort', resolve, { once: true }); });
+  await Promise.race([scan, timedOut]);
+  return formatLogEvents(entries, path);
+}
+
+// Fetch and format the version list (plus publish log events) for a document path.
 // Returns the formatted array on success, null on network/auth failure.
 export async function fetchVersions(path) {
   try {
     const { versions } = await getNx2Api();
-    const resp = await versions.list(path);
+    const [resp, events] = await Promise.all([versions.list(path), fetchLogEvents(path)]);
     if (!resp.ok) return null;
-    return formatVersions(await resp.json());
+    return formatVersions([...await resp.json(), ...events]);
   } catch {
     return null;
   }

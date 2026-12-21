@@ -1,5 +1,9 @@
 import { getNx, getNx2Api } from '../../../scripts/utils.js';
 import { handleSave, staleCheck } from './utils.js';
+import { NOT_PERMITTED } from '../../shared/empty-list.js';
+import makeKeyboardAccessible, { releaseKeyboard } from './keyboard.js';
+import { isRichTextOn } from './config.js';
+import { addRichText } from './rich-text-menu.js';
 import '../da-sheet-tabs.js';
 
 const nx = getNx();
@@ -23,6 +27,15 @@ const SHEET_TEMPLATE = { minDimensions: [20, 20], sheetName: 'data' };
 
 let permissions;
 let canWrite;
+let loadError;
+
+// The flag is read alongside the sheet, so the grid shows without waiting for it.
+async function enableRichText(el, richTextOn) {
+  const sheets = el.jexcel;
+  const writable = canWrite;
+  if (!await richTextOn || !writable || el.jexcel !== sheets) return;
+  sheets.forEach(addRichText);
+}
 
 function resetSheets(el) {
   document.querySelector('da-sheet-tabs')?.remove();
@@ -45,9 +58,12 @@ function finishSetup(el, data) {
     sheet.options.ondeleterow = save;
     sheet.options.ondeletecolumn = save;
     sheet.options.onmoverow = save;
+    makeKeyboardAccessible(sheet);
   });
+  releaseKeyboard();
 
   // Setup tabs
+  if (loadError) return;
   const daSheetTabs = document.createElement('da-sheet-tabs');
   daSheetTabs.permissions = permissions;
   el.insertAdjacentElement('beforebegin', daSheetTabs);
@@ -104,11 +120,12 @@ export function getPermissions() {
 
 function sheetErrorFromResponse(resp) {
   if (resp.status === 401) return 'Sign in required';
-  if (resp.status === 403) return 'Not permitted';
+  if (resp.status === 403) return NOT_PERMITTED;
   return undefined;
 }
 
 function emitLoadStatus(errMsg) {
+  loadError = errMsg;
   document.dispatchEvent(new CustomEvent('sheet-load-status', { detail: { errMsg } }));
 }
 
@@ -180,6 +197,7 @@ export async function getData(input) {
 }
 
 export default async function init(el, data) {
+  const richTextOn = isRichTextOn(el.details);
   const suppliedData = data || await getData(el.details);
 
   await adoptStyle('/deps/jspreadsheet-ce/dist/jspreadsheet.css');
@@ -192,6 +210,7 @@ export default async function init(el, data) {
   window.jspreadsheet.tabs(el, suppliedData);
   // Manually fix it to be what we need
   finishSetup(el, suppliedData);
+  enableRichText(el, richTextOn);
 
   return el.jexcel;
 }

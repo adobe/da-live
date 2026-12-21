@@ -13,7 +13,12 @@ describe('comparison plugin protocol', () => {
   let ready;
   let clientPort;
   let unsubscribe;
+  let savedFetch;
   beforeEach(async () => {
+    savedFetch = window.fetch;
+    window.fetch = async () => new Response(
+      JSON.stringify({ features: { rendering: { version: 2 } } }),
+    );
     canvasBus.branchState.emit({
       org: 'example',
       site: 'site',
@@ -31,15 +36,17 @@ describe('comparison plugin protocol', () => {
     ({ data: ready, port: clientPort } = await initialized);
   });
   afterEach(() => {
+    window.fetch = savedFetch;
     unsubscribe?.();
     connection?.destroy();
     clientPort?.close();
     canvasBus.branchState.emit({ path: null, status: 'pending' });
   });
 
-  it('initializes the ready handshake with live document and HTML replacement capabilities', () => {
+  it('initializes the ready handshake with all supported SDK capabilities', () => {
+    const capabilities = { liveDocument: 1, sendHTMLReplace: 1, chatTurnCompleted: 1, dragDrop: 1 };
     expect(ready.ready).to.equal(true);
-    expect(ready.capabilities).to.deep.equal({ liveDocument: 1, sendHTMLReplace: 1 });
+    expect(ready.capabilities).to.deep.equal(capabilities);
     expect(ready.context).to.equal(ready.project);
     expect(ready.context.branch).to.equal('configured-branch');
   });
@@ -56,6 +63,22 @@ describe('comparison plugin protocol', () => {
     expect(request.resolve).to.equal(undefined);
   });
 
+  it('routes explicit source operands while retaining host context and dropping unrelated details', async () => {
+    const received = new Promise((resolve) => {
+      unsubscribe = canvasBus.comparisonRequest.subscribe(resolve);
+    });
+    const candidate = '/other/site/.snapshots/change/page.html';
+    const baseline = '/other/site/page.html';
+    clientPort.postMessage({
+      action: 'openComparison',
+      details: { candidate, baseline, path: '/ignored', html: '<script>ignored</script>' },
+    });
+    const request = await received;
+    expect(request.context).to.deep.equal({ org: 'example', site: 'site', path: 'page' });
+    expect(request.details).to.deep.equal({ candidate, baseline });
+    expect(request.resolve).to.equal(undefined);
+  });
+
   it('ignores invalid comparison inputs before routing a valid fire-and-forget close', async () => {
     const requests = [];
     const closed = new Promise((resolve) => {
@@ -65,6 +88,8 @@ describe('comparison plugin protocol', () => {
       });
     });
     clientPort.postMessage({ action: 'openComparison', details: { candidate: 'url', baseline: 'live' } });
+    clientPort.postMessage({ action: 'openComparison', details: { candidate: '/org/site/../page', baseline: 'live' } });
+    clientPort.postMessage({ action: 'openComparison', details: { candidate: '/org/site/page', baseline: '/org/site/page?version=1' } });
     clientPort.postMessage({ action: 'closeComparison' });
     const request = await closed;
     expect(requests).to.have.length(1);

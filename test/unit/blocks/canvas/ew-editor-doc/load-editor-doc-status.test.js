@@ -80,7 +80,12 @@ describe('createdDocSession', () => {
       token: 'tok',
       permissions: ['read', 'write'],
       sourceUrl: 'https://s/doc.html',
+      docId: null,
     });
+  });
+
+  it('carries the document ID it is given', () => {
+    expect(createdDocSession(notFound, { ok: true }, 'doc-1').docId).to.equal('doc-1');
   });
 
   it('carries the token and sourceUrl through from the not-found lookup', () => {

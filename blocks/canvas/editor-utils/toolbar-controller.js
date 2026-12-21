@@ -10,6 +10,7 @@
 
 import { refreshLocalCursor } from 'da-y-wrapper';
 import { canvasBus } from '../utils/canvas-bus.js';
+import { getSelectionData } from '../comments/helpers/anchor.js';
 
 let toolbarEl;
 let toolbarLoading;
@@ -31,14 +32,50 @@ const state = {
   // for the block toolbar.
   blockBySurface: { doc: null, wysiwyg: null },
   editorMode: 'layout', // 'layout' | 'content' | 'split'
-  // The single-block edit modal hosts the doc view in a dialog, on top of and
-  // regardless of the current editor mode.
-  blockEditOpen: false,
 };
+
+/** Pierce shadow roots to find the truly focused element. `document.activeElement`
+ * stops at a shadow host, so a focused iframe nested in a shadow root reports the
+ * host, not the iframe. */
+function deepActiveElement() {
+  let el = document.activeElement;
+  while (el?.shadowRoot?.activeElement) el = el.shadowRoot.activeElement;
+  return el;
+}
+
+/** `node` is `container` or inside it, across shadow boundaries. */
+function composedContains(container, node) {
+  for (let el = node; el; el = el.parentNode ?? el.host) {
+    if (el === container) return true;
+  }
+  return false;
+}
+
+/** The toolbar holding keyboard focus (including its menus and dialogs), or null. */
+function focusedToolbar() {
+  const active = deepActiveElement();
+  if (!active) return null;
+  return [toolbarEl, blockToolbarEl].find((el) => el && composedContains(el, active)) ?? null;
+}
+
+/** Focus left a toolbar. Only a move to somewhere other than the editing surfaces (or
+ * the other toolbar) leaves the editor — focus landing on <body> is a control that
+ * vanished under it (e.g. the toolbar hid after a command), not the user leaving. */
+function onToolbarFocusOut() {
+  setTimeout(() => {
+    if (state.activeSurface === null || focusedToolbar()) return;
+    const active = deepActiveElement();
+    if (!active || active === document.body) return;
+    if (state.iframeEl && active === state.iframeEl) return;
+    if (state.docView?.hasFocus?.()) return;
+    canvasBus.toolbarSurfaceRequest.emit({ surface: state.activeSurface, active: false });
+  }, 0);
+}
 
 function ensureToolbar() {
   if (toolbarEl) return toolbarEl;
   toolbarEl = document.createElement('ew-selection-toolbar');
+  toolbarEl.addEventListener('focusout', onToolbarFocusOut);
   document.body.append(toolbarEl);
   // The element definition loads lazily; re-render once it upgrades so a render
   // scheduled before the module resolved takes effect.
@@ -51,6 +88,7 @@ function ensureToolbar() {
 function ensureBlockToolbar() {
   if (blockToolbarEl) return blockToolbarEl;
   blockToolbarEl = document.createElement('ew-block-toolbar');
+  blockToolbarEl.addEventListener('focusout', onToolbarFocusOut);
   document.body.append(blockToolbarEl);
   blockToolbarLoading ??= import('../ew-block-toolbar/ew-block-toolbar.js')
     // eslint-disable-next-line no-use-before-define -- mutually recursive with render
@@ -66,17 +104,11 @@ function ensureBlockToolbar() {
  * re-runs that predicate on its own, so poke it whenever the answer changes.
  */
 function setSurface(next) {
-  // The iframe behind the modal's backdrop can't take the surface back — its
-  // blur/selection messages keep arriving while the modal is open.
-  if (state.blockEditOpen && next === 'wysiwyg') return;
   if (state.activeSurface === next) return;
   canvasBus.toolbarSurfaceState.emit({ activeSurface: next });
 }
 
 function editorModeAllows(surface) {
-  // The modal covers everything: only the doc view it hosts is servable, whichever
-  // editor mode opened it.
-  if (state.blockEditOpen) return surface === 'doc';
   if (surface === 'doc') return state.editorMode === 'content' || state.editorMode === 'split';
   if (surface === 'wysiwyg') return state.editorMode === 'layout' || state.editorMode === 'split';
   return false;
@@ -86,6 +118,7 @@ function editorModeAllows(surface) {
  * a dialog / picker / menu is the single source of truth for "is interacting". */
 function shouldShow(tb) {
   if (tb.linkDialogOpen || tb.altDialogOpen || tb.isInteracting) return false;
+  if (state.docView?.editable === false && !getSelectionData(state.docView.state)) return false;
   return state.activeSurface !== null
     && state.showableBySurface[state.activeSurface]
     && editorModeAllows(state.activeSurface);
@@ -123,9 +156,7 @@ function render() {
 
   const { activeSurface } = state;
   const block = activeSurface ? state.blockBySurface[activeSurface] : null;
-  // The block toolbar is body-hosted, so inside the modal it would render behind the
-  // backdrop — and its commands target the block already being edited.
-  const showBlock = block !== null && !state.blockEditOpen && editorModeAllows(activeSurface);
+  const showBlock = block !== null && editorModeAllows(activeSurface);
   syncBlockToolbar(showBlock ? block : null);
 
   if (!showBlock && shouldShow(tb)) {
@@ -142,15 +173,6 @@ function scheduleRender() {
     renderQueued = false;
     render();
   });
-}
-
-/** Pierce shadow roots to find the truly focused element. `document.activeElement`
- * stops at a shadow host, so a focused iframe nested in a shadow root reports the
- * host, not the iframe. */
-function deepActiveElement() {
-  let el = document.activeElement;
-  while (el?.shadowRoot?.activeElement) el = el.shadowRoot.activeElement;
-  return el;
 }
 
 /** Detect focus entering the wysiwyg iframe. The iframe element's own focus event
@@ -223,13 +245,6 @@ canvasBus.editorViewState.subscribe(({ view }) => {
   scheduleRender();
 });
 
-canvasBus.blockEditState.subscribe(({ open }) => {
-  if (state.blockEditOpen === open) return;
-  state.blockEditOpen = open;
-  if (open) setSurface('doc');
-  scheduleRender();
-});
-
 canvasBus.toolbarSurfaceState.subscribe(({ activeSurface }) => {
   state.activeSurface = activeSurface;
   if (state.docView) refreshLocalCursor(state.docView);
@@ -291,15 +306,43 @@ export const toolbarController = {
     scheduleRender();
   },
 
+  /** Whether keyboard focus is in a toolbar (its controls, menus or dialogs). */
+  isFocusInToolbar() {
+    return focusedToolbar() !== null;
+  },
+
+  /** Alt+F10: move keyboard focus to the visible toolbar. Returns false when none is
+   * showing, so the key can fall through. */
+  focusToolbar() {
+    // Apply a pending visibility change now, so the toolbar the user sees is the target.
+    if (renderQueued) render();
+    const target = [blockToolbarEl, toolbarEl]
+      .find((el) => el?.open && typeof el.focusFirst === 'function');
+    if (!target) return false;
+    target.focusFirst();
+    return true;
+  },
+
   /** After a toolbar command / dialog close — return focus to the active surface. */
   restoreFocus() {
-    if (state.activeSurface === 'doc') state.docView?.focus();
-    // wysiwyg: focus never left the iframe (toolbar suppresses it via mousedown).
+    if (state.activeSurface === 'doc') {
+      state.docView?.focus();
+      return;
+    }
+    // wysiwyg: a pointer user never left the iframe (the toolbar suppresses focus on
+    // mousedown). A keyboard user did, as does a dialog — whose close can drop focus on
+    // <body> when the control that opened it is gone — so send focus back. Only a text
+    // selection has a caret to restore; a block selection just refocuses the iframe.
+    if (state.activeSurface !== 'wysiwyg') return;
+    const active = deepActiveElement();
+    const lost = !active || active === document.body;
+    if (!lost && !focusedToolbar()) return;
+    state.iframeEl?.focus();
+    if (!state.blockBySurface.wysiwyg) canvasBus.wysiwygFocusRequest.emit();
   },
 
   reset() {
     setSurface(null);
-    if (state.blockEditOpen) canvasBus.blockEditState.emit({ open: false });
     state.showableBySurface.doc = false;
     state.showableBySurface.wysiwyg = false;
     state.blockBySurface.doc = null;

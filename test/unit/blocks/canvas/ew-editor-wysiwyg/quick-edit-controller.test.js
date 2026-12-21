@@ -4,7 +4,8 @@ import { setNx } from '../../../../../scripts/utils.js';
 
 setNx('/test/fixtures/nx', { hostname: 'example.com' });
 
-const { createControllerOnMessage } = await import('../../../../../blocks/canvas/ew-editor-wysiwyg/quick-edit-controller.js');
+const { createControllerOnMessage, handleCommentShortcut } = await import('../../../../../blocks/canvas/ew-editor-wysiwyg/quick-edit-controller.js');
+const { setCommentsController } = await import('../../../../../blocks/canvas/editor-utils/comments-bridge.js');
 
 function makeCtx(canWrite) {
   const nodeFromJSON = sinon.spy();
@@ -170,5 +171,42 @@ describe('quick-edit-controller QUICK_EDIT_IFRAME_CLICK forwarding', () => {
     const onMessage = createControllerOnMessage(ctx);
     expect(() => onMessage({ data: { type: 'quick-edit-iframe-click', payload: { target: 'p' } } }))
       .to.not.throw();
+  });
+});
+
+describe('quick-edit-controller FOCUS_TOOLBAR', () => {
+  let focusToolbar;
+
+  beforeEach(async () => {
+    const { toolbarController } = await import('../../../../../blocks/canvas/editor-utils/toolbar-controller.js');
+    focusToolbar = sinon.stub(toolbarController, 'focusToolbar').returns(true);
+  });
+
+  afterEach(() => focusToolbar.restore());
+
+  it('moves focus to the host toolbar on Alt+F10 in the iframe, even when read-only', () => {
+    send(createControllerOnMessage(makeCtx(false)), { type: 'focus-toolbar' });
+    expect(focusToolbar.calledOnce).to.be.true;
+  });
+
+  it('ignores messages without a type', () => {
+    send(createControllerOnMessage(makeCtx(true)), {});
+    expect(focusToolbar.called).to.be.false;
+  });
+});
+
+describe('handleCommentShortcut', () => {
+  afterEach(() => setCommentsController(null));
+
+  it('does not start a comment or open the panel when comments are disabled', async () => {
+    const requestCompose = sinon.spy();
+    const onOpen = sinon.spy();
+    document.addEventListener('nx-panel-open', onOpen);
+    setCommentsController({ available: false, requestCompose });
+    await handleCommentShortcut();
+    await new Promise((resolve) => { setTimeout(resolve, 50); });
+    document.removeEventListener('nx-panel-open', onOpen);
+    expect(requestCompose.called).to.equal(false);
+    expect(onOpen.called).to.equal(false);
   });
 });

@@ -1,7 +1,9 @@
 import { Plugin } from 'da-y-wrapper';
 import { getNx2Api } from '../../../../scripts/utils.js';
-import { getSourceUploadContext } from './sourceUploadContext.js';
-import { dataUrlByteLength, refuseOversizedImage } from '../../utils/image-upload.js';
+import { getSourceUploadContext, getSourceOrgSite } from './sourceUploadContext.js';
+import { dataUrlByteLength, refuseOversizedImage } from '../../../shared/image-upload.js';
+import { isLocalUploadDisabled, LOCAL_UPLOAD_DISABLED_MESSAGE } from '../../utils/local-upload.js';
+import { notifyDropResult } from '../../drop/pipeline.js';
 
 const FPO_IMG_URL = '/blocks/edit/img/fpo.svg';
 
@@ -23,7 +25,12 @@ function removeFpo(view, fpoSrc) {
   });
 }
 
-export async function uploadBase64Image(view, { src, path, fpoSrc, parent }) {
+export async function uploadBase64Image(view, { src, path, fpoSrc, parent, orgSite }) {
+  if (await isLocalUploadDisabled(orgSite)) {
+    removeFpo(view, fpoSrc);
+    notifyDropResult({ ok: false, message: LOCAL_UPLOAD_DISABLED_MESSAGE });
+    return;
+  }
   if (await refuseOversizedImage(dataUrlByteLength(src), parent)) {
     removeFpo(view, fpoSrc);
     return;
@@ -66,8 +73,10 @@ export default function base64Uploader({ getSourceUrl, getEditorView }) {
             return html;
           }
 
-          const details = getSourceUploadContext(getSourceUrl() ?? '');
+          const sourceUrl = getSourceUrl() ?? '';
+          const details = getSourceUploadContext(sourceUrl);
           if (!details) return html;
+          const orgSite = getSourceOrgSite(sourceUrl);
 
           dataImgs.forEach((img) => {
             const src = img.getAttribute('src');
@@ -78,7 +87,8 @@ export default function base64Uploader({ getSourceUrl, getEditorView }) {
             img.setAttribute('src', fpoSrc);
 
             const view = getEditorView();
-            if (view) uploadBase64Image(view, { src, path, fpoSrc, parent: details.parent });
+            const { parent } = details;
+            if (view) uploadBase64Image(view, { src, path, fpoSrc, parent, orgSite });
           });
 
           const serializer = new XMLSerializer();

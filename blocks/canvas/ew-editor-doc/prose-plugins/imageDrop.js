@@ -1,8 +1,11 @@
 import { Plugin, TextSelection } from 'da-y-wrapper';
 import { getNx2Api } from '../../../../scripts/utils.js';
-import { getSourceUploadContext } from './sourceUploadContext.js';
-import { refuseOversizedImage } from '../../utils/image-upload.js';
+import { getSourceUploadContext, getSourceOrgSite } from './sourceUploadContext.js';
+import { refuseOversizedImage } from '../../../shared/image-upload.js';
 import { SUPPORTED_IMAGE_TYPES as SUPPORTED_IMAGE_FILES } from '../../../shared/constants.js';
+import { fromDataTransfer } from '../../drop/payload.js';
+import { performDrop, notifyDropResult } from '../../drop/pipeline.js';
+import { isLocalUploadDisabled, LOCAL_UPLOAD_DISABLED_MESSAGE } from '../../utils/local-upload.js';
 
 export { SUPPORTED_IMAGE_FILES };
 
@@ -43,7 +46,12 @@ export async function uploadImageFile(view, file, details) {
   docImg.src = contentUrl;
 }
 
+const isExternalDrag = (view, event) => !view.dragging && !!event.dataTransfer;
+
 /**
+ * Native drops from outside the browser. Only image files are accepted; other external
+ * content is refused. Extension and assets rail drops never reach this plugin: their
+ * session overlay sits above the editor and calls the drop pipeline directly.
  * @param {import('prosemirror-model').Schema} schema
  * @param {() => string | null} getSourceUrl
  */
@@ -51,18 +59,28 @@ export default function imageDrop(schema, getSourceUrl) {
   return new Plugin({
     props: {
       handleDOMEvents: {
-        drop: (view, event) => {
+        dragover: (view, event) => {
+          if (!isExternalDrag(view, event)) return false;
           event.preventDefault();
-
-          const { files } = event.dataTransfer;
-          if (files.length === 0) return false;
-
-          const details = getSourceUploadContext(getSourceUrl() ?? '');
-          if (!details) return false;
-
-          ([...files]).forEach(async (file) => {
-            await uploadImageFile(view, file, details);
-          });
+          const accepted = view.editable && event.dataTransfer.types.includes('Files');
+          event.dataTransfer.dropEffect = accepted ? 'copy' : 'none';
+          return true;
+        },
+        drop: (view, event) => {
+          if (!isExternalDrag(view, event)) return false;
+          event.preventDefault();
+          const payload = view.editable && fromDataTransfer(event.dataTransfer);
+          const url = getSourceUrl() ?? '';
+          const upload = getSourceUploadContext(url);
+          const orgSite = getSourceOrgSite(url);
+          if (!payload || !upload || !orgSite) return true;
+          const coords = { left: event.clientX, top: event.clientY };
+          const pos = view.posAtCoords(coords)?.pos ?? view.state.selection.from;
+          const target = { editor: 'doc', pos, doc: view.state.doc, coords };
+          isLocalUploadDisabled(orgSite).then((disabled) => (disabled
+            ? { ok: false, error: 'local-upload-disabled', message: LOCAL_UPLOAD_DISABLED_MESSAGE }
+            : performDrop({ payload, target, view, context: { ...orgSite, ...upload } })))
+            .then(notifyDropResult);
           return true;
         },
       },

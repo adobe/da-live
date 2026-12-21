@@ -8,36 +8,17 @@ const [
   { getRepositoryConfig, getResponsiveImageConfig },
   { buildAssetSelectorProps, rememberAssetFolder },
   { applySiteImageModifiers },
-  { MISSING_FORMAT_ERROR_MSG, resolveAssetSelection },
+  { MISSING_FORMAT_ERROR_MSG, resolveAssetSelection, assetNodeSpec },
   { ASSET_SELECTOR_URL },
+  { formatExternalBrief },
 ] = await Promise.all([
   import(`${nx2}/utils/aem-assets/repository-config.js`),
   import(`${nx2}/utils/aem-assets/selector-props.js`),
   import(`${nx2}/utils/aem-assets/image-modifiers.js`),
   import(`${nx2}/utils/aem-assets/selection.js`),
   import(`${nx2}/utils/aem-assets/selector.js`),
+  import(`${nx2}/utils/aem-assets/external-brief.js`),
 ]);
-
-export function formatExternalBrief(doc) {
-  let title = '';
-  doc.descendants((node) => {
-    if (node.type.name === 'heading' && node.attrs.level === 1 && !title) {
-      title = node.textContent;
-    }
-    return !title;
-  });
-
-  const contentPlainText = doc.textContent;
-  if (!contentPlainText) return '';
-
-  return `The user is looking for assets that match a web page with the following content:
-
-  ${title ? `Title: ${title}` : ''}
-
-  ${contentPlainText}
-
-  Please suggest Assets that are visually appealing and relevant to the subject.`;
-}
 
 function showErrorPanel(container, onBack, onCancel, message) {
   container.innerHTML = `<p class="da-dialog-asset-error">${message}</p><div class="da-dialog-asset-buttons"><button class="back">Back</button><button class="cancel">Cancel</button></div>`;
@@ -114,6 +95,14 @@ export function buildHandleSelection({
     }
 
     const { href, isImage, alt } = selection;
+    const { imageType } = repoConfig;
+    const cropImageType = imageType === 'link' ? null : imageType;
+    const imageAttrs = (src) => assetNodeSpec({
+      href: src,
+      isImage: true,
+      alt,
+      imageType: cropImageType,
+    }).attrs;
 
     // Smart crop flow (only for images with smart crop enabled)
     if (isImage && repoConfig.isSmartCrop) {
@@ -131,8 +120,7 @@ export function buildHandleSelection({
           closeAndReset();
           const nodes = srcs.map((src) => createImageNode(
             view,
-            applySiteImageModifiers(src, repoConfig.siteImageModifiers),
-            alt,
+            imageAttrs(applySiteImageModifiers(src, repoConfig.siteImageModifiers)),
           ));
           insertFragment(view, nodes);
         },
@@ -142,7 +130,7 @@ export function buildHandleSelection({
 
       if (!hasCrops) {
         closeAndReset();
-        insertImage(view, href, alt);
+        insertImage(view, imageAttrs(href));
       }
       return;
     }
@@ -150,10 +138,11 @@ export function buildHandleSelection({
     // Standard insertion
     close();
 
-    if (!isImage || repoConfig.insertAsLink) {
-      insertLink(view, href);
+    const spec = assetNodeSpec({ href, isImage, alt, imageType });
+    if (spec.kind === 'link') {
+      insertLink(view, spec.href);
     } else {
-      insertImage(view, href, alt);
+      insertImage(view, spec.attrs);
     }
   };
 }

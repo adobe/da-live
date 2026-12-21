@@ -2,6 +2,8 @@ import { LitElement, html, nothing } from 'da-lit';
 import { getNx } from '../../scripts/utils.js';
 import inlinesvg from '../shared/inlinesvg.js';
 import { handleSave } from './utils/utils.js';
+import makeKeyboardAccessible, { releaseKeyboard } from './utils/keyboard.js';
+import { addRichText, hasRichText } from './utils/rich-text-menu.js';
 
 const { loadStyle } = await import(`${getNx()}/utils/utils.js`);
 
@@ -43,6 +45,7 @@ class DaSheetTabs extends LitElement {
 
   showSheet(idx) {
     this._active = idx;
+    releaseKeyboard(this.jexcel[idx]);
     this.sheetContents.forEach((sheet) => { sheet.style.display = 'none'; });
     this.sheetContents[idx].style.display = 'block';
   }
@@ -95,6 +98,10 @@ class DaSheetTabs extends LitElement {
     newSheet.options.onafterchanges = () => {
       handleSave(this.jexcel, this.tabContainer.details.view);
     };
+    makeKeyboardAccessible(newSheet);
+    if (this.jexcel.some(hasRichText)) addRichText(newSheet);
+    // Keep keys in the name input until the user moves into the new grid
+    releaseKeyboard();
 
     // Refresh the tab names
     this._names = this.getNames();

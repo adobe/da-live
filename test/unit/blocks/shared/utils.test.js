@@ -1,5 +1,6 @@
 import { expect } from '@esm-bundle/chai';
-import { setNx } from '../../../../scripts/utils.js';
+import sinon from 'sinon';
+import { setNx, getNx2 } from '../../../../scripts/utils.js';
 import { DA_ORIGIN } from '../../../../blocks/shared/constants.js';
 import {
   daFetch,
@@ -9,13 +10,24 @@ import {
   getSheetByIndex,
   getSheetByName,
   getFirstSheet,
+  getEditorConfigs,
   delay,
   getSidekickConfig,
   sanitizeName,
   fetchDaConfigs,
+  fetchConfigBusOptions,
+  canEditOrgConfig,
+  canReadOrgConfig,
+  canReadSiteConfig,
+  canEditSiteConfig,
+  canReadAccessPolicy,
+  canEditAccessPolicy,
+  canAdministerAccessPolicy,
+  getConfigPermissions,
   getAuthToken,
   isValidHref,
   livePreviewLogin,
+  openProfileMenu,
 } from '../../../../blocks/shared/utils.js';
 
 // daFetch's 401-no-token path lazy-loads the banner module, which resolves
@@ -24,6 +36,12 @@ import {
 setNx('/test/fixtures/nx', { hostname: 'example.com' });
 
 describe('getSheetByIndex', () => {
+  it('Handles an absent hlx6 org config', () => {
+    expect(getSheetByIndex(null)).to.equal(undefined);
+    expect(getFirstSheet(null)).to.equal(undefined);
+    expect(getSheetByName(null, 'library')).to.equal(undefined);
+  });
+
   it('Returns data directly for non-multi-sheet', () => {
     const json = { ':type': 'sheet', data: [{ a: 1 }] };
     expect(getSheetByIndex(json)).to.deep.equal([{ a: 1 }]);
@@ -106,6 +124,53 @@ describe('getFirstSheet', () => {
   it('Returns data directly for non-multi-sheet', () => {
     const json = { ':type': 'sheet', data: [{ c: 3 }] };
     expect(getFirstSheet(json)).to.deep.equal([{ c: 3 }]);
+  });
+});
+
+describe('getEditorConfigs', () => {
+  it('keeps site settings before org settings and uses only the first declared sheet', () => {
+    const orgConfig = {
+      data: [
+        { key: 'editor.path', value: '/org/site=/org-editor#' },
+        { key: 'editor.hidePublish', value: '/org/site/org-hidden' },
+      ],
+    };
+    const siteConfig = {
+      ':type': 'multi-sheet',
+      ':names': ['settings', 'other'],
+      other: { data: [{ key: 'editor.path', value: '/org/site=/wrong-editor#' }] },
+      settings: {
+        data: [
+          { key: 'editor.path', value: '/org/site=/site-editor#' },
+          { key: 'editor.path', value: '/org/site/docs=/docs-editor#' },
+          { key: 'editor.hidePublish', value: '/org/site/site-hidden' },
+          { key: 'unrelated', value: 'ignored' },
+        ],
+      },
+    };
+    const configs = [orgConfig, null, siteConfig];
+    expect(getEditorConfigs(configs)).to.deep.equal({
+      editorConfs: [
+        '/org/site=/site-editor#',
+        '/org/site/docs=/docs-editor#',
+        '/org/site=/org-editor#',
+      ],
+      hidePublishConfs: ['/org/site/site-hidden', '/org/site/org-hidden'],
+      enforcePreflight: false,
+    });
+    expect(configs).to.deep.equal([orgConfig, null, siteConfig]);
+  });
+
+  it('returns no editor settings when configs or first sheets are missing', () => {
+    expect(getEditorConfigs([null, {}, { ':type': 'multi-sheet', ':names': [] }]))
+      .to.deep.equal({ editorConfs: [], hidePublishConfs: [], enforcePreflight: false });
+  });
+
+  it('enables enforcePreflight when any config sets it to true, case-insensitively', () => {
+    const on = { data: [{ key: 'editor.enforcePreflight', value: 'TRUE' }] };
+    const off = { data: [{ key: 'editor.enforcePreflight', value: 'false' }] };
+    expect(getEditorConfigs([on, off]).enforcePreflight).to.equal(true);
+    expect(getEditorConfigs([off]).enforcePreflight).to.equal(false);
   });
 });
 
@@ -746,6 +811,228 @@ describe('getSidekickConfig', () => {
   });
 });
 
+describe('fetchConfigBusOptions', () => {
+  let savedFetch;
+  let sandbox;
+  let index = 0;
+
+  beforeEach(() => {
+    savedFetch = window.fetch;
+    sandbox = sinon.createSandbox();
+    index += 1;
+  });
+
+  afterEach(() => {
+    sandbox.restore();
+    window.fetch = savedFetch;
+    Object.keys(localStorage)
+      .filter((key) => key.startsWith(`da-rendering-v2:/preview-options-${index}/`))
+      .forEach((key) => localStorage.removeItem(key));
+  });
+
+  const cases = [
+    { title: 'preserves metadata for rendering version 1', version: 1, expected: true },
+    { title: 'extracts metadata for rendering version 2', version: 2, expected: false },
+    { title: 'extracts metadata for later rendering versions', version: 3, expected: false },
+    { title: 'compares string versions like the pipeline', version: '2', expected: false },
+    { title: 'does not treat null as an absent version', version: null, expected: true },
+  ];
+
+  cases.forEach(({ title, version, expected }) => {
+    it(title, async () => {
+      const org = `preview-options-${index}`;
+      const site = 'site';
+      const requested = [];
+      window.fetch = async (url) => {
+        requested.push(url);
+        return new Response(JSON.stringify({
+          features: { rendering: { version } },
+          created: expected ? '2026-05-01' : '2026-04-30',
+        }), { status: 200 });
+      };
+      expect(await fetchConfigBusOptions({ org, site }))
+        .to.deep.equal({ legacySectionMetadata: expected });
+      expect(requested).to.deep.equal([`https://api.aem.live/${org}/sites/${site}/config.json`]);
+    });
+  });
+
+  [
+    { created: '2026-04-30T23:59:59.999Z', expected: true },
+    { created: '2026-05-01T00:00:00.000Z', expected: false },
+    { created: '2026-11-10T00:00:00.000Z', expected: false },
+    { created: undefined, expected: true },
+    { created: 'invalid', expected: true },
+  ].forEach(({ created, expected }) => {
+    it(`uses the pipeline creation-date fallback for ${created}`, async () => {
+      const org = `preview-options-${index}`;
+      const configUrl = `https://api.aem.live/${org}/sites/site/config.json`;
+      const requested = [];
+      window.fetch = async (url) => {
+        requested.push(url);
+        return new Response(JSON.stringify({ created }));
+      };
+      expect(await fetchConfigBusOptions({ org, site: 'site' }))
+        .to.deep.equal({ legacySectionMetadata: expected });
+      expect(requested).to.deep.equal([configUrl]);
+    });
+  });
+
+  it('uses the creation date when rendering exists without a version', async () => {
+    window.fetch = async () => new Response(JSON.stringify({
+      features: { rendering: {} },
+      created: '2026-04-30',
+    }));
+    expect(await fetchConfigBusOptions({ org: `preview-options-${index}`, site: 'site' }))
+      .to.deep.equal({ legacySectionMetadata: true });
+  });
+
+  it('shares in-flight and resolved requests for a site, but not across sites', async () => {
+    const org = `preview-options-${index}`;
+    const requested = [];
+    window.fetch = async (url) => {
+      requested.push(url);
+      return new Response(JSON.stringify({ features: { rendering: { version: url.includes('/sites/legacy/') ? 1 : 2 } } }));
+    };
+    const first = fetchConfigBusOptions({ org, site: 'legacy' });
+    const second = fetchConfigBusOptions({ org, site: 'legacy' });
+    expect(first).to.equal(second);
+    expect(await first).to.deep.equal({ legacySectionMetadata: true });
+    expect(await fetchConfigBusOptions({ org, site: 'legacy' }))
+      .to.deep.equal({ legacySectionMetadata: true });
+    expect(await fetchConfigBusOptions({ org, site: 'modern' }))
+      .to.deep.equal({ legacySectionMetadata: false });
+    expect(requested).to.have.lengthOf(2);
+    expect(JSON.parse(localStorage.getItem(`da-rendering-v2:/${org}/legacy`)).enabled)
+      .to.equal(false);
+    expect(JSON.parse(localStorage.getItem(`da-rendering-v2:/${org}/modern`)).enabled)
+      .to.equal(true);
+  });
+
+  [true, false].forEach((enabled) => {
+    it(`uses a persisted ${enabled} decision without an API request`, async () => {
+      const org = `preview-options-${index}`;
+      localStorage.setItem(`da-rendering-v2:/${org}/site`, JSON.stringify({
+        enabled,
+        expiresAt: Date.now() + 15 * 60 * 1000,
+      }));
+      const fetch = sandbox.stub(window, 'fetch').rejects(new Error('unexpected fetch'));
+      expect(await fetchConfigBusOptions({ org, site: 'site' }))
+        .to.deep.equal({ legacySectionMetadata: !enabled });
+      expect(fetch.called).to.equal(false);
+    });
+
+    it(`refreshes a ${enabled} decision exactly when its 15-minute TTL expires`, async () => {
+      const org = `preview-options-${index}`;
+      const key = `da-rendering-v2:/${org}/site`;
+      const clock = sandbox.useFakeTimers({ now: Date.now(), toFake: ['Date'] });
+      const expiresAt = Date.now() + 15 * 60 * 1000;
+      let version = enabled ? 2 : 1;
+      const fetch = sandbox.stub(window, 'fetch').callsFake(async () => new Response(
+        JSON.stringify({ features: { rendering: { version } } }),
+      ));
+      expect(await fetchConfigBusOptions({ org, site: 'site' }))
+        .to.deep.equal({ legacySectionMetadata: !enabled });
+      expect(JSON.parse(localStorage.getItem(key))).to.deep.equal({ enabled, expiresAt });
+      version = enabled ? 1 : 2;
+      clock.tick(15 * 60 * 1000 - 1);
+      expect(await fetchConfigBusOptions({ org, site: 'site' }))
+        .to.deep.equal({ legacySectionMetadata: !enabled });
+      expect(fetch.callCount).to.equal(1);
+      clock.tick(1);
+      expect(await fetchConfigBusOptions({ org, site: 'site' }))
+        .to.deep.equal({ legacySectionMetadata: enabled });
+      expect(fetch.callCount).to.equal(2);
+      expect(JSON.parse(localStorage.getItem(key))).to.deep.equal({
+        enabled: !enabled,
+        expiresAt: expiresAt + 15 * 60 * 1000,
+      });
+    });
+  });
+
+  ['invalid', 'null', '{"enabled":"false","expiresAt":9999999999999}', '{"enabled":true}']
+    .forEach((cached) => {
+      it(`refreshes an invalid cache entry: ${cached}`, async () => {
+        const org = `preview-options-${index}`;
+        const key = `da-rendering-v2:/${org}/site`;
+        localStorage.setItem(key, cached);
+        const fetch = sandbox.stub(window, 'fetch').resolves(new Response(
+          JSON.stringify({ features: { rendering: { version: 1 } } }),
+        ));
+        expect(await fetchConfigBusOptions({ org, site: 'site' }))
+          .to.deep.equal({ legacySectionMetadata: true });
+        expect(fetch.callCount).to.equal(1);
+        expect(JSON.parse(localStorage.getItem(key)).enabled).to.equal(false);
+      });
+    });
+
+  it('still returns the API decision when cache reads and writes fail', async () => {
+    const org = `preview-options-${index}`;
+    const key = `da-rendering-v2:/${org}/site`;
+    const originalGet = Storage.prototype.getItem;
+    sandbox.stub(Storage.prototype, 'getItem').callsFake(function getItem(name) {
+      if (name === key) throw new Error('storage unavailable');
+      return originalGet.call(this, name);
+    });
+    sandbox.stub(Storage.prototype, 'setItem').throws(new Error('storage full'));
+    const fetch = sandbox.stub(window, 'fetch').callsFake(async () => new Response(
+      JSON.stringify({ features: { rendering: { version: 1 } } }),
+    ));
+    expect(await fetchConfigBusOptions({ org, site: 'site' }))
+      .to.deep.equal({ legacySectionMetadata: true });
+    expect(await fetchConfigBusOptions({ org, site: 'site' }))
+      .to.deep.equal({ legacySectionMetadata: true });
+    expect(fetch.callCount).to.equal(2);
+  });
+
+  ['unauthorized', 'offline', 'invalid JSON', 'missing site'].forEach((failure) => {
+    it(`keeps extraction on ${failure} and allows a retry`, async () => {
+      const params = { org: `preview-options-${index}`, site: 'site' };
+      window.fetch = async () => {
+        if (failure === 'offline') throw new Error('offline');
+        if (failure === 'invalid JSON') return new Response('invalid');
+        if (failure === 'missing site') return new Response('', { status: 404 });
+        return new Response('', { status: 401 });
+      };
+      expect(await fetchConfigBusOptions(params)).to.deep.equal({ legacySectionMetadata: false });
+      expect(localStorage.getItem(`da-rendering-v2:/${params.org}/${params.site}`)).to.equal(null);
+      window.fetch = async () => new Response(
+        JSON.stringify({ features: { rendering: { version: 1 } } }),
+      );
+      expect(await fetchConfigBusOptions(params)).to.deep.equal({ legacySectionMetadata: true });
+    });
+  });
+
+  it('does not request config without an org and site', async () => {
+    window.fetch = () => { throw new Error('unexpected fetch'); };
+    expect(await fetchConfigBusOptions({ org: 'org' }))
+      .to.deep.equal({ legacySectionMetadata: false });
+    expect(await fetchConfigBusOptions({ site: 'site' }))
+      .to.deep.equal({ legacySectionMetadata: false });
+  });
+
+  it('authenticates config requests with the existing AEM fetch helper', async () => {
+    const savedIms = window.adobeIMS;
+    const savedLocalStorage = localStorage.getItem('nx-ims');
+    localStorage.setItem('nx-ims', 'true');
+    window.adobeIMS = { getAccessToken: () => ({ token: 'test-token' }) };
+    let options;
+    window.fetch = async (url, opts) => {
+      options = opts;
+      return new Response(JSON.stringify({ features: { rendering: { version: 2 } } }));
+    };
+    try {
+      await fetchConfigBusOptions({ org: `preview-options-${index}`, site: 'site' });
+      expect(options.credentials).to.equal('include');
+      expect(options.headers.Authorization).to.equal('Bearer test-token');
+      expect(options.headers['x-content-source-authorization']).to.equal('Bearer test-token');
+    } finally {
+      window.adobeIMS = savedIms;
+      if (savedLocalStorage === null) localStorage.removeItem('nx-ims');
+      else localStorage.setItem('nx-ims', savedLocalStorage);
+    }
+  });
+});
+
 describe('fetchDaConfigs', () => {
   let savedFetch;
   let savedLocalStorage;
@@ -820,6 +1107,362 @@ describe('fetchDaConfigs', () => {
 
     const [orgConfig] = await Promise.all(fetchDaConfigs({ org: 'cfgfail' }));
     expect(orgConfig).to.deep.equal({ error: 'Error loading /cfgfail', status: 500 });
+  });
+
+  it('uses only the hlx6 site config and shares concurrent and repeated requests', async () => {
+    const org = 'cfg-hlx6-only';
+    const site = 'site';
+    const calls = [];
+    window.fetch = async (url) => {
+      calls.push(String(url));
+      if (String(url).includes('/ping/')) {
+        return new Response('', { headers: { 'x-api-upgrade-available': 'true' } });
+      }
+      if (String(url).startsWith(DA_ORIGIN)) return new Response('', { status: 404 });
+      return new Response(JSON.stringify({ config: [{ key: 'editor.path', value: '/canvas#' }] }));
+    };
+
+    const [first, second] = await Promise.all([
+      Promise.all(fetchDaConfigs({ org, site })),
+      Promise.all(fetchDaConfigs({ org, site })),
+    ]);
+    const repeated = await Promise.all(fetchDaConfigs({ org, site }));
+    expect(first).to.have.lengthOf(2);
+    expect(first[0]).to.equal(null);
+    expect(getFirstSheet(first[1])).to.deep.equal([{ key: 'editor.path', value: '/canvas#' }]);
+    expect(second).to.deep.equal(first);
+    expect(repeated).to.deep.equal(first);
+    expect(calls.filter((url) => url.includes('/config/editor/da.json'))).to.deep.equal([
+      `https://api.aem.live/${org}/sites/${site}/config/editor/da.json`,
+    ]);
+    expect(calls.filter((url) => url === `${DA_ORIGIN}/config/${org}/${site}/`)).to.have.lengthOf(0);
+  });
+
+  it('shares one site config request with the nx2 config consumers (e.g. EW flags)', async () => {
+    const org = 'cfg-shared-nx2';
+    const site = 'site';
+    const calls = [];
+    window.fetch = async (url) => {
+      calls.push(String(url));
+      if (String(url).includes('/ping/')) {
+        return new Response('', { headers: { 'x-api-upgrade-available': 'true' } });
+      }
+      return new Response(JSON.stringify({ config: [{ key: 'editor.path', value: '/canvas#' }] }), { headers: { 'x-da-actions': `/${org}/${site}=read,write` } });
+    };
+    const nx2DaConfig = await import(`${getNx2()}/utils/daConfig.js`);
+
+    const [[, nx2Site], [liveOrg, liveSite]] = await Promise.all([
+      Promise.all(nx2DaConfig.fetchDaConfigs({ org, site })),
+      Promise.all(fetchDaConfigs({ org, site })),
+    ]);
+
+    expect(liveOrg).to.equal(null);
+    expect(liveSite).to.equal(nx2Site);
+    expect(getConfigPermissions(liveSite)).to.deep.equal(['read', 'write']);
+    expect(calls.filter((url) => url.includes('/config/editor/da.json'))).to.have.lengthOf(1);
+  });
+
+  it('does not inherit cached org config on hlx6 or affect a legacy site in the same org', async () => {
+    const org = 'cfg-mixed-backends';
+    const orgJson = { data: [{ key: 'legacy', value: 'org' }] };
+    const calls = [];
+    window.fetch = async (url) => {
+      calls.push(String(url));
+      if (String(url).includes('/ping/')) {
+        return new Response('', { headers: String(url).endsWith('/upgraded') ? { 'x-api-upgrade-available': 'true' } : {} });
+      }
+      if (String(url).startsWith('https://api.aem.live')) {
+        return new Response(JSON.stringify({ config: [] }));
+      }
+      return new Response(JSON.stringify(orgJson));
+    };
+
+    const [cachedOrg] = await Promise.all(fetchDaConfigs({ org }));
+    const [hlx6Org] = await Promise.all(fetchDaConfigs({ org, site: 'upgraded' }));
+    const [legacyOrg] = await Promise.all(fetchDaConfigs({ org, site: 'legacy' }));
+    expect(hlx6Org).to.equal(null);
+    expect(legacyOrg).to.equal(cachedOrg);
+    expect(calls.filter((url) => url === `${DA_ORIGIN}/config/${org}/`)).to.have.lengthOf(1);
+  });
+
+  it('exposes the x-da-actions permissions without changing the config', async () => {
+    window.fetch = async (url) => {
+      if (String(url).includes('/ping/')) return new Response('', { status: 200 });
+      return new Response(JSON.stringify({ data: [] }), {
+        status: 200,
+        headers: { 'X-da-actions': '/cfgperm=read,write' },
+      });
+    };
+
+    const [orgConfig] = await Promise.all(fetchDaConfigs({ org: 'cfgperm' }));
+    expect(getConfigPermissions(orgConfig)).to.deep.equal(['read', 'write']);
+    expect(orgConfig).to.deep.equal({ data: [] });
+  });
+
+  it('keeps the x-da-actions permissions on a failed config fetch', async () => {
+    window.fetch = async (url) => {
+      if (String(url).includes('/ping/')) return new Response('', { status: 200 });
+      return new Response('', { status: 403, headers: { 'X-da-actions': '/cfgdenied=read' } });
+    };
+
+    const [orgConfig] = await Promise.all(fetchDaConfigs({ org: 'cfgdenied' }));
+    expect(getConfigPermissions(orgConfig)).to.deep.equal(['read']);
+    expect(orgConfig).to.deep.equal({ error: 'Error loading /cfgdenied', status: 403 });
+  });
+
+  it('does not throw when the same config object is returned twice', async () => {
+    const shared = { data: [] };
+    window.fetch = async (url) => {
+      if (String(url).includes('/ping/')) return new Response('', { status: 200 });
+      const resp = new Response('', { status: 200, headers: { 'X-da-actions': '/x=read' } });
+      resp.json = async () => shared;
+      return resp;
+    };
+
+    const [first] = await Promise.all(fetchDaConfigs({ org: 'cfgshared1' }));
+    const [second] = await Promise.all(fetchDaConfigs({ org: 'cfgshared2' }));
+    expect(first).to.equal(shared);
+    expect(getConfigPermissions(second)).to.deep.equal(['read']);
+  });
+
+  it('leaves the org config permissions sheet untouched', async () => {
+    const sheet = { data: [{ path: 'CONFIG', groups: 'a@b.c', actions: 'write' }] };
+    window.fetch = async (url) => {
+      if (String(url).includes('/ping/')) return new Response('', { status: 200 });
+      return new Response(JSON.stringify({ ':names': ['permissions'], ':type': 'multi-sheet', permissions: sheet }), {
+        status: 200,
+        headers: { 'X-da-actions': '/x=read,write' },
+      });
+    };
+
+    const [orgConfig] = await Promise.all(fetchDaConfigs({ org: 'cfgsheet' }));
+    expect(orgConfig.permissions).to.deep.equal(sheet);
+    expect(JSON.parse(JSON.stringify(orgConfig)).permissions).to.deep.equal(sheet);
+    expect(getConfigPermissions(orgConfig)).to.deep.equal(['read', 'write']);
+  });
+});
+
+describe('configuration access checks', () => {
+  let savedFetch;
+  let calls;
+  beforeEach(() => {
+    savedFetch = window.fetch;
+    window.localStorage.removeItem('nx-ims');
+    calls = [];
+  });
+  afterEach(() => { window.fetch = savedFetch; });
+
+  const checks = (org, site) => Promise.all([
+    canReadOrgConfig(org),
+    canEditOrgConfig(org),
+    canReadSiteConfig(org, site),
+    canEditSiteConfig(org, site),
+    canReadAccessPolicy(org, site),
+    canEditAccessPolicy(org, site),
+    canAdministerAccessPolicy(org, site),
+  ]);
+  const mockDa = (orgResponse, siteResponse = orgResponse) => {
+    window.fetch = async (url) => {
+      calls.push(String(url));
+      if (String(url).includes('/ping/')) return new Response('');
+      const { status, actions } = String(url).endsWith('/site/') ? siteResponse : orgResponse;
+      return new Response(status === 200 ? '{}' : '', {
+        status,
+        headers: actions ? { 'x-da-actions': `/x=${actions}` } : {},
+      });
+    };
+  };
+
+  it('distinguishes DA config readers from writers', async () => {
+    mockDa({ status: 200, actions: 'read' });
+    expect(await checks('cap-org-read', 'site')).to.deep.equal([true, false, true, false, true, false, false]);
+    mockDa({ status: 200, actions: 'read,write' });
+    expect(await checks('cap-org-write', 'site')).to.deep.equal([true, true, true, true, true, true, true]);
+  });
+
+  it('keeps DA site editing independent of org config and org-owned policy editing', async () => {
+    mockDa({ status: 200, actions: 'read' }, { status: 200, actions: 'read,write' });
+    expect(await checks('cap-site-write', 'site')).to.deep.equal([true, false, true, true, true, false, false]);
+    expect(calls.filter((url) => !url.includes('/ping/'))).to.have.lengthOf(2);
+
+    mockDa({ status: 403 }, { status: 200, actions: 'read' });
+    expect(await checks('cap-site-only', 'site')).to.deep.equal([false, false, true, false, false, false, false]);
+
+    mockDa({ status: 200, actions: 'read' }, { status: 403 });
+    expect(await checks('cap-site-denied', 'site')).to.deep.equal([true, false, false, false, true, false, false]);
+  });
+
+  it('uses server action headers when a DA config does not exist yet', async () => {
+    mockDa({ status: 404, actions: 'read' });
+    expect(await checks('cap-missing-read', 'site')).to.deep.equal([true, false, true, false, true, false, false]);
+    mockDa({ status: 404, actions: 'write' });
+    expect(await checks('cap-missing-write', 'site')).to.deep.equal([true, true, true, true, true, true, true]);
+    mockDa({ status: 404 });
+    expect(await checks('cap-missing-no-actions', 'site')).to.deep.equal(Array(7).fill(false));
+  });
+
+  it('does not assume write access from a successful DA response with no action hints', async () => {
+    mockDa({ status: 200 });
+    expect(await checks('cap-no-actions', 'site')).to.deep.equal([true, false, true, false, true, false, false]);
+  });
+
+  it('keeps DA scopes independent when either config lookup fails', async () => {
+    mockDa({ status: 500 }, { status: 200, actions: 'read' });
+    expect(await checks('cap-org-error', 'site')).to.deep.equal([false, false, true, false, false, false, false]);
+    mockDa({ status: 200, actions: 'read' }, { status: 500 });
+    expect(await checks('cap-site-error', 'site')).to.deep.equal([true, false, false, false, true, false, false]);
+  });
+
+  const mockHlx6 = (config, profile = { email: 'user@example.com' }, status = 200) => {
+    window.fetch = async (url) => {
+      calls.push(String(url));
+      if (String(url).includes('/ping/')) {
+        return new Response('', { headers: { 'x-api-upgrade-available': 'true' } });
+      }
+      if (String(url).includes('/profile?')) return new Response(JSON.stringify({ profile }));
+      if (String(url).startsWith(DA_ORIGIN)) {
+        return new Response('{}', { headers: { 'x-da-actions': '/x=read' } });
+      }
+      return new Response(typeof config === 'string' ? config : JSON.stringify(config), { status });
+    };
+  };
+  const policy = (admin) => ({ access: { admin } });
+  const siteChecks = (org) => Promise.all([
+    canReadSiteConfig(org, 'site'),
+    canEditSiteConfig(org, 'site'),
+    canReadAccessPolicy(org, 'site'),
+    canEditAccessPolicy(org, 'site'),
+    canAdministerAccessPolicy(org, 'site'),
+  ]);
+
+  it('allows hlx6 redacted reads but never trusts the adapter fake write flag', async () => {
+    mockHlx6({ code: {}, content: {}, editor: {}, version: 1 });
+    expect(await siteChecks('cap-hlx6-reader')).to.deep.equal([true, false, false, false, false]);
+    expect(calls).to.deep.equal([
+      'https://admin.hlx.page/ping/cap-hlx6-reader/site',
+      'https://api.aem.live/cap-hlx6-reader/sites/site/config.json?aggregated=true',
+      'https://api.aem.live/profile?org=cap-hlx6-reader&site=site',
+    ]);
+  });
+
+  it('separates Config Admin edits from protected Admin-policy changes', async () => {
+    mockHlx6(policy({ role: { config_admin: ['user@example.com'] } }));
+    expect(await checks('cap-hlx6-config-admin', 'site')).to.deep.equal([true, false, true, true, true, true, false]);
+    expect(calls.filter((url) => url.includes('/profile?'))).to.have.lengthOf(1);
+    mockHlx6(policy({ role: { admin: ['user@example.com'] } }));
+    expect(await siteChecks('cap-hlx6-admin')).to.deep.equal([true, true, true, true, true]);
+  });
+
+  it('recognizes matching policy ops as configuration and protected-policy administrators', async () => {
+    mockHlx6(policy({ role: { ops: ['user@example.com'] } }));
+    expect(await siteChecks('cap-hlx6-policy-ops')).to.deep.equal([true, true, true, true, true]);
+    mockHlx6(policy({ role: { ops: ['other@example.com'] } }));
+    expect(await siteChecks('cap-hlx6-other-ops')).to.deep.equal([true, false, true, false, false]);
+  });
+
+  ['ops', 'admin', 'config_admin'].forEach((role) => {
+    it(`honors the authenticated API profile ${role} role without a site policy`, async () => {
+      mockHlx6({}, { email: 'user@example.com', roles: [role] });
+      expect(await siteChecks(`cap-hlx6-profile-${role}`))
+        .to.deep.equal([true, true, true, true, role !== 'config_admin']);
+    });
+  });
+
+  it('does not turn a content-only API profile role into configuration write access', async () => {
+    mockHlx6(policy({ role: { config: ['user@example.com'] } }), { email: 'user@example.com', roles: ['author'] });
+    expect(await siteChecks('cap-hlx6-profile-author')).to.deep.equal([true, false, true, false, false]);
+  });
+
+  it('requires the current user to match, not just a readable policy or another admin', async () => {
+    mockHlx6(policy({ role: { admin: ['other@example.com'], config: ['user@example.com'] } }));
+    expect(await siteChecks('cap-hlx6-other-admin')).to.deep.equal([true, false, true, false, false]);
+    mockHlx6(policy({}));
+    expect(await siteChecks('cap-hlx6-empty-policy')).to.deep.equal([true, false, true, false, false]);
+    mockHlx6({ access: {} });
+    expect(await siteChecks('cap-hlx6-redacted-policy')).to.deep.equal([true, false, false, false, false]);
+  });
+
+  it('resolves case-insensitive identities, groups and wildcard assignments from the merged policy', async () => {
+    const fixtures = [
+      [{ role: { config_admin: 'USER@EXAMPLE.COM' } }, { email: 'user@example.com' }],
+      [{ role: { config_admin: ['group-id'] } }, { email: 'user@example.com', imsGroups: ['GROUP-ID'] }],
+      [{ role: { config_admin: ['ims-user-id'] } }, { user_id: 'IMS-USER-ID' }],
+      [{ role: { config_admin: ['preferred-id'] } }, { preferred_username: 'preferred-id' }],
+      [{ role: { config_admin: ['*@example.com'] } }, { email: 'user@example.com' }],
+      [{ role: { config_admin: ['*'] } }, { email: 'user@example.com' }],
+    ];
+    for (const [admin, profile] of fixtures) {
+      mockHlx6(policy(admin), profile);
+      // eslint-disable-next-line no-await-in-loop
+      expect(await canEditSiteConfig('cap-hlx6-identities', 'site')).to.be.true;
+    }
+  });
+
+  it('supports default roles without letting configured or content-only grants become config writes', async () => {
+    mockHlx6(policy({ defaultRole: ['config_admin'] }));
+    expect(await canEditSiteConfig('cap-hlx6-default', 'site')).to.be.true;
+    mockHlx6(policy({}), { email: 'user@example.com', defaultRole: 'config_admin' });
+    expect(await canEditSiteConfig('cap-hlx6-profile-default', 'site')).to.be.true;
+    mockHlx6({}, { email: 'user@example.com', defaultRole: 'config_admin' });
+    expect(await siteChecks('cap-hlx6-redacted-default')).to.deep.equal([true, false, false, false, false]);
+    mockHlx6(policy({ defaultRole: 'config_admin', role: { author: ['user@example.com'] } }));
+    expect(await canEditSiteConfig('cap-hlx6-mapped-author', 'site')).to.be.false;
+    mockHlx6(policy({
+      defaultRole: 'config_admin',
+      acl: { content: { paths: ['/**'], role: { config_admin: ['user@example.com'] } } },
+    }));
+    expect(await canEditSiteConfig('cap-hlx6-content-grants', 'site')).to.be.false;
+  });
+
+  it('rechecks after role changes instead of caching an earlier write grant', async () => {
+    mockHlx6(policy({ role: { config_admin: ['user@example.com'] } }));
+    expect(await canEditSiteConfig('cap-hlx6-role-change', 'site')).to.be.true;
+    mockHlx6({ code: {}, content: {} });
+    expect(await canEditSiteConfig('cap-hlx6-role-change', 'site')).to.be.false;
+  });
+
+  it('fails closed and logs unexpected config or identity failures', async () => {
+    const warn = sinon.stub(console, 'warn');
+    try {
+      for (const [body, status] of [['{}', 401], ['', 403], ['', 404], ['', 500], ['not json', 200], ['null', 200]]) {
+        mockHlx6(body, undefined, status);
+        // eslint-disable-next-line no-await-in-loop
+        expect(await siteChecks('cap-hlx6-failure')).to.deep.equal(Array(5).fill(false));
+      }
+      mockHlx6(policy({ role: { config_admin: ['*'] } }), null);
+      expect(await canEditSiteConfig('cap-hlx6-no-profile', 'site')).to.be.false;
+      mockHlx6(policy({ role: { config_admin: ['*'] } }), {});
+      expect(await canEditSiteConfig('cap-hlx6-no-identity', 'site')).to.be.false;
+      mockHlx6(policy({ role: { config_admin: ['user@example.com'] } }), { email: 'user@example.com', imsGroups: 'invalid' });
+      expect(await canEditSiteConfig('cap-hlx6-invalid-groups', 'site')).to.be.false;
+      mockHlx6(policy({ role: ['config_admin'] }));
+      expect(await canEditSiteConfig('cap-hlx6-invalid-roles', 'site')).to.be.false;
+      for (const roles of ['ops', ['config_admin', {}]]) {
+        mockHlx6(policy({ role: { config_admin: ['user@example.com'] } }), { email: 'user@example.com', roles });
+        // eslint-disable-next-line no-await-in-loop
+        expect(await canEditSiteConfig('cap-hlx6-invalid-profile-roles', 'site')).to.be.false;
+      }
+      expect(warn.called).to.be.true;
+    } finally {
+      warn.restore();
+    }
+  });
+
+  it('does not let a failed identity lookup remove confirmed read access', async () => {
+    mockHlx6(policy({ role: { config_admin: ['user@example.com'] } }));
+    const mock = window.fetch;
+    window.fetch = (url) => (String(url).includes('/profile?') ? Promise.reject(new Error('offline')) : mock(url));
+    expect(await siteChecks('cap-hlx6-profile-error')).to.deep.equal([true, false, true, false, false]);
+  });
+
+  it('handles a failed probe, skips requests without an org, and requires a site for site checks', async () => {
+    const fetch = sinon.stub().rejects(new Error('offline'));
+    window.fetch = fetch;
+    expect(await canEditSiteConfig('cap-probe-error', 'site')).to.be.false;
+    fetch.resetHistory();
+    expect(await checks('', 'site')).to.deep.equal(Array(7).fill(false));
+    expect(await canReadSiteConfig('org')).to.be.false;
+    expect(fetch.called).to.be.false;
   });
 });
 
@@ -981,5 +1624,66 @@ describe('saveToDa — malformed path guard', () => {
 
     await saveToDa({ path: '/org/repo/page' });
     expect(fetchCalled).to.be.true;
+  });
+});
+
+describe('openProfileMenu', () => {
+  let header;
+
+  afterEach(() => header?.remove());
+
+  function mountProfile({ withOrg = true } = {}) {
+    header = document.createElement('header');
+    const nav = document.createElement('div');
+    nav.className = 'test-nx-nav';
+    const navRoot = nav.attachShadow({ mode: 'open' });
+    const profile = document.createElement('nx-profile-test');
+    profile.setAttribute('data-profile', '');
+    const profileRoot = profile.attachShadow({ mode: 'open' });
+    const menu = document.createElement('div');
+    menu.id = 'nx-menu-profile';
+    menu.setAttribute('popover', '');
+    const details = document.createElement('button');
+    details.className = 'nx-menu-btn nx-menu-btn-details';
+    menu.append(details);
+    if (withOrg) {
+      const org = document.createElement('button');
+      org.className = 'nx-menu-btn nx-menu-btn-org';
+      menu.append(org);
+    }
+    profileRoot.append(menu);
+    navRoot.append(profile);
+    header.append(nav);
+    document.body.append(header);
+    return menu;
+  }
+
+  const opts = { navSelector: '.test-nx-nav', profileSelector: '[data-profile]' };
+
+  it('opens the profile popover inside nested shadow roots', () => {
+    const menu = mountProfile();
+    expect(openProfileMenu(opts)).to.be.true;
+    expect(menu.matches(':popover-open')).to.be.true;
+    menu.hidePopover();
+  });
+
+  it('moves focus to the organization button inside the menu', () => {
+    const menu = mountProfile();
+    openProfileMenu(opts);
+    expect(menu.getRootNode().activeElement)
+      .to.equal(menu.querySelector('.nx-menu-btn-org'));
+    menu.hidePopover();
+  });
+
+  it('falls back to the first focusable control when there is no org button', () => {
+    const menu = mountProfile({ withOrg: false });
+    openProfileMenu(opts);
+    expect(menu.getRootNode().activeElement)
+      .to.equal(menu.querySelector('.nx-menu-btn-details'));
+    menu.hidePopover();
+  });
+
+  it('returns false when no profile menu exists', () => {
+    expect(openProfileMenu({ navSelector: '.does-not-exist' })).to.be.false;
   });
 });

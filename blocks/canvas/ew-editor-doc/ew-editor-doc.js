@@ -2,9 +2,9 @@ import { LitElement, html, nothing } from 'da-lit';
 import { yUndo, yRedo, NodeSelection, TextSelection } from 'da-y-wrapper';
 import { getNx, getNx2 } from '../../../scripts/utils.js';
 import getSheet from '../../shared/sheet.js';
-import { updateDocument, updateCursors, getInstrumentedHTML, getEditor } from '../editor-utils/editor-utils.js';
+import { updateDocument, updateCursors, getInstrumentedHTML, getPreviewHTML, getEditor } from '../editor-utils/editor-utils.js';
 import { bindFirstSectionName } from '../../shared/section-name.js';
-import { getActiveBlockIndex, getBlockPositions, getTableBlockName } from '../editor-utils/blocks.js';
+import { getActiveBlockIndex, getBlockPositions } from '../editor-utils/blocks.js';
 import {
   editorDocCanLoad,
   controllerPathnameFromEditorCtx,
@@ -23,10 +23,9 @@ import {
   prefetchWysiwygCookiesIfSignedIn,
   wireQuickEditControllerPort,
 } from './utils/quick-edit-host.js';
-import { initIms as loadIms } from '../../shared/utils.js';
+import { initIms as loadIms, fetchConfigBusOptions } from '../../shared/utils.js';
 import { forceSave } from '../../shared/forcesave.js';
 import initProse from './prose.js';
-import { setBlockFocus, clearBlockFocus } from './prose-plugins/blockFocus.js';
 import { createTrackingPlugin } from '../editor-utils/prose-diff.js';
 import { resolveEditorDocSession } from './utils/load-editor-doc.js';
 import { afterNextPaint, ensureProseMountedInShadow } from './utils/shadow-mount.js';
@@ -51,7 +50,6 @@ const CONTENT_KIND_NODE_NAMES = {
 
 const { loadStyle } = await import(`${getNx()}/utils/utils.js`);
 const { CHAT_EVENT } = await import(`${getNx()}/utils/chat.js`);
-await import(`${getNx()}/blocks/shared/dialog/dialog.js`);
 
 const style = await loadStyle(import.meta.url);
 const buttons = await getSheet(`${getNx2()}/styles/buttons.css`);
@@ -64,8 +62,6 @@ export class EwEditorDoc extends LitElement {
     session: { type: Object },
     quickEditPort: { type: Object },
     _error: { state: true },
-    _blockEditMode: { state: true },
-    _blockEditName: { state: true },
   };
 
   constructor() {
@@ -116,9 +112,9 @@ export class EwEditorDoc extends LitElement {
   }
 
   _emitHtmlChange() {
-    const { view } = this._proseContext ?? {};
+    const { view, previewOptions } = this._proseContext ?? {};
     if (!view) return;
-    canvasBus.editorHtmlState.emit(getInstrumentedHTML(view));
+    canvasBus.editorHtmlState.emit(getInstrumentedHTML(view, previewOptions));
   }
 
   _emitUndoState() {
@@ -264,6 +260,12 @@ export class EwEditorDoc extends LitElement {
     return forceSave(wsProvider);
   }
 
+  getPreviewHTML() {
+    const { view, previewOptions, context, previewReady } = this._proseContext ?? {};
+    return view && context === this.ctx && previewReady
+      ? getPreviewHTML(view, previewOptions) : undefined;
+  }
+
   getComparisonSession({ org, site, path } = {}) {
     const session = this._proseContext;
     const fullPath = `${org}/${site}/${path?.replace(/^\//, '').replace(/\.html$/, '')}`;
@@ -282,7 +284,7 @@ export class EwEditorDoc extends LitElement {
   }
 
   _setupController() {
-    const { view, wsProvider } = this._proseContext ?? {};
+    const { view, wsProvider, previewOptions } = this._proseContext ?? {};
     if (!this.quickEditPort || !view || !wsProvider) return;
     if (this._controllerCtx?.port === this.quickEditPort) return;
 
@@ -292,6 +294,7 @@ export class EwEditorDoc extends LitElement {
     const { org, repo } = this.ctx ?? {};
     this._controllerCtx = {
       view,
+      previewOptions,
       wsProvider,
       port: this.quickEditPort,
       iframe: this._wysiwygIframe,
@@ -324,13 +327,11 @@ export class EwEditorDoc extends LitElement {
         // which fires focusout without the user leaving. `view.hasFocus()` is
         // shadow-root aware, unlike `document.activeElement`.
         if (view.hasFocus?.()) return;
-        const tb = toolbarController.ensureToolbar();
-        const btb = toolbarController.ensureBlockToolbar();
-        const active = document.activeElement;
-        if (active && [tb, btb].some((el) => active === el || el.contains(active))) return;
+        if (toolbarController.isFocusInToolbar()) return;
         canvasBus.toolbarSurfaceRequest.emit({ surface: 'doc', active: false });
       }, 0);
     };
+    view.dom.setAttribute('aria-keyshortcuts', 'Alt+F10');
     proseEl.addEventListener('focusin', onFocusIn);
     proseEl.addEventListener('focusout', onFocusOut);
     this._unwireProseFocus = () => {
@@ -358,9 +359,27 @@ export class EwEditorDoc extends LitElement {
     });
   }
 
+  _observePreviewSync(wsProvider) {
+    const session = this._proseContext;
+    session.previewReady = wsProvider.synced;
+    if (session.previewReady) return;
+    const onSynced = (synced) => {
+      if (!synced || this._proseContext !== session || this.ctx !== session.context) return;
+      this._unwirePreviewSync();
+      session.previewReady = true;
+      this._emitHtmlChange();
+    };
+    wsProvider.on('synced', onSynced);
+    this._unwirePreviewSync = () => {
+      wsProvider.off('synced', onSynced);
+      this._unwirePreviewSync = undefined;
+    };
+  }
+
   _teardown() {
     this._stopObservingUndoManager();
     this._unwireProseFocus?.();
+    this._unwirePreviewSync?.();
     const { wsProvider, view, proseEl } = this._proseContext ?? {};
     teardownEditorDocResources({
       clearPortHandler: () => this._clearControllerPort(),
@@ -392,6 +411,8 @@ export class EwEditorDoc extends LitElement {
     const { sourceUrl } = session;
 
     try {
+      const previewOptions = await fetchConfigBusOptions({ org: context.org, site: context.repo });
+      if (this.ctx !== context || !this.isConnected) return;
       const { token, permissions } = session;
       this._canWrite = permissions.some((permission) => permission === 'write');
       const { proseEl, wsProvider, view, ydoc, undoManager } = await initProse({
@@ -410,7 +431,7 @@ export class EwEditorDoc extends LitElement {
               (details) => {
                 const body = this._controllerCtx
                   ? updateDocument(this._controllerCtx, details)
-                  : getInstrumentedHTML(this._proseContext?.view);
+                  : getInstrumentedHTML(this._proseContext?.view, previewOptions);
                 if (body) canvasBus.editorHtmlState.emit(body);
               },
               () => { if (this._controllerCtx) updateCursors(this._controllerCtx); },
@@ -441,7 +462,7 @@ export class EwEditorDoc extends LitElement {
       });
 
       this._proseContext = {
-        proseEl, wsProvider, view, ydoc, undoManager, context,
+        proseEl, wsProvider, view, ydoc, undoManager, context, previewOptions,
       };
       this._comments.publish();
       this._unbindSectionName = bindFirstSectionName(ydoc, view, () => this._emitHtmlChange());
@@ -459,6 +480,7 @@ export class EwEditorDoc extends LitElement {
 
       this._setupAwareness(wsProvider);
       this._observeUndoManager(undoManager);
+      this._observePreviewSync(wsProvider);
       this._emitHtmlChange();
       this._comments.setupGutter();
 
@@ -476,7 +498,6 @@ export class EwEditorDoc extends LitElement {
     super.connectedCallback();
     this.shadowRoot.adoptedStyleSheets = [style, commentHighlightStyle, buttons, diffStyle];
     this._unsubscribeEditorActive = canvasBus.editorViewState.subscribe(({ view }) => {
-      this._editorView = view;
       this.hidden = view === 'layout';
     });
     this._unsubscribeWysiwygPortReady = canvasBus.wysiwygPortReady.subscribe(
@@ -495,8 +516,8 @@ export class EwEditorDoc extends LitElement {
       });
     this._unsubscribeProseSelect = canvasBus.editorProseSelectState
       .subscribe(({ proseIndex, kind }) => this._scrollDocToProseIndex(proseIndex, kind));
-    this._unsubscribeBlockEditRequest = canvasBus.blockEditRequest
-      .subscribe(({ pos } = {}) => this.enterBlockEdit(pos));
+    this._unsubscribeWysiwygFocus = canvasBus.wysiwygFocusRequest
+      .subscribe(() => this._focusWysiwygEditor());
     this._onCanvasHighlight = (e) => this._applyHighlight(e.detail);
     document.addEventListener(CHAT_EVENT.HIGHLIGHT_SELECTION, this._onCanvasHighlight);
   }
@@ -505,77 +526,11 @@ export class EwEditorDoc extends LitElement {
     applyHighlight(this._proseContext?.view, detail);
   }
 
-  /** True while the single-block edit modal is open. */
-  get blockEditMode() {
-    return !!this._blockEditMode;
-  }
-
-  /**
-   * Open the single-block editor in a modal: focus the block at `pos` (hides every
-   * other block via blockFocus decorations) and render the doc mount inside a dialog.
-   * The live ProseMirror view stays put in this shadow root — only its container in
-   * the render output changes — so collab, cursors and the toolbars keep working.
-   */
-  enterBlockEdit(pos) {
-    const view = this._proseContext?.view;
-    if (!view || pos == null) return;
-    const node = view.state.doc.nodeAt(pos);
-    if (!node || node.type.name !== 'table') return;
-    setBlockFocus(view, pos);
-    this._blockEditName = getTableBlockName(node);
-    this._blockEditMode = true;
-    // Suppress controller redecoration so it can't rebuild the iframe DOM mid-edit.
-    if (this._controllerCtx) this._controllerCtx.suppressRerender = true;
-    // Un-hide the (layout-hidden) host, but collapse its box via `:host(.block-edit)`
-    // so the top-layer dialog doesn't claim a flex slot and shrink the preview.
-    this.hidden = false;
-    this.classList.add('block-edit');
-    // The toolbar is a manual popover in the dialog's top layer and swallows Escape, so
-    // close the modal on Escape ourselves (unless a toolbar dropdown is handling it).
-    this._onBlockEditKeydown = (e) => {
-      if (e.key !== 'Escape' || toolbarController.ensureToolbar().isInteracting) return;
-      e.preventDefault();
-      this.exitBlockEdit();
-    };
-    document.addEventListener('keydown', this._onBlockEditKeydown, true);
-    canvasBus.blockEditState.emit({ open: true });
-    // Claim the surface before focusing, so the focus policy lets `view.focus()`
-    // through and the toolbar serves selections made inside the modal.
-    view.focus();
-  }
-
-  // Only the dialog's own `close` should exit block edit — not `close` events bubbling
-  // up from the toolbar's menus/pickers/dialogs hosted inside the modal (picking e.g.
-  // "Add row below" closes that menu and would otherwise close the whole modal).
-  _onModalClose(e) {
-    if (e.target !== e.currentTarget) return;
-    this.exitBlockEdit();
-  }
-
-  exitBlockEdit() {
-    if (!this._blockEditMode) return;
-    this._blockEditMode = false;
-    this._blockEditName = undefined;
-    this.classList.remove('block-edit');
-    this.hidden = this._editorView === 'layout';
-    if (this._onBlockEditKeydown) {
-      document.removeEventListener('keydown', this._onBlockEditKeydown, true);
-      this._onBlockEditKeydown = undefined;
-    }
-    canvasBus.blockEditState.emit({ open: false });
-    canvasBus.toolbarSurfaceRequest.emit({ active: false });
-    // Return the toolbar to the body before the modal DOM is torn down by re-render.
-    const toolbar = toolbarController.ensureToolbar();
-    if (toolbar.parentElement && toolbar.parentElement !== document.body) {
-      document.body.appendChild(toolbar);
-    }
-    const view = this._proseContext?.view;
-    if (view) clearBlockFocus(view);
-    if (this._controllerCtx) {
-      this._controllerCtx.suppressRerender = false;
-      const body = updateDocument(this._controllerCtx);
-      if (body) canvasBus.editorHtmlState.emit(body);
-    }
+  /** Ask the WYSIWYG iframe to put the caret back where the user left it. Skipped
+   * against an iframe that predates the message. */
+  _focusWysiwygEditor() {
+    if (!MESSAGE_TYPES.FOCUS_EDITOR) return;
+    this._controllerCtx?.port?.postMessage({ type: MESSAGE_TYPES.FOCUS_EDITOR });
   }
 
   disconnectedCallback() {
@@ -584,7 +539,7 @@ export class EwEditorDoc extends LitElement {
     document.removeEventListener(CHAT_EVENT.HIGHLIGHT_SELECTION, this._onCanvasHighlight);
     this._unsubscribeSelect?.();
     this._unsubscribeProseSelect?.();
-    this._unsubscribeBlockEditRequest?.();
+    this._unsubscribeWysiwygFocus?.();
     this._teardown();
     setSelectionToolbarCtx();
     toolbarController.reset();
@@ -604,28 +559,8 @@ export class EwEditorDoc extends LitElement {
       }
     }
     const { proseEl } = this._proseContext ?? {};
-    let remounted = false;
     if (proseEl) {
-      const previousParent = proseEl.parentElement;
       ensureProseMountedInShadow({ shadowRoot: this.shadowRoot, proseEl });
-      remounted = proseEl.parentElement !== previousParent;
-    }
-    if (this._blockEditMode) {
-      // Host the selection toolbar inside the dialog so it sits in the dialog's top
-      // layer (a body-level toolbar would render behind the modal backdrop).
-      const host = this.shadowRoot.querySelector('.block-edit-toolbar-host');
-      const toolbar = toolbarController.ensureToolbar();
-      if (host && toolbar.parentElement !== host) host.appendChild(toolbar);
-      // Moving the prose dom into the dialog drops DOM focus; restore it, or the
-      // modal opens uneditable and with no active surface.
-      if (remounted) {
-        // Wait for the paint that displays the dialog — focus() is a no-op until then.
-        afterNextPaint(() => {
-          if (!this._blockEditMode) return;
-          this._proseContext?.view?.focus();
-          canvasBus.toolbarSurfaceRequest.emit({ surface: 'doc', active: true });
-        });
-      }
     }
   }
 
@@ -653,37 +588,10 @@ export class EwEditorDoc extends LitElement {
     if (phase === 'loading') {
       return nothing;
     }
-    if (this._blockEditMode) {
-      return this._renderBlockEditModal();
-    }
     return html`
       <div class="ew-editor-doc">
         <div class="ew-editor-doc-mount"></div>
       </div>
-    `;
-  }
-
-  _renderBlockEditModal() {
-    const title = this._blockEditName
-      ? `Edit ${this._blockEditName}` : 'Edit block';
-    return html`
-      <nx-dialog class="block-edit-modal" @close=${(e) => this._onModalClose(e)}>
-        <div class="block-edit-content">
-          <header class="block-edit-header">
-            <span class="block-edit-title">${title}</span>
-            <button type="button" class="block-edit-close" aria-label="Close"
-                    @click=${() => this.shadowRoot.querySelector('nx-dialog')?.close()}>✕</button>
-          </header>
-          <div class="block-edit-body">
-            <div class="ew-editor-doc block-edit-doc">
-              <div class="ew-editor-doc-mount"></div>
-            </div>
-          </div>
-          <!-- The selection toolbar is relocated here while the modal is open so it
-               renders inside the dialog's top layer, above the backdrop. -->
-          <div class="block-edit-toolbar-host"></div>
-        </div>
-      </nx-dialog>
     `;
   }
 }

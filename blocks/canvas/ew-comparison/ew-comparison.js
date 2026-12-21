@@ -1,6 +1,6 @@
 import { LitElement, html, nothing } from 'da-lit';
 import { getNx, getNx2 } from '../../../scripts/utils.js';
-import './ew-canvas-compare.js';
+import '../../shared/version/ew-canvas-compare.js';
 
 const { loadStyle } = await import(`${getNx()}/utils/utils.js`);
 const style = await loadStyle(import.meta.url);
@@ -9,6 +9,7 @@ const buttons = await loadStyle(`${getNx2()}/styles/buttons.css`);
 class EwComparison extends LitElement {
   static properties = {
     candidate: { type: String },
+    baseline: { type: String },
     path: { type: String },
     diffDom: { attribute: false },
     loading: { state: true },
@@ -58,7 +59,8 @@ class EwComparison extends LitElement {
         </div>
         ${this.diffDom ? html`
           <ew-canvas-compare .embedded=${true} .split=${this.split}
-            .currentLabel=${'Live'} .label=${this.candidate === 'document' ? 'Current document' : 'Preview'}
+            .currentLabel=${this.baseline && this.baseline !== 'live' ? this.baseline : 'Live'}
+            .label=${{ document: 'Current document', preview: 'Preview' }[this.candidate] || this.candidate}
             .diffDom=${this.diffDom} .canWrite=${false}
             @close=${() => this.onClose()}
             @toggle-split=${() => { this.split = !this.split; }}></ew-canvas-compare>

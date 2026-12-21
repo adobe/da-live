@@ -2,6 +2,7 @@
 import { expect } from '@esm-bundle/chai';
 import { sendKeys } from '@web/test-runner-commands';
 import { setNx } from '../../../../../scripts/utils.js';
+import { clearFolderCache } from '../../../../../blocks/canvas/ew-file-explorer/folder-cache.js';
 import { CHAT_EVENT } from '../../../../fixtures/nx/utils/chat.js';
 import { axAll, axFocused, axTree } from '../../../helpers/ax-tree.js';
 import { treegridCalls } from '../../../../fixtures/nx2/blocks/shared/utils/treegrid-nav.js';
@@ -72,6 +73,7 @@ describe('EwFileExplorer', () => {
   let el;
 
   beforeEach(async () => {
+    clearFolderCache();
     await import('../../../../../blocks/canvas/ew-file-explorer/ew-file-explorer.js');
     el = document.createElement('ew-file-explorer');
     document.body.appendChild(el);
@@ -79,6 +81,78 @@ describe('EwFileExplorer', () => {
   });
 
   afterEach(() => { el.remove(); });
+
+  describe('chat turn completion', () => {
+    it('refreshes cached folders, including collapsed folders, without changing expansion or selection', async () => {
+      el._org = 'org';
+      el._site = 'site';
+      el._treeRoot = '/org/site';
+      el._cache = { '/org/site': [], '/org/site/sub': [] };
+      el._expanded = new Set(['org/site']);
+      el._selectedPath = 'org/site/current';
+      const listings = {
+        '/org/site': [{ name: 'sub', path: '/org/site/sub' }],
+        '/org/site/sub': [{ name: 'new.html', path: '/org/site/sub/new.html', ext: 'html' }],
+      };
+      const net = holdFetch(listings, ['/org/site']);
+      try {
+        document.dispatchEvent(new CustomEvent(CHAT_EVENT.TURN_COMPLETED, { detail: { org: 'org', site: 'site', path: 'another/page', status: 'completed' } }));
+        await net.settle();
+        await net.release('/org/site');
+        expect(el._cache).to.deep.equal(listings);
+        expect([...el._expanded]).to.deep.equal(['org/site']);
+        expect(el._selectedPath).to.equal('org/site/current');
+      } finally {
+        net.restore();
+      }
+    });
+
+    it('ignores other sites and stops listening when disconnected', () => {
+      el._org = 'org';
+      el._site = 'site';
+      let refreshes = 0;
+      el._refreshFolders = () => { refreshes += 1; };
+      const completeTurn = (detail) => {
+        document.dispatchEvent(new CustomEvent(CHAT_EVENT.TURN_COMPLETED, { detail }));
+      };
+      completeTurn({ org: 'other', site: 'site' });
+      completeTurn({ org: 'org', site: 'other' });
+      completeTurn(undefined);
+      expect(refreshes).to.equal(0);
+      completeTurn({ org: 'org', site: 'site' });
+      expect(refreshes).to.equal(1);
+      el.remove();
+      completeTurn({ org: 'org', site: 'site' });
+      expect(refreshes).to.equal(1);
+    });
+
+    it('restarts active search and category filtering with a fresh crawl', async () => {
+      el._org = 'org';
+      el._site = 'site';
+      el._treeRoot = '/org/site';
+      el._cache = {};
+      el._category = 'page';
+      el._searchTerm = 'new';
+      const oldEntry = el._getCrawlEntry();
+      let cancelled = false;
+      oldEntry.cancelCrawl = () => { cancelled = true; };
+      globalThis.__crawlMock = ({ callback }) => {
+        callback({ name: 'new.html', path: '/org/site/new.html', ext: 'html' });
+        return { results: Promise.resolve([]) };
+      };
+      try {
+        document.dispatchEvent(new CustomEvent(CHAT_EVENT.TURN_COMPLETED, { detail: { org: 'org', site: 'site' } }));
+        await el.updateComplete;
+        expect(cancelled).to.be.true;
+        expect(el._searchResults.map((file) => file.name)).to.deep.equal(['new.html']);
+        expect(el._matchingFolders.has('org/site')).to.be.true;
+        expect(el._category).to.equal('page');
+        expect(el._searchTerm).to.equal('new');
+      } finally {
+        delete globalThis.__crawlMock;
+      }
+    });
+  });
 
   ['tree', 'search'].forEach((view) => {
     describe(`${view} file selection`, () => {
@@ -306,7 +380,7 @@ describe('EwFileExplorer', () => {
       expect(el._treeRoot).to.equal('/b/site');
     });
 
-    it('ignores folder loads, refreshes and agent updates from the previous site', async () => {
+    it('ignores folder loads, refreshes, agent updates and chat completions from the previous site', async () => {
       net = holdFetch({ ...A, ...B }, ['/a/site/sub']);
       el._onHashChange({ org: 'a', site: 'site' });
       await net.settle();
@@ -315,6 +389,7 @@ describe('EwFileExplorer', () => {
       el._refreshPath('/a/site/sub');
       el._cache = { ...el._cache, '/a/site/sub': [] };
       document.dispatchEvent(new CustomEvent(CHAT_EVENT.AGENT_CHANGE, { detail: { scope: 'file', paths: ['/a/site/sub'] } }));
+      document.dispatchEvent(new CustomEvent(CHAT_EVENT.TURN_COMPLETED, { detail: { org: 'a', site: 'site' } }));
       el._onHashChange({ org: 'b', site: 'site' });
       await net.settle();
       await net.release('/a/');
@@ -670,6 +745,69 @@ describe('EwFileExplorer', () => {
       expect([...el._matchingFolders].sort()).to.deep.equal(
         ['org', 'org/site', 'org/site/other', 'org/site/sub'],
       );
+    });
+  });
+
+  describe('_onItemClick', () => {
+    let opened;
+    let savedOpen;
+    let savedHash;
+    const confs = ['/org/site/forms=https://da.live/form#'];
+
+    beforeEach(() => {
+      opened = [];
+      savedOpen = window.open;
+      savedHash = window.location.hash;
+      window.open = (url) => { opened.push(url); };
+      el._org = 'org';
+      el._site = 'site';
+      el._editorContext = { editorConfs: confs };
+    });
+
+    afterEach(() => {
+      window.open = savedOpen;
+      window.location.hash = savedHash;
+    });
+
+    it('opens a page in a form editor folder in the form editor', () => {
+      el._onItemClick({ name: 'doc', path: '/org/site/forms/doc.html', ext: 'html' });
+      expect(opened).to.deep.equal(['https://da.live/form#/org/site/forms/doc']);
+    });
+
+    it('opens other pages in the canvas', () => {
+      el._onItemClick({ name: 'page', path: '/org/site/blog/page.html', ext: 'html' });
+      expect(opened).to.deep.equal([]);
+      expect(window.location.hash).to.equal('#/org/site/blog/page');
+    });
+
+    it('opens .json in a form editor folder in the form editor', () => {
+      el._onItemClick({ name: 'doc', path: '/org/site/forms/doc.json', ext: 'json' });
+      expect(opened).to.deep.equal(['https://da.live/form#/org/site/forms/doc']);
+    });
+
+    it('opens other .json files in the sheet editor', () => {
+      el._onItemClick({ name: 'data', path: '/org/site/blog/data.json', ext: 'json' });
+      expect(opened).to.deep.equal(['/sheet#/org/site/blog/data']);
+    });
+
+    it('shows file rows only after the editor rules load', async () => {
+      const net = mockFetch({ '/org/site': [{ name: 'doc.html', path: '/org/site/forms/doc.html', ext: 'html' }] });
+      let resolveContext;
+      el._editorContext = undefined;
+      el._loadEditorContext = () => new Promise((r) => { resolveContext = r; });
+      try {
+        const load = el._loadFromLeaves('org', 'site');
+        await new Promise((r) => { setTimeout(r, 20); });
+        expect(el._treeRoot).to.equal(null);
+
+        resolveContext({ editorConfs: confs });
+        await load;
+      } finally {
+        net.restore();
+      }
+      expect(el._treeRoot).to.equal('/org/site');
+      el._onItemClick({ name: 'doc', path: '/org/site/forms/doc.html', ext: 'html' });
+      expect(opened).to.deep.equal(['https://da.live/form#/org/site/forms/doc']);
     });
   });
 
@@ -1042,6 +1180,152 @@ describe('EwFileExplorer', () => {
       const [first] = el.shadowRoot.querySelectorAll('[role="row"]');
       first.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, composed: true }));
       expect(treegridCalls.filter((c) => c.name === 'keydown').at(-1).args[1].root).to.equal(el.shadowRoot);
+    });
+  });
+
+  describe('pick mode', () => {
+    let picked;
+
+    beforeEach(async () => {
+      el._org = 'org';
+      el._site = 'site';
+      el._treeRoot = '/org/site';
+      el._cache = {
+        '/org/site': [
+          { name: 'docs', path: '/org/site/docs' },
+          { name: 'page.html', path: '/org/site/page.html', ext: 'html' },
+          { name: 'data.json', path: '/org/site/data.json', ext: 'json' },
+        ],
+        '/org/site/docs': [
+          { name: 'index.html', path: '/org/site/docs/index.html', ext: 'html' },
+        ],
+      };
+      el._expanded = new Set(['org/site', 'org/site/docs']);
+      picked = [];
+      el.onPick = (href) => picked.push(href);
+      await el.updateComplete;
+    });
+
+    const row = (name) => [...el.shadowRoot.querySelectorAll('[role="row"]')]
+      .find((r) => r.querySelector('.label').textContent.trim() === name);
+
+    async function startPick(pickTarget) {
+      el.pickTarget = pickTarget;
+      Object.assign(el, { _pickTargetLoad: null, _pickReady: false, _pickFocused: false });
+      el.requestUpdate();
+      await el.updateComplete;
+      await el._pickTargetLoad;
+      await el.updateComplete;
+    }
+
+    it('picks pages as root-relative URLs instead of opening them', () => {
+      const { hash } = window.location;
+      row('page.html').click();
+      row('index.html').click();
+      expect(picked).to.deep.equal(['/page', '/docs/']);
+      expect(window.location.hash).to.equal(hash);
+    });
+
+    it('ignores non-page files and keeps folders expandable', () => {
+      expect(row('data.json').getAttribute('aria-disabled')).to.equal('true');
+      row('data.json').click();
+      row('docs').click();
+      expect(picked).to.deep.equal([]);
+      expect(el._expanded.has('org/site/docs')).to.be.false;
+    });
+
+    it('hides the copy and new-page actions', () => {
+      expect(el.shadowRoot.querySelector('.copy-url')).to.be.null;
+      expect(el.shadowRoot.querySelector('.new-page-btn')).to.be.null;
+    });
+
+    it('focuses the open page in the tree without warming the crawl', async () => {
+      let warmed = false;
+      el._warmCrawl = () => { warmed = true; };
+      el._selectedPath = 'org/site/page';
+      await startPick();
+      expect(el.shadowRoot.activeElement).to.equal(row('page.html'));
+      row('docs').focus();
+      el.requestUpdate();
+      await el.updateComplete;
+      expect(el.shadowRoot.activeElement).to.equal(row('docs'));
+      expect(warmed).to.be.false;
+    });
+
+    describe('selecting the current link', () => {
+      let net;
+      let scrolled;
+      const savedScroll = Element.prototype.scrollIntoView;
+
+      beforeEach(() => {
+        el._selectedPath = 'org/site/page';
+        net = mockFetch({
+          '/org/site': [
+            ...el._cache['/org/site'],
+            { name: 'blog', path: '/org/site/blog' },
+            { name: 'misc', path: '/org/site/misc' },
+          ],
+          '/org/site/blog': [{ name: 'post.html', path: '/org/site/blog/post.html', ext: 'html' }],
+          '/org/site/docs': el._cache['/org/site/docs'],
+        });
+        scrolled = [];
+        Element.prototype.scrollIntoView = function scroll() { scrolled.push(this); };
+      });
+
+      afterEach(() => {
+        net.restore();
+        Element.prototype.scrollIntoView = savedScroll;
+      });
+
+      const listed = () => net.calls.filter((url) => url.includes('/list/'));
+
+      it('expands to the linked page, listing only its folders, and scrolls it into view', async () => {
+        await startPick('/blog/post#top');
+        const selected = [...el.shadowRoot.querySelectorAll('[role="row"].selected')];
+        expect(selected).to.deep.equal([row('post.html')]);
+        expect(el.shadowRoot.activeElement).to.equal(row('post.html'));
+        expect(scrolled).to.deep.equal([row('post.html')]);
+        expect(listed()).to.deep.equal([
+          'https://admin.da.live/list/org/site/',
+          'https://admin.da.live/list/org/site/blog',
+        ]);
+      });
+
+      it('selects a folder index for a trailing-slash link', async () => {
+        await startPick('/docs/');
+        expect(el.shadowRoot.querySelector('[role="row"].selected')).to.equal(row('index.html'));
+      });
+
+      it('keeps the open page selected when the link matches no page', async () => {
+        for (const target of ['/blog/missing', '/nope/page', 'https://example.com/blog/post', '']) {
+          // eslint-disable-next-line no-await-in-loop
+          await startPick(target);
+          expect(el.shadowRoot.querySelector('[role="row"].selected'), target).to.equal(row('page.html'));
+        }
+      });
+    });
+
+    it('searches pages only, with the category picker locked', async () => {
+      el._category = 'all';
+      globalThis.__crawlMock = ({ callback }) => {
+        callback({ name: 'about.html', path: '/org/site/about.html', ext: 'html' });
+        callback({ name: 'about.html', path: '/org/site/fragments/about.html', ext: 'html' });
+        callback({ name: 'about.json', path: '/org/site/about.json', ext: 'json' });
+        return { results: Promise.resolve([]), cancelCrawl: () => {} };
+      };
+      try {
+        el._clearCrawlCache();
+        el._searchTerm = 'about';
+        el._runSearch('about');
+        await el.updateComplete;
+        expect(el._searchResults.map((f) => f.path)).to.deep.equal(['/org/site/about.html']);
+        const picker = el.shadowRoot.querySelector('nx-picker');
+        expect(picker.value).to.equal('page');
+        expect(picker.inert).to.be.true;
+      } finally {
+        delete globalThis.__crawlMock;
+        el._clearSearch();
+      }
     });
   });
 

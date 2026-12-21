@@ -1,16 +1,23 @@
 /* eslint-disable import/no-unresolved -- importmap */
 import { DOMParser as PMDOMParser, DOMSerializer, NodeSelection, Slice, TextSelection } from 'da-y-wrapper';
-import { slug } from '../../../deps/github-slugger/dist/index.js';
 import { getNx, getNx2Api, sanitizeName } from '../../../scripts/utils.js';
 import { daFetch, getAuthToken } from '../../shared/utils.js';
+import { fetchLibrarySource } from '../../shared/library-source.js';
 import { CON_ORIGIN } from '../../shared/constants.js';
+import createHeadingSlugger from '../../shared/heading-ids.js';
 import { getPreviewProxyDetails, ensurePreviewProxySession, toPreviewProxyUrl } from '../../shared/preview-proxy.js';
 import { getPreviewOrigin } from '../editor-utils/editor-utils.js';
 import { getCanvasBranch } from '../utils/branch.js';
 import { htmlToProse } from '../../edit/utils/helpers.js';
 import { getExtensionsBridge } from '../editor-utils/extensions-bridge.js';
 import { getBlockPositions } from '../editor-utils/blocks.js';
-import { getCommentsBridge, formatCommentsViewLabel } from '../editor-utils/comments-bridge.js';
+import { createVersionHistoryView } from '../../shared/version/version-history-view.js';
+import {
+  getCommentsBridge,
+  formatCommentsViewLabel,
+  subscribeCommentCounts,
+  commentsDisabled,
+} from '../editor-utils/comments-bridge.js';
 
 const { hashChange } = await import(`${getNx()}/utils/utils.js`);
 const { fetchDaConfigs, getFirstSheet } = await import(`${getNx()}/utils/daConfig.js`);
@@ -25,7 +32,7 @@ const librarySessions = new Map();
 const CONTENT_HOSTS = new Set(['content.da.live', 'stage-content.da.live']);
 
 export const LIBRARY_AUTH_MESSAGE = 'Library access was denied. Check that you are signed in '
-  + 'to DA and have access to this site. For a library hosted by another organization, open '
+  + 'to Experience Workspace and have access to the library site. For an AEM-only library, open '
   + 'its preview and sign in with AEM Sidekick, then reopen the library.';
 
 // ---------------------------------------------------------------------------
@@ -37,24 +44,12 @@ function isHeading(el) {
 }
 
 function addHeadingIds(doc) {
-  // Match helix-html-pipeline's add-heading-ids and IDSlugger. Every missing
-  // heading ID participates, even when the heading does not label a variant.
-  // https://github.com/adobe/helix-html-pipeline/blob/main/src/utils/id-slugger.js
-  const occurrences = new Map();
+  // Every missing heading ID participates, even when the heading does not label a variant.
+  const headingId = createHeadingSlugger();
   doc.querySelectorAll('h1, h2, h3, h4, h5, h6').forEach((heading) => {
     if (heading.id) return;
-    const text = heading.textContent.trim();
-    if (!text) return;
-
-    const original = slug(text).replace(/^\d+-+/, '');
-    let id = original;
-    while (occurrences.has(id)) {
-      const count = occurrences.get(original) + 1;
-      occurrences.set(original, count);
-      id = `${original}-${count}`;
-    }
-    occurrences.set(id, 0);
-    heading.id = id;
+    const id = headingId(heading.textContent);
+    if (id) heading.id = id;
   });
 }
 
@@ -65,6 +60,28 @@ function getHeadingAnchor(heading) {
 function getBlockName(className) {
   const [name, ...rest] = (className || '').split(' ');
   return { name, variants: rest.length ? rest.join(', ') : undefined };
+}
+
+function getClassIdentity(className) {
+  const [name, ...variants] = (className || '').split(/\s+/).filter(Boolean);
+  return name ? { name, variants } : null;
+}
+
+function getLabelIdentity(label) {
+  const match = (label || '').match(/^(.*\S)\s*\(([^)]+)\)\s*$/);
+  if (!match) return null;
+  const variants = match[2].split(',').map((v) => v.trim()).filter(Boolean);
+  return { name: match[1].trim(), variants };
+}
+
+function getIdentities(block, label) {
+  const sources = block.dataset?.isgroup
+    ? [...block.children].filter((child) => child.tagName === 'DIV')
+    : [block];
+  const identities = sources.map((el) => getClassIdentity(el.className)).filter(Boolean);
+  const legacy = getLabelIdentity(label);
+  if (legacy) identities.push(legacy);
+  return identities;
 }
 
 function getBlockTableHtml(block) {
@@ -112,7 +129,7 @@ function decorateImages(element) {
 }
 
 // ---------------------------------------------------------------------------
-// DA Preview Proxy — library content on protected sites
+// Library source loading and rendered preview access
 // ---------------------------------------------------------------------------
 
 function libraryProxyOptions({ org, site, branch: sourceBranch = branch } = {}) {
@@ -125,17 +142,17 @@ function libraryContentUrl(path, { org, site, branch: sourceBranch = branch } = 
   return new URL(path, origin).href;
 }
 
-function resolveLibraryImages(element, path, context, { variant = false } = {}) {
+function resolveLibraryImages(element, path, context, { variant = false, direct = false } = {}) {
   const source = new URL(libraryContentUrl(path, context), window.location.href);
   const isAemSource = AEM_ORIGINS.some((domain) => source.hostname.endsWith(`.${domain}`));
   const isProxySource = /\.(?:stage-)?preview\.da\.live$/.test(source.hostname);
   const isContentSource = CONTENT_HOSTS.has(source.hostname);
   const proxyOpts = libraryProxyOptions(context);
   const details = getPreviewProxyDetails(source.href, { ...proxyOpts, currentOrg: undefined });
-  const proxied = isProxySource || (proxyOpts.currentOrg
+  const proxied = isProxySource || (!direct && proxyOpts.currentOrg
     && Boolean(getPreviewProxyDetails(source.href, proxyOpts).org));
   // Extensionless proxy pages are composed from DA source; .html/.plain.html use AEM.
-  const aemHtml = proxied && /\.html$/i.test(source.pathname);
+  const aemHtml = !isContentSource && proxied && /\.html$/i.test(source.pathname);
   const isDaSource = (isContentSource || proxied) && !aemHtml;
   let contentRoot;
   if (isDaSource && details.org) {
@@ -161,6 +178,13 @@ function resolveLibraryImages(element, path, context, { variant = false } = {}) 
         const prefix = `/${details.org}/${details.site}`;
         const imagePath = src.startsWith(`${prefix}/`) ? src : `${prefix}${src}`;
         img.setAttribute('src', new URL(imagePath, base.origin).href);
+      } else if (contentRoot && src.startsWith('./media_')) {
+        // hlx6 media bus src is site-wide: keep it for same-site pastes, else use the source site
+        const sameSite = context?.org?.toLowerCase() === details.org.toLowerCase()
+          && context?.site?.toLowerCase() === details.site.toLowerCase();
+        if (!sameSite) {
+          img.setAttribute('src', `https://${details.branch}--${details.site}--${details.org}.aem.page/${src.slice(2)}`);
+        }
       } else {
         const rootMedia = !isDaSource && (isAemSource || proxied)
           && (variant ? src.startsWith('./') : /^\.\/media_[^/?#]+(?:[?#].*)?$/.test(src));
@@ -202,24 +226,19 @@ function invalidateLibrarySession(session) {
 
 const isAuthFailure = (resp) => resp.status === 401 || resp.status === 403;
 
-/**
- * Fetch library content, routing AEM-hosted URLs through the DA Preview Proxy.
- * Only proxy requests carry credentials: aem.page/aem.live answer with
- * `Access-Control-Allow-Origin: *`, which a credentialed request would fail.
- */
-async function libraryFetch(href, context, opts = {}) {
-  const proxyOpts = libraryProxyOptions(context);
+async function libraryFetch(href, context) {
   const source = libraryContentUrl(href, context);
-  if (!proxyOpts.currentOrg) return daFetch(source, opts);
-  const details = getPreviewProxyDetails(source, proxyOpts);
-  if (!details.org) return daFetch(source, opts);
-  let session = await ensureLibraryPreviewSession(source, context);
-  let resp = await daFetch(details.url, { ...opts, credentials: 'include' });
+  return fetchLibrarySource(source);
+}
+
+async function previewFetch(url, context, opts) {
+  let session = await ensureLibraryPreviewSession(url, context);
+  let resp = await daFetch(url, { ...opts, credentials: 'include' });
   if (isAuthFailure(resp) && session) {
     invalidateLibrarySession(session);
-    session = await ensureLibraryPreviewSession(source, context);
+    session = await ensureLibraryPreviewSession(url, context);
     if (session) {
-      resp = await daFetch(details.url, { ...opts, credentials: 'include' });
+      resp = await daFetch(url, { ...opts, credentials: 'include' });
       if (isAuthFailure(resp)) invalidateLibrarySession(session);
     }
   }
@@ -228,16 +247,20 @@ async function libraryFetch(href, context, opts = {}) {
 
 function plainHtmlUrl(path) {
   const url = new URL(path);
-  url.pathname = `${url.pathname}.plain.html`;
+  url.pathname = `${url.pathname.replace(/(?:\.plain)?\.html$/i, '')}.plain.html`;
   return url.href;
 }
 
 async function fetchAndParseHtml(path, isAemHosted, context) {
   try {
     const source = isAemHosted ? plainHtmlUrl(path) : path;
-    const resp = await libraryFetch(source, context, { noRedirect: true });
+    const { resp, contentUrl, usedFallback } = await libraryFetch(source, context);
     if (!resp.ok) return { authError: isAuthFailure(resp) };
-    return { doc: new window.DOMParser().parseFromString(await resp.text(), 'text/html') };
+    return {
+      doc: new window.DOMParser().parseFromString(await resp.text(), 'text/html'),
+      contentUrl,
+      usedFallback,
+    };
   } catch (error) {
     // eslint-disable-next-line no-console
     console.warn('[ew-library] Unable to load variant HTML', error);
@@ -345,6 +368,7 @@ function transformBlock(block) {
     metaEl.remove();
   }
 
+  item.identities = getIdentities(block, item.name);
   item.dom = block.dataset?.isgroup ? processGroupBlock(block) : getBlockTableHtml(block);
   return item;
 }
@@ -356,7 +380,8 @@ export async function getBlockVariants(path, context) {
     isAemHosted = AEM_ORIGINS.some((o) => new URL(source).hostname.endsWith(`.${o}`));
   } catch { /* relative path */ }
 
-  const { doc, authError } = await fetchAndParseHtml(source, isAemHosted, context);
+  const result = await fetchAndParseHtml(source, isAemHosted, context);
+  const { doc, authError, contentUrl, usedFallback } = result;
   if (!doc) {
     const variants = [];
     if (authError) {
@@ -367,9 +392,7 @@ export async function getBlockVariants(path, context) {
   }
 
   addHeadingIds(doc);
-  // Resolve against the actual HTML source, never the authenticated proxy origin.
-  const imageSource = isAemHosted ? plainHtmlUrl(source) : source;
-  resolveLibraryImages(doc.body, imageSource, context, { variant: true });
+  resolveLibraryImages(doc.body, contentUrl, context, { variant: true, direct: usedFallback });
   decorateImages(doc.body);
   return groupBlocks(getSectionsAndBlocks(doc)).map(transformBlock);
 }
@@ -381,9 +404,9 @@ export async function getBlockVariants(path, context) {
 const OOTB_PLUGINS = new Set(['blocks', 'templates', 'icons', 'placeholders']);
 
 /** First-party library tools + AEM Assets (not flagged `ootb` in plugin metadata). */
-const LIBRARY_PLUGIN_NAMES = new Set([...OOTB_PLUGINS, 'aem-assets']);
+const LIBRARY_PLUGIN_NAMES = new Set([...OOTB_PLUGINS, 'aem-assets', 'aem-assets-panel']);
 
-const LIBRARY_PANEL_ORDER = ['blocks', 'icons', 'templates', 'placeholders', 'aem-assets'];
+const LIBRARY_PANEL_ORDER = ['blocks', 'icons', 'templates', 'placeholders', 'aem-assets', 'aem-assets-panel'];
 
 function isLibraryExtension(ext) {
   return LIBRARY_PLUGIN_NAMES.has(ext.name);
@@ -423,12 +446,18 @@ function mergePlugin(list, plugin) {
   }
 }
 
+// A config with only a "library" sheet keeps its rows at the top level.
+function getLibraryRows(conf) {
+  if (conf?.library?.data) return conf.library.data;
+  return conf?.[':sheetname'] === 'library' ? conf.data || [] : [];
+}
+
 export async function fetchExtensions(org, site) {
   const configs = await Promise.all(fetchDaConfigs({ org, site }));
   const validConfigs = configs.filter((conf) => !conf?.error).reverse();
   if (!validConfigs.length) return [];
 
-  const rows = validConfigs.flatMap((conf) => conf?.library?.data || []);
+  const rows = validConfigs.flatMap(getLibraryRows);
 
   const seen = new Set();
   const extensions = rows.reduce((acc, row) => {
@@ -453,9 +482,9 @@ export async function fetchExtensions(org, site) {
     const entries = validConfigs.flatMap((conf) => getFirstSheet(conf) || []);
     const hasRepo = entries.find((entry) => entry.key === 'aem.repositoryId')?.value;
     if (hasRepo) {
-      const { getAssetsPlugin } = await import('./aem-assets.js');
-      const plugin = getAssetsPlugin({ org, site });
-      if (plugin) mergePlugin(extensions, plugin);
+      const { getAssetsPanelPlugin } = await import('./aem-assets.js');
+      const panelPlugin = getAssetsPanelPlugin({ org, site });
+      if (panelPlugin) mergePlugin(extensions, panelPlugin);
     }
   } catch { /* proceed without assets */ }
 
@@ -482,7 +511,7 @@ export async function fetchBlocks(sources, context) {
   let authError = false;
   for (const url of sources) {
     try {
-      const resp = await libraryFetch(url, context, { noRedirect: true });
+      const { resp } = await libraryFetch(url, context);
       if (!resp.ok && isAuthFailure(resp)) authError = true;
       if (resp.ok) {
         const json = await resp.json();
@@ -553,7 +582,7 @@ function loadLibrarySheet(org, site, sheet) {
       let authError = false;
       for (const url of ext.sources || []) {
         try {
-          const resp = await libraryFetch(url, { org, site }, { noRedirect: true });
+          const { resp } = await libraryFetch(url, { org, site });
           if (!resp.ok && isAuthFailure(resp)) authError = true;
           if (resp.ok) {
             const json = await resp.json();
@@ -578,6 +607,15 @@ function loadLibrarySheet(org, site, sheet) {
 export const loadBlockOptions = (org, site) => loadLibrarySheet(org, site, 'options');
 export const loadBlockEditor = (org, site) => loadLibrarySheet(org, site, 'editor');
 
+export async function getBlockEditor(org, site, blockName) {
+  const normalize = (name) => (name || '').toLowerCase().replace(/[\s_-]+/g, ' ').trim();
+  const rows = await loadBlockEditor(org, site);
+  return rows
+    .filter((row) => normalize(row.block) === normalize(blockName))
+    .map((row) => row.property?.match(/^\s*editor\s*=\s*(.+?)\s*$/i)?.[1].trim())
+    .find(Boolean) || null;
+}
+
 export function resetBlockOptionsCache() {
   librarySheetCache.clear();
 }
@@ -588,7 +626,7 @@ export async function fetchItems(sources, format, context) {
   let authError = false;
   for (const source of sources) {
     try {
-      const resp = await libraryFetch(source, context, { noRedirect: true });
+      const { resp } = await libraryFetch(source, context);
       if (!resp.ok && isAuthFailure(resp)) authError = true;
       if (resp.ok) {
         const json = await resp.json();
@@ -736,13 +774,13 @@ export function getEditorSelection(view) {
 }
 
 export async function insertTemplate(view, url, context) {
-  const resp = await libraryFetch(url, context, { noRedirect: true });
+  const { resp, contentUrl, usedFallback } = await libraryFetch(url, context);
   if (!resp.ok) {
     throw new Error(isAuthFailure(resp) ? LIBRARY_AUTH_MESSAGE : `Unable to load template (${resp.status}).`);
   }
   const html = (await resp.text()).replace('class="template-metadata"', 'class="metadata"');
   const doc = new window.DOMParser().parseFromString(html, 'text/html');
-  resolveLibraryImages(doc.body, url, context);
+  resolveLibraryImages(doc.body, contentUrl, context, { direct: usedFallback });
   const { dom } = htmlToProse(doc.body.innerHTML);
   const parsed = PMDOMParser.fromSchema(view.state.schema).parse(dom);
   view.dispatch(view.state.tr.replaceSelectionWith(parsed).scrollIntoView());
@@ -803,7 +841,7 @@ export async function ensureItemPreviewAccess(item, { org, site }) {
     try {
       // Iframe HTTP failures are opaque to callers. Validate the browser cookie
       // on every navigation, while reusing successful cookie exchanges.
-      const resp = await libraryFetch(details.previewUrl, { org, site }, {
+      const resp = await previewFetch(details.previewUrl, { org, site }, {
         method: 'HEAD',
         cache: 'no-store',
         noRedirect: true,
@@ -839,7 +877,7 @@ function createOutlineView() {
 function createFileExplorerView() {
   return {
     id: 'files',
-    label: 'Files',
+    label: 'Browse',
     section: 'Editor',
     firstParty: true,
     load: async () => {
@@ -849,17 +887,9 @@ function createFileExplorerView() {
   };
 }
 
-function createVersioningView() {
-  return {
-    id: 'versions',
-    label: 'Versions',
-    section: 'Editor',
-    firstParty: true,
-    load: async () => {
-      await import('../ew-canvas-versions/ew-canvas-versions.js');
-      return document.createElement('ew-canvas-versions');
-    },
-  };
+async function loadCanvasVersionAdapter() {
+  const { canvasVersionAdapter } = await import('../ew-canvas-versions/canvas-version-adapter.js');
+  return canvasVersionAdapter;
 }
 
 export function createPreflightView() {
@@ -884,6 +914,8 @@ export function createCommentsView() {
     getLabel() {
       return formatCommentsViewLabel(getCommentsBridge().controller?.counts?.active);
     },
+    subscribeLabel: subscribeCommentCounts,
+    isHidden: commentsDisabled,
     load: async () => {
       await import('../comments/comments-panel.js');
       return document.createElement('ew-comments');
@@ -906,23 +938,28 @@ export function createMetadataView() {
 
 export function extensionToPanelView(ext, section) {
   const proxyOpts = { getUrl: getPreviewOrigin, currentOrg: ext.org };
-  // Block library opens its own dedicated modal (used by the slash menu and
-  // outline "+" button) rather than the generic inline panel or iframe dialog.
   if (ext.name === 'blocks') {
     return {
       id: ext.name,
       label: ext.title,
       section,
       firstParty: ext.ootb,
-      experience: 'modal',
+      experience: 'inline',
       icon: ext.icon,
+      cacheKey: JSON.stringify([ext.org, ext.sources]),
+      load: async () => {
+        await import('./ew-panel-library.js');
+        const el = document.createElement('ew-panel-library');
+        el.extension = ext;
+        return el;
+      },
       openModal: async () => {
         const { openBlockLibraryModal } = await import('../ew-block-library-modal/ew-block-library-modal.js');
         openBlockLibraryModal({
-          onInsert: (dom) => {
+          onInsert: getExtensionsBridge().view?.editable ? (dom) => {
             const { view } = getExtensionsBridge();
             if (view) insertLibraryBlock(view, dom);
-          },
+          } : undefined,
         });
       },
     };
@@ -943,6 +980,13 @@ export function extensionToPanelView(ext, section) {
       ),
     icon: ext.ootb ? ext.icon : toPreviewProxyUrl(ext.icon, proxyOpts),
     load: async () => {
+      if (ext.name === 'aem-assets-panel') {
+        await import('../ew-canvas-assets/ew-canvas-assets.js');
+        const el = document.createElement('ew-canvas-assets');
+        el.org = ext.org;
+        el.site = ext.site;
+        return el;
+      }
       await import('./ew-panel-extensions.js');
       const el = document.createElement('ew-panel-extension');
       el.extension = ext;
@@ -950,9 +994,9 @@ export function extensionToPanelView(ext, section) {
     },
   };
 
-  if (ext.experience === 'fullsize-dialog') {
+  if (ext.experience === 'fullsize-dialog' || ext.name === 'aem-assets-panel') {
     view.loadModal = async (container, onClose) => {
-      if (ext.name === 'aem-assets') {
+      if (ext.name === 'aem-assets' || ext.name === 'aem-assets-panel') {
         const { renderAssets } = await import('./aem-assets.js');
         await renderAssets({ container, org: ext.org, site: ext.site, onClose });
         return () => { };
@@ -995,14 +1039,16 @@ export function extensionToPanelView(ext, section) {
  */
 export async function getCanvasToolPanelViews({ org, site }) {
   const extensions = await fetchExtensions(org, site);
-  const library = sortLibraryExtensions(extensions.filter(isLibraryExtension));
+  const library = sortLibraryExtensions(extensions.filter(
+    (ext) => isLibraryExtension(ext) && ext.name !== 'aem-assets',
+  ));
   const thirdParty = extensions.filter((ext) => !isLibraryExtension(ext));
 
   return [
     createOutlineView(),
     createMetadataView(),
     createFileExplorerView(),
-    createVersioningView(),
+    createVersionHistoryView({ loadAdapter: loadCanvasVersionAdapter }),
     createCommentsView(),
     createPreflightView(),
     ...library.map((ext) => extensionToPanelView(ext, 'Library')),
