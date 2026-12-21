@@ -1,0 +1,52 @@
+name: PR Dependencies
+description: Block merge until all pull request dependencies are merged.
+
+inputs:
+  allowed-repositories:
+    description: 'Allowed repositories in owner/repo format, separated by newlines or commas. Use owner/* for all repositories of an owner. Defaults to the current owner.'
+    required: false
+    default: ''
+  dispatch-repositories:
+    description: 'Repositories in owner/repo format to notify when a pull request merges.'
+    required: false
+    default: ''
+  dispatch-token:
+    description: 'Token with repository contents write access to dispatch merge events.'
+    required: false
+    default: ''
+
+runs:
+  using: composite
+  steps:
+    - name: Check PR dependencies
+      if: github.event_name == 'pull_request'
+      uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+      env:
+        ACTION_PATH: ${{ github.action_path }}
+        ALLOWED_REPOSITORIES: ${{ inputs.allowed-repositories }}
+      with:
+        script: |
+          const { run } = require(`${process.env.ACTION_PATH}/check.mjs`);
+          await run({ core, github, context });
+
+    - name: Retrigger local dependent PRs
+      if: github.event_name == 'push' || github.event_name == 'repository_dispatch'
+      uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+      env:
+        ACTION_PATH: ${{ github.action_path }}
+      with:
+        script: |
+          const { retriggerLocal } = require(`${process.env.ACTION_PATH}/retrigger.mjs`);
+          await retriggerLocal({ core, github, context });
+
+    - name: Dispatch merge event to target repositories
+      if: github.event_name == 'push' && inputs.dispatch-repositories != '' && inputs.dispatch-token != ''
+      uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+      env:
+        ACTION_PATH: ${{ github.action_path }}
+        DISPATCH_REPOSITORIES: ${{ inputs.dispatch-repositories }}
+      with:
+        github-token: ${{ inputs.dispatch-token }}
+        script: |
+          const { dispatchMerged } = require(`${process.env.ACTION_PATH}/retrigger.mjs`);
+          await dispatchMerged({ core, github, context });
