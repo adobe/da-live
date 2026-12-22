@@ -2,6 +2,7 @@ import { MESSAGE_TYPES } from '../utils/quick-edit-messages.js';
 
 const INPUT_WINDOW_MS = 1000;
 const INPUT_EVENTS = ['wheel', 'touchmove', 'keydown', 'pointerdown'];
+const RELEASE_EVENTS = ['pointerup', 'pointercancel'];
 const INPUT_OPTIONS = { capture: true, passive: true };
 
 /** `[layout, doc]` pairs, kept only while both run downwards, from both tops to both ends. */
@@ -50,6 +51,7 @@ export function createScrollSync({ view, port, root, getScroller }) {
   let docInputAt = 0;
   let otherInputAt = 0;
   let docPointerDown = false;
+  let docOwnTop;
 
   const driver = () => {
     const layoutInputAt = layout?.inputAt ?? 0;
@@ -75,6 +77,10 @@ export function createScrollSync({ view, port, root, getScroller }) {
       y: top ? scrollY : scrollY + viewportHeight,
     });
     scroller.scrollTop = Math.round(top ? y : y - scroller.clientHeight);
+    // This scroll is no user input, even while a pointer is held. A release over the iframe
+    // can go unseen, so a pointer that stopped scrolling counts as released.
+    docOwnTop = scroller.scrollTop;
+    if (Date.now() - docInputAt > INPUT_WINDOW_MS) docPointerDown = false;
   };
 
   const followDoc = (scroller) => {
@@ -104,14 +110,14 @@ export function createScrollSync({ view, port, root, getScroller }) {
     if (e.type === 'pointerdown') docPointerDown = true;
   };
 
-  const onPointerUp = () => { docPointerDown = false; };
+  const onRelease = () => { docPointerDown = false; };
 
   const onScroll = ({ target }) => {
     const scroller = getScroller();
     if (!scroller || target !== scroller) return;
     if (scroller.scrollTop !== docSeenTop) docDown = scroller.scrollTop > docSeenTop;
     docSeenTop = scroller.scrollTop;
-    if (docPointerDown) docInputAt = Date.now();
+    if (docPointerDown && scroller.scrollTop !== docOwnTop) docInputAt = Date.now();
     if (active && layout && driver() === 'doc') followDoc(scroller);
   };
 
@@ -125,7 +131,9 @@ export function createScrollSync({ view, port, root, getScroller }) {
   };
 
   INPUT_EVENTS.forEach((type) => document.addEventListener(type, onInput, INPUT_OPTIONS));
-  window.addEventListener('pointerup', onPointerUp, true);
+  RELEASE_EVENTS.forEach((type) => window.addEventListener(type, onRelease, true));
+  // Not capturing: an element losing focus is no release.
+  window.addEventListener('blur', onRelease);
   root.addEventListener('scroll', onScroll, INPUT_OPTIONS);
   port.addEventListener('message', onMessage);
   port.start();
@@ -134,7 +142,8 @@ export function createScrollSync({ view, port, root, getScroller }) {
     setActive(value) { active = value; },
     destroy() {
       INPUT_EVENTS.forEach((type) => document.removeEventListener(type, onInput, INPUT_OPTIONS));
-      window.removeEventListener('pointerup', onPointerUp, true);
+      RELEASE_EVENTS.forEach((type) => window.removeEventListener(type, onRelease, true));
+      window.removeEventListener('blur', onRelease);
       root.removeEventListener('scroll', onScroll, INPUT_OPTIONS);
       port.removeEventListener('message', onMessage);
     },
