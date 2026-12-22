@@ -53,6 +53,9 @@ import { canvasBus } from '../utils/canvas-bus.js';
 
 const { DA_COLLAB, hashChange } = await import(`${getNx()}/utils/utils.js`);
 
+// A session this long means the server took the token.
+const MIN_HEALTHY_SESSION_MS = 5000;
+
 function registerErrorHandler(ydoc) {
   ydoc.on('update', () => {
     const errorMap = ydoc.getMap('error');
@@ -125,6 +128,12 @@ export default async function initProse({
   const wsProvider = new WebsocketProvider(server, roomName, ydoc, wsOpts);
   wsProvider.maxBackoffTime = 30000;
 
+  let lastOpenAt = 0;
+  let authRetried = false;
+  wsProvider.on('status', (st) => {
+    if (st?.status === 'connected') lastOpenAt = Date.now();
+  });
+
   wsProvider.on('connection-close', async (event) => {
     // Server close codes: 4401 = token expired (refresh + retry), 4403 = forbidden (stop).
     if (event?.code === 4403) {
@@ -132,10 +141,17 @@ export default async function initProse({
       return;
     }
     if (event?.code === 4401) {
-      try { await window.adobeIMS?.refreshToken?.(); } catch { /* ignore */ }
+      // Before the first await, so y-websocket does not reconnect with the refused token.
+      wsProvider.shouldConnect = false;
+      // IMS hands out a new token on every refresh, so a new token alone is no sign of progress:
+      // when the server also refused the last one and never held a session, stop.
+      if (lastOpenAt && Date.now() - lastOpenAt >= MIN_HEALTHY_SESSION_MS) authRetried = false;
+      lastOpenAt = 0;
+      if (!authRetried) {
+        try { await window.adobeIMS?.refreshToken?.(); } catch { /* ignore */ }
+      }
       const fresh = await getAuthToken();
-      if (!fresh || fresh === lastSentToken) {
-        wsProvider.shouldConnect = false;
+      if (authRetried || !fresh || fresh === lastSentToken) {
         if (lastSentToken) {
           try {
             const { showAuthBanner } = await import('../../shared/da-auth-banner/da-auth-banner.js');
@@ -146,6 +162,8 @@ export default async function initProse({
       }
       wsProvider.protocols = ['yjs', fresh];
       lastSentToken = fresh;
+      authRetried = true;
+      wsProvider.connect();
       return;
     }
     const fresh = await getAuthToken();
