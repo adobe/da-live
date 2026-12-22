@@ -1,7 +1,7 @@
 import { MESSAGE_TYPES } from '../utils/quick-edit-messages.js';
 
 const INPUT_WINDOW_MS = 1000;
-const INPUT_EVENTS = ['wheel', 'touchmove', 'keydown', 'pointerdown'];
+const INPUT_EVENTS = ['wheel', 'touchmove', 'keydown', 'pointerdown', 'dragover'];
 const RELEASE_EVENTS = ['pointerup', 'pointercancel'];
 const INPUT_OPTIONS = { capture: true, passive: true };
 
@@ -51,6 +51,7 @@ export function createScrollSync({ view, port, root, getScroller }) {
   let docInputAt = 0;
   let otherInputAt = 0;
   let docPointerDown = false;
+  let docTouchScroll = false;
   let docOwnTop;
 
   const driver = () => {
@@ -99,10 +100,13 @@ export function createScrollSync({ view, port, root, getScroller }) {
     });
   };
 
-  const onInput = (e) => {
+  const isInDoc = (e) => {
     const scroller = getScroller();
-    const inDoc = Boolean(scroller) && e.composedPath().includes(scroller);
-    if (!inDoc) {
+    return Boolean(scroller) && e.composedPath().includes(scroller);
+  };
+
+  const onInput = (e) => {
+    if (!isInDoc(e)) {
       otherInputAt = Date.now();
       return;
     }
@@ -110,14 +114,29 @@ export function createScrollSync({ view, port, root, getScroller }) {
     if (e.type === 'pointerdown') docPointerDown = true;
   };
 
-  const onRelease = () => { docPointerDown = false; };
+  const onRelease = (e) => {
+    // Focus moving into the layout iframe also blurs the window, but is no release.
+    if (e.type === 'blur' && document.hasFocus()) return;
+    // The browser cancels a touch once it scrolls; the scroll goes on until scrollend.
+    docTouchScroll = e.type === 'pointercancel' && e.pointerType === 'touch' && isInDoc(e);
+    docPointerDown = docTouchScroll;
+  };
+
+  const onScrollEnd = ({ target }) => {
+    if (!docTouchScroll || target !== getScroller()) return;
+    docTouchScroll = false;
+    docPointerDown = false;
+  };
 
   const onScroll = ({ target }) => {
     const scroller = getScroller();
     if (!scroller || target !== scroller) return;
     if (scroller.scrollTop !== docSeenTop) docDown = scroller.scrollTop > docSeenTop;
     docSeenTop = scroller.scrollTop;
-    if (docPointerDown && scroller.scrollTop !== docOwnTop) docInputAt = Date.now();
+    if (scroller.scrollTop !== docOwnTop) {
+      docOwnTop = undefined;
+      if (docPointerDown) docInputAt = Date.now();
+    }
     if (active && layout && driver() === 'doc') followDoc(scroller);
   };
 
@@ -135,6 +154,7 @@ export function createScrollSync({ view, port, root, getScroller }) {
   // Not capturing: an element losing focus is no release.
   window.addEventListener('blur', onRelease);
   root.addEventListener('scroll', onScroll, INPUT_OPTIONS);
+  root.addEventListener('scrollend', onScrollEnd, INPUT_OPTIONS);
   port.addEventListener('message', onMessage);
   port.start();
 
@@ -145,6 +165,7 @@ export function createScrollSync({ view, port, root, getScroller }) {
       RELEASE_EVENTS.forEach((type) => window.removeEventListener(type, onRelease, true));
       window.removeEventListener('blur', onRelease);
       root.removeEventListener('scroll', onScroll, INPUT_OPTIONS);
+      root.removeEventListener('scrollend', onScrollEnd, INPUT_OPTIONS);
       port.removeEventListener('message', onMessage);
     },
   };
