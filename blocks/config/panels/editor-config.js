@@ -96,10 +96,10 @@ export default {
     {
       key: 'path',
       label: 'Path',
-      hint: 'Browse to a folder or type a path. Without *, the mapping matches every path that '
-        + 'starts with it, e.g. /org/site/forms/. With *, it must match the whole path: * matches '
-        + 'within one segment (/org/site/forms/foo*), and ** as a whole segment matches any number '
-        + 'of segments (/org/site/**/forms/**).',
+      hint: 'Browse to a folder or type a path. The mapping matches every path that starts with '
+        + 'it; a trailing slash limits it to the inside of a folder (/org/site/forms/). * matches '
+        + 'within one segment (/org/site/forms/foo*), ** as a whole segment any number of segments '
+        + '(/org/site/**/forms/).',
       required: true,
       placeholder: '/org/site/forms/',
     },

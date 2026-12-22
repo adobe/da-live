@@ -30,13 +30,14 @@ function compilePattern(pattern) {
       wildcards: 0,
     };
   }
-  const segments = pattern.replace(/\/+$/, '').split('/')
+  const segments = pattern.replace(/\/+$/, '/').split('/')
     .map((segment) => (segment === '**' ? segment : segment.replace(/\*+/g, '*')))
     .filter((segment, i, all) => !(segment === '**' && all[i - 1] === '**'));
   const source = segments.map((segment, i) => (segment === '**'
     ? '(?:/[^/]+)*'
     : `${i ? '/' : ''}${segment === '*' ? '[^/]+' : segment.split('*').map(escapeRegExp).join('[^/]*')}`)).join('');
-  const regex = new RegExp(`^${source}$`);
+  const end = segments.at(-1) === '**' ? '(?:/|$)' : '';
+  const regex = new RegExp(`^${source}${end}`);
   const literal = segments.filter((segment) => segment !== '**').join('/');
   return {
     test: (path) => regex.test(path),

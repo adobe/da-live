@@ -107,7 +107,7 @@ describe('editor-config panel', () => {
     expect(extended).to.deep.equal(['/org/site/stories', '/form#', '/i.svg#icon', 'A|B']);
   });
 
-  it('accepts full-path wildcards and image URLs, but not SVG symbol references', () => {
+  it('accepts wildcard paths from the org down and image URLs, but not SVG symbol references', () => {
     expect(validateEditorPath({
       path: '/org/site/forms/foo*/**',
       editor: 'https://da.live/form#',
@@ -126,7 +126,8 @@ describe('editor-config panel', () => {
   it('shows full /org/site paths in its placeholder and examples', () => {
     const [path] = editorConfig.columns;
     expect(path.placeholder).to.equal('/org/site/forms/');
-    expect(path.hint).to.include('/org/site/forms/foo*').and.include('/org/site/**/forms/**');
+    expect(path.hint).to.include('trailing slash').and.include('/org/site/forms/foo*')
+      .and.include('/org/site/**/forms/');
   });
 
   it('accepts site-root paths and keeps editors with further = as entered', () => {
