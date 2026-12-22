@@ -2,6 +2,7 @@ import { expect } from '@esm-bundle/chai';
 import { formatDate } from '../../../../../blocks/shared/utils.js';
 import {
   formatVersions, buildDisplayItems, entryKey, formatUser, toAemPath, formatLogEvents,
+  getCompareArea,
 } from '../../../../../blocks/shared/version/helpers.js';
 
 const TIME_OPTS = { hour: 'numeric', minute: '2-digit' };
@@ -349,5 +350,55 @@ describe('formatLogEvents', () => {
     ], '/org/site/a.html');
     expect(events).to.have.lengthOf(1);
     expect(events[0].action).to.equal('Published');
+  });
+});
+
+describe('getCompareArea', () => {
+  const mountedElements = [];
+
+  afterEach(() => {
+    while (mountedElements.length) mountedElements.pop().remove();
+  });
+
+  const mountElement = (element) => {
+    document.body.append(element);
+    mountedElements.push(element);
+    return element;
+  };
+
+  it('returns the editor element and the open chat panel when both exist', () => {
+    const editor = mountElement(document.createElement('div'));
+    const chat = document.createElement('aside');
+    chat.className = 'panel';
+    chat.dataset.position = 'before';
+    mountElement(chat);
+
+    const area = getCompareArea(editor);
+
+    expect(area).to.deep.equal([editor, chat]);
+  });
+
+  it('returns only the editor element when no chat panel is visible', () => {
+    const editor = mountElement(document.createElement('div'));
+    const hiddenChat = document.createElement('aside');
+    hiddenChat.className = 'panel';
+    hiddenChat.dataset.position = 'before';
+    hiddenChat.hidden = true;
+    mountElement(hiddenChat);
+
+    const area = getCompareArea(editor);
+
+    expect(area).to.deep.equal([editor]);
+  });
+
+  it('returns an empty list without an editor element even when chat is open', () => {
+    const chat = document.createElement('aside');
+    chat.className = 'panel';
+    chat.dataset.position = 'before';
+    mountElement(chat);
+
+    const area = getCompareArea(null);
+
+    expect(area).to.deep.equal([]);
   });
 });
