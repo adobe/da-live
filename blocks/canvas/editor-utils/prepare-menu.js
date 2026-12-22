@@ -6,6 +6,7 @@ import { getPreviewOrigin } from './editor-utils.js';
 import { canvasBus } from '../utils/canvas-bus.js';
 import { getCanvasBranch } from '../utils/branch.js';
 import { routeComparisonMessage } from '../ew-comparison/comparison.js';
+import { getImsOrg } from '../../shared/ims-org.js';
 
 const { loadStyle } = await import(`${getNx()}/utils/utils.js`);
 await import(`${getNx()}/blocks/shared/popover/popover.js`);
@@ -223,7 +224,9 @@ export default class PrepareMenu extends LitElement {
       routeComparisonMessage(data || {}, { context: { org, site, path }, port: channel.port1 });
     };
 
-    setTimeout(() => {
+    const imsOrgRequest = getImsOrg();
+    setTimeout(async () => {
+      const imsOrg = await imsOrgRequest;
       if (!target.contentWindow) return;
 
       const context = {
@@ -237,7 +240,7 @@ export default class PrepareMenu extends LitElement {
       };
       const { token } = window.adobeIMS.getAccessToken();
 
-      const message = { ready: true, context, token };
+      const message = { ready: true, context, token, ...(imsOrg && { imsOrg }) };
 
       target.contentWindow.postMessage(message, targetOrigin, [channel.port2]);
     }, 750);
