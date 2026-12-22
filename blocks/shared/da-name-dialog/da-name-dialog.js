@@ -12,6 +12,7 @@ class DaNameDialog extends LitElement {
     open: { type: Boolean, reflect: true },
     title: { type: String, attribute: 'dialog-title' },
     namePlaceholder: { type: String, attribute: 'name-placeholder' },
+    value: { type: String },
     saveLabel: { type: String },
     saving: { type: Boolean },
     error: { type: String },
@@ -66,7 +67,8 @@ class DaNameDialog extends LitElement {
         <label class="nx-form-field ${this._nameError ? 'nx-field-error' : ''}">
           <span>Name</span>
           <input autofocus type="text" class="nx-input" placeholder="${this.namePlaceholder ?? 'name'}"
-                 autocomplete="off"
+                 autocomplete="off" .value=${this.value ?? ''}
+                 @focus=${(e) => { if (this.value) e.target.select(); }}
                  @input=${this._onInput} @keydown=${this._onKeydown} />
           <span class="nx-input-error-msg" role="alert">
             ${this._nameError ? 'Please fill out this field.' : (this.error ?? '')}

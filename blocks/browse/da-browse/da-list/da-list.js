@@ -4,8 +4,10 @@ import { getConfiguredEditor } from '../../../shared/da-file-item/edit-path.js';
 import { getNx, getNx2 } from '../../../../scripts/utils.js';
 import DaListBase from '../da-list-base/da-list-base.js';
 import { EMPTY_LIST_CSS } from '../../../shared/empty-list.js';
+import { sanitizeName } from '../../../shared/utils.js';
 
 import '../../../shared/da-file-item/da-file-item.js';
+import '../../../shared/da-name-dialog/da-name-dialog.js';
 
 await import(`${getNx()}/blocks/shared/popover/popover.js`);
 
@@ -89,25 +91,17 @@ export default class DaList extends DaListBase {
     `;
   }
 
-  renderPasteNameInput() {
+  renderPasteDialog() {
     return html`
-      <div class="nx-form-field ${this._pasteNameError ? 'nx-field-error' : ''}">
-        <label for="paste-name">Name</label>
-        <input
-          class="nx-input"
-          type="text"
-          id="paste-name"
-          name="paste-name"
-          autofocus
-          autocomplete="off"
-          @focus=${({ target }) => target.select()}
-          @input=${this.handlePasteNameInput}
-          @keydown=${({ key }) => { if (key === 'Enter') this.handleConfirmPaste(); }}
-          aria-invalid=${this._pasteNameError ? 'true' : 'false'}
-          aria-describedby=${this._pasteNameError ? 'paste-name-error' : nothing}
-          .value=${this._pasteName}>
-        <span id="paste-name-error" class="nx-input-error-msg" role="alert">${this._pasteNameError}</span>
-      </div>
+      <da-name-dialog
+        open
+        dialog-title="Paste as"
+        saveLabel="Paste"
+        .value=${sanitizeName(this._paste.item.name)}
+        .error=${this._paste.error}
+        @da-name-submit=${this.handlePasteName}
+        @close=${this.handlePasteClose}>
+      </da-name-dialog>
     `;
   }
 
@@ -150,6 +144,7 @@ export default class DaList extends DaListBase {
 
     if (props.has('fullpath') && this.fullpath) {
       const path = this.fullpath;
+      this._paste = null;
       this._sort = undefined;
       this.notifySortState();
       this._allPagesLoaded = false;
@@ -561,6 +556,7 @@ export default class DaList extends DaListBase {
       ${this._status ? this.renderStatus() : nothing}
       ${this._aemActionState?.results ? this.renderAemResults() : nothing}
       ${this.renderConfirmDialog()}
+      ${this._paste ? this.renderPasteDialog() : nothing}
       ${this._preflight ? this.renderPreflight() : nothing}
       ${this._dropConflicts?.length ? this.renderDropConfirm() : nothing}
       ${!this._confirm && this._itemErrors.length ? this.renderErrors() : nothing}
