@@ -197,67 +197,121 @@ describe('split view scroll sync', () => {
     expect(requests).to.have.length(0);
   });
 
-  const press = () => scroller.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, composed: true }));
+  const fire = (type, init) => {
+    const event = new PointerEvent(type, { bubbles: true, composed: true, ...init });
+    scroller.dispatchEvent(event);
+  };
 
-  ['pointercancel', 'blur'].forEach((type) => {
-    it(`stops counting content pane scrolling as input after ${type}`, async () => {
-      const requests = scrollRequests(channel.port1);
-      const { now } = Date;
-      try {
-        await fromLayout(layoutState(0, 0));
-        press();
-        window.dispatchEvent(new Event(type));
-        Date.now = () => now() + 1500;
-        await scrollDoc(250);
-        expect(requests).to.have.length(0);
-      } finally {
-        Date.now = now;
-      }
+  describe('with a pointer pressed in the content pane', () => {
+    const { now } = Date;
+    const { hasFocus } = document;
+    let requests;
+
+    const later = (ms) => { Date.now = () => now() + ms; };
+    const requestsAfter = async (top) => {
+      const { length } = requests;
+      await scrollDoc(top);
+      return requests.length - length;
+    };
+
+    beforeEach(async () => {
+      requests = scrollRequests(channel.port1);
+      await fromLayout(layoutState(0, 0));
+      fire('pointerdown');
+    });
+
+    afterEach(() => {
+      Date.now = now;
+      document.hasFocus = hasFocus;
+    });
+
+    ['pointerup', 'pointercancel'].forEach((type) => {
+      it(`stops counting scrolling as input after ${type}`, async () => {
+        fire(type);
+        later(1500);
+        expect(await requestsAfter(250)).to.equal(0);
+      });
+    });
+
+    it('stops counting scrolling as input when the page loses focus', async () => {
+      document.hasFocus = () => false;
+      window.dispatchEvent(new Event('blur'));
+      later(1500);
+      expect(await requestsAfter(250)).to.equal(0);
+    });
+
+    it('keeps counting when focus moves to an element or into the layout pane', async () => {
+      document.hasFocus = () => true;
+      view.dom.dispatchEvent(new FocusEvent('blur'));
+      window.dispatchEvent(new Event('blur'));
+      later(1500);
+      expect(await requestsAfter(250)).to.equal(1);
+    });
+
+    it('counts a touch scroll until it ends, also after its pointer is cancelled', async () => {
+      fire('pointercancel', { pointerType: 'touch' });
+      later(1500);
+      expect(await requestsAfter(250)).to.equal(1);
+      scroller.dispatchEvent(new Event('scrollend'));
+      later(3000);
+      expect(await requestsAfter(100)).to.equal(0);
+    });
+
+    it('does not count a scroll it applied as input', async () => {
+      const inputAt = Date.now() + 1;
+      await fromLayout(layoutState(0, inputAt));
+      await fromLayout(layoutState(700, inputAt));
+      await new Promise((resolve) => { setTimeout(resolve, 20); });
+      expect(await requestsAfter(scroller.scrollTop)).to.equal(0);
+      await fromLayout(layoutState(900, inputAt));
+      expect(scroller.scrollTop).to.equal(400);
+    });
+
+    it('counts a drag back to the position it applied', async () => {
+      later(1);
+      await fromLayout(layoutState(0));
+      await fromLayout(layoutState(700));
+      later(500);
+      expect(await requestsAfter(100)).to.equal(1);
+      later(2000);
+      expect(await requestsAfter(300)).to.equal(1);
+    });
+
+    it('takes the pointer as released when it stopped scrolling and the layout pane leads', async () => {
+      later(1500);
+      await fromLayout(layoutState(0));
+      await fromLayout(layoutState(700));
+      later(3000);
+      expect(await requestsAfter(100)).to.equal(0);
     });
   });
 
-  it('counts scrolling as input while the pointer is held, also when an element loses focus', async () => {
+  it('lets the content pane lead while something is dragged over it', async () => {
     const requests = scrollRequests(channel.port1);
-    const { now } = Date;
-    try {
-      await fromLayout(layoutState(0, 0));
-      press();
-      view.dom.dispatchEvent(new FocusEvent('blur'));
-      Date.now = () => now() + 1500;
-      await scrollDoc(250);
-      expect(requests).to.have.length(1);
-    } finally {
-      Date.now = now;
-    }
+    await fromLayout(layoutState(0, 0));
+    scroller.dispatchEvent(new DragEvent('dragover', { bubbles: true, composed: true }));
+    await scrollDoc(250);
+    expect(requests).to.have.length(1);
   });
 
-  it('does not count a scroll it applied as input while the pointer is held', async () => {
-    const requests = scrollRequests(channel.port1);
-    press();
-    const inputAt = Date.now() + 1;
-    await fromLayout(layoutState(0, inputAt));
-    await fromLayout(layoutState(700, inputAt));
-    await new Promise((resolve) => { setTimeout(resolve, 20); });
-    await scrollDoc(scroller.scrollTop);
-    expect(requests).to.have.length(0);
-    await fromLayout(layoutState(900, inputAt));
-    expect(scroller.scrollTop).to.equal(400);
-  });
-
-  it('takes a pointer that stopped scrolling as released when the layout pane leads', async () => {
-    const requests = scrollRequests(channel.port1);
-    const { now } = Date;
+  it('removes its listeners', () => {
+    const targets = [window, document, channel.port2];
+    const active = new Set();
+    targets.forEach((target) => {
+      target.addEventListener = (type) => active.add(type);
+      target.removeEventListener = (type) => active.delete(type);
+    });
     try {
-      press();
-      Date.now = () => now() + 1500;
-      await fromLayout(layoutState(0));
-      await fromLayout(layoutState(700));
-      await scrollDoc(scroller.scrollTop);
-      Date.now = () => now() + 3000;
-      await scrollDoc(100);
-      expect(requests).to.have.length(0);
+      const getScroller = () => scroller;
+      const other = createScrollSync({ view, port: channel.port2, root: document, getScroller });
+      expect(active.size).to.be.above(0);
+      other.destroy();
+      expect([...active]).to.deep.equal([]);
     } finally {
-      Date.now = now;
+      targets.forEach((target) => {
+        delete target.addEventListener;
+        delete target.removeEventListener;
+      });
     }
   });
 
