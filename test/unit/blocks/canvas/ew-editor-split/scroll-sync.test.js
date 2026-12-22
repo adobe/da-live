@@ -257,6 +257,14 @@ describe('split view scroll sync', () => {
       expect(await requestsAfter(100)).to.equal(0);
     });
 
+    it('keeps counting a touch scroll when another panel is touched', async () => {
+      const touch = { pointerType: 'touch', bubbles: true };
+      fire('pointercancel', touch);
+      document.body.dispatchEvent(new PointerEvent('pointercancel', touch));
+      later(1500);
+      expect(await requestsAfter(250)).to.equal(1);
+    });
+
     it('does not count a scroll it applied as input', async () => {
       const inputAt = Date.now() + 1;
       await fromLayout(layoutState(0, inputAt));
