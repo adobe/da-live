@@ -48,6 +48,12 @@ const DA_ETC_ENVS = {
   local: 'http://localhost:8787',
 };
 
+// Branch previews ({ref}--{site}--{org}.aem.page) sign in with stage IMS (see `env` in nx), and
+// only the stage services accept its tokens. .aem.live signs in with production.
+function getDefaultEnv(hostname) {
+  return hostname.includes('--') && !hostname.endsWith('.aem.live') ? 'stage' : 'prod';
+}
+
 function getDaEnv(location, key, envs) {
   const { href } = location;
   const query = new URL(href).searchParams.get(key);
@@ -56,7 +62,7 @@ function getDaEnv(location, key, envs) {
   } else if (query) {
     localStorage.setItem(key, query);
   }
-  const env = envs[localStorage.getItem(key) || 'prod'];
+  const env = envs[localStorage.getItem(key) || getDefaultEnv(new URL(href).hostname)] || envs.prod;
   // TODO: INFRA
   return location.origin === 'https://da.page' ? env.replace('.live', '.page') : env;
 }

@@ -33,6 +33,17 @@ describe('DA Admin', () => {
     const env = getDaAdmin({ href: 'http://localhost:3000/?da-admin=reset' });
     expect(env).to.equal('https://admin.da.live');
   });
+
+  it('Follows the environment the host signs in to', () => {
+    expect(getDaAdmin({ href: 'https://main--da-live--adobe.aem.page/edit' })).to.equal('https://stage-admin.da.live');
+    expect(getDaAdmin({ href: 'https://main--da-live--adobe.aem.live/edit' })).to.equal('https://admin.da.live');
+    expect(getDaAdmin({ href: 'https://da.live/edit' })).to.equal('https://admin.da.live');
+  });
+
+  it('Lets an override win over the host', () => {
+    expect(getDaAdmin({ href: 'https://main--da-live--adobe.aem.page/edit?da-admin=prod' })).to.equal('https://admin.da.live');
+    getDaAdmin({ href: 'https://da.live/edit?da-admin=reset' });
+  });
 });
 
 describe('Other origins', () => {
