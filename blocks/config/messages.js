@@ -127,7 +127,7 @@ export const VALIDATION = {
     imageModifiers: 'Use URL query parameters, e.g. quality=85&width=1200.',
   },
   apps: { url: 'Enter the app URL.' },
-  editorPaths: {
+  editorConfig: {
     path: 'Enter the full path, starting with the org, e.g. /org/site/forms.',
     wildcard: 'Use ** only as a complete path segment.',
     editor: 'Enter the editor URL or path.',

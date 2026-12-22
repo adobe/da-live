@@ -68,15 +68,16 @@ const renderHelp = ({ hint, key }, showKey) => (hint || showKey ? html`
 
 // Spectrum TextField layout: label (`*` when required), control, then help text, which an error
 // replaces. `showKey` adds the config key to the help text; `autofocus` marks the control
-// nx-dialog focuses when it opens.
-export function renderField(state, handlers, { showKey = false, autofocus = false } = {}) {
+// nx-dialog focuses when it opens; `action` (e.g. a Browse button) sits next to the control.
+export function renderField(state, handlers, { showKey = false, autofocus = false, action } = {}) {
   const { field, error } = state;
+  const control = renderControl(state, handlers, autofocus);
   return html`
     <label class="nx-form-field ${error ? 'nx-field-error' : ''}">
       <span class="config-field-label">
         ${field.label}${field.required ? html`<span class="config-required" aria-hidden="true">*</span>` : nothing}
       </span>
-      ${renderControl(state, handlers, autofocus)}
+      ${action ? html`<span class="config-field-control">${control}${action}</span>` : control}
       ${error ? html`<span class="nx-input-error-msg" role="alert">${error}</span>` : renderHelp(field, showKey)}
     </label>`;
 }

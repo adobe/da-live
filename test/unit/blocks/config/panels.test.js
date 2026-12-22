@@ -9,14 +9,15 @@ import aemAssets, {
 } from '../../../../blocks/config/panels/aem-assets.js';
 import { validateRow } from '../../../../blocks/config/panels/prepare.js';
 import {
-  rowStates, rowErrors, rowsToSave, cellText, listColumns, cleanRow,
+  rowStates, rowErrors, rowsToSave, cellText, listColumns, cleanRow, mergeRows,
 } from '../../../../blocks/config/editors/rows.js';
 import plugins, { validateRow as validatePlugin } from '../../../../blocks/config/panels/plugins.js';
 import { validateBlock, validateTemplate, validateIcon, validatePlaceholder } from '../../../../blocks/config/panels/library.js';
 import { validateRow as validateApp } from '../../../../blocks/config/panels/apps.js';
 import translation, { validateOption, validateLanguage } from '../../../../blocks/config/panels/translation.js';
 import experienceWorkspace from '../../../../blocks/config/panels/experience-workspace.js';
-import editorPaths, { validateRow as validateEditorPath } from '../../../../blocks/config/panels/editor-paths.js';
+import editorConfig, { validateRow as validateEditorPath, browseFolder } from '../../../../blocks/config/panels/editor-config.js';
+import { getConfiguredEditor } from '../../../../blocks/shared/da-file-item/edit-path.js';
 import sheetEditor from '../../../../blocks/config/panels/sheet-editor.js';
 
 const multi = (name, rows) => ({ [name]: { data: rows }, ':names': [name], ':type': 'multi-sheet' });
@@ -86,12 +87,12 @@ describe('experience-workspace panel', () => {
   });
 });
 
-describe('editor-paths panel', () => {
+describe('editor-config panel', () => {
   const savedRule = { key: 'editor.path', value: '/org/site/forms/**=https://da.live/form#' };
-  const save = (rows, sheetRows) => rowsToSave(editorPaths, multi('data', sheetRows), rows, 'data');
+  const save = (rows, sheetRows) => rowsToSave(editorConfig, multi('data', sheetRows), rows, 'data');
 
   it('reads rules with the editor parser into path, editor, icon and type fields', () => {
-    const { items } = rowStates(editorPaths, {
+    const { items } = rowStates(editorConfig, {
       own: multi('data', [
         savedRule,
         { key: 'editor.path', value: ' /org/site/stories = /form# | /i.svg#icon | A|B ' },
@@ -100,7 +101,7 @@ describe('editor-paths panel', () => {
       pending: null,
       sheet: 'data',
     });
-    const [plain, extended] = items.map(({ row }) => listColumns(editorPaths)
+    const [plain, extended] = items.map(({ row }) => listColumns(editorConfig)
       .map((column) => cellText(column, row)));
     expect(plain).to.deep.equal(['/org/site/forms/**', 'da.live/form#', '', '']);
     expect(extended).to.deep.equal(['/org/site/stories', '/form#', '/i.svg#icon', 'A|B']);
@@ -123,15 +124,48 @@ describe('editor-paths panel', () => {
   });
 
   it('shows full /org/site paths in its placeholder and examples', () => {
-    const [path] = editorPaths.columns;
-    expect(path.placeholder).to.equal('/org/site/forms');
+    const [path] = editorConfig.columns;
+    expect(path.placeholder).to.equal('/org/site/forms/');
     expect(path.hint).to.include('/org/site/forms/foo*').and.include('/org/site/**/forms/**');
+  });
+
+  it('accepts site-root paths and keeps editors with further = as entered', () => {
+    const row = editorConfig.readRow({ key: 'editor.path', value: '/org/site/=https://example.com/editor?token=a=b' });
+    expect([row.path, row.editor]).to.deep.equal(['/org/site/', 'https://example.com/editor?token=a=b']);
+    expect(validateEditorPath(row)).to.deep.equal({});
+    expect(save([{ path: '/org/site/blog/', editor: '/form?source=a=b#' }], [])).to.deep.equal([
+      { key: 'editor.path', value: '/org/site/blog/=/form?source=a=b#' },
+    ]);
+  });
+
+  it('browses from the folders before a wildcard or a last segment that may be a document', () => {
+    expect(['/org/site/docs/', '/org/site/a/log', '/org/site/forms/foo*', '/org/site/**/forms/**',
+      '/org/*/forms', '/org', 'org/site/docs/', ''].map(browseFolder)).to.deep.equal([
+      '/org/site/docs', '/org/site/a', '/org/site/forms', '/org/site', '/org', '', '', '',
+    ]);
+  });
+
+  it('maps a browsed folder with a trailing slash, so similarly named siblings stay unmapped', () => {
+    const { pathFor, mappedFolder } = editorConfig.folderPicker;
+    const rule = `${pathFor('/org/site/docs')}=https://da.live/form#`;
+    expect(getConfiguredEditor('/org/site/docs/article.html', [rule], '/sheet')).to.equal('https://da.live/form#');
+    expect(getConfiguredEditor('/org/site/docs-archive/article.html', [rule], '/sheet')).to.equal('/sheet');
+    expect(['/org/site/docs/', '/org/site/', '/org/site/docs', '/org/site/*/'].map(mappedFolder))
+      .to.deep.equal(['/org/site/docs', '/org/site', '', '']);
+  });
+
+  it('flags two mappings for one path, and treats different editors for it as a save conflict', () => {
+    const [mine, theirs] = ['/form#', 'https://example.com/editor']
+      .map((editor) => editorConfig.readRow({ key: 'editor.path', value: `/org/site/docs/=${editor}` }));
+    const merge = (rows) => mergeRows(editorConfig, { base: [], mine: [mine], theirs: rows });
+    expect(rowErrors(editorConfig, [mine], { index: null, row: theirs })).to.have.keys('path');
+    expect([merge([theirs]), merge([mine])]).to.deep.equal([{ conflict: true }, { rows: [mine] }]);
   });
 
   it('writes edited fields and keeps other data-sheet rows intact', () => {
     const other = { key: 'aem.repositoryId', value: 'author-p1-e2.adobeaemcloud.com' };
     const editedRule = {
-      ...editorPaths.readRow(savedRule),
+      ...editorConfig.readRow(savedRule),
       icon: '/img/icons/s2-icon-filetext-20-n.svg#icon',
       label: 'Story',
     };
@@ -146,21 +180,21 @@ describe('editor-paths panel', () => {
       { key: 'editor.path', value: ' /org/site/a = /form# ', comment: 'kept', path: 'mine' },
       { key: 'editor.path', value: '/form#', note: 1 },
     ];
-    const read = rows.map((row) => editorPaths.readRow(row));
+    const read = rows.map((row) => editorConfig.readRow(row));
     expect(read[1]).to.include({ path: '/form#' });
     expect(save(read, rows)).to.deep.equal(rows);
   });
 
   it('keeps extra columns, even ones named like a field, when a row is edited', () => {
     const row = { key: 'editor.path', value: '/org/site/a=/form#', comment: 'kept', path: 'mine' };
-    const edited = { ...editorPaths.readRow(row), editor: '/edit#' };
+    const edited = { ...editorConfig.readRow(row), editor: '/edit#' };
     expect(save([edited], [row])).to.deep.equal([
       { key: 'editor.path', value: '/org/site/a=/edit#', comment: 'kept', path: 'mine' },
     ]);
   });
 
   it('treats an untouched row as unchanged after the dialog cleans it', () => {
-    const row = editorPaths.readRow(savedRule);
+    const row = editorConfig.readRow(savedRule);
     expect(cleanRow(row)).to.deep.equal(row);
   });
 });

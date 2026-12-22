@@ -498,6 +498,23 @@
   gap: var(--s2-spacing-300);
 }
 
+/* A field's action button (e.g. Browse) sits next to its input. */
+.config-field-control {
+  display: flex;
+  align-items: center;
+  gap: var(--s2-spacing-100);
+  min-width: 0;
+}
+
+.config-field-control > .nx-input {
+  flex: 1;
+  min-width: 0;
+}
+
+.config-field-control > button {
+  flex: 0 0 auto;
+}
+
 .config-import-list {
   margin: 0;
   padding: 0;

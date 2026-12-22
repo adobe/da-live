@@ -215,7 +215,8 @@ export function renderRows(panel, { items }, handlers) {
   return html`${renderToolbar(panel, items, handlers)}${body}`;
 }
 
-// Errors show once the user has tried to apply.
+// Errors show once the user has tried to apply. `handlers.fieldAction(column)` may add a control
+// next to a field.
 export function renderRowDialog(panel, draft, errors, handlers) {
   const title = `${draft.index === null ? 'Add' : 'Edit'} ${panel.noun}`;
   const field = { disabled: false, onChange: handlers.onChange };
@@ -229,7 +230,8 @@ export function renderRowDialog(panel, draft, errors, handlers) {
     const raw = String(draft.row[column.key] ?? '');
     const error = draft.submitted ? errors[column.key] : null;
     const state = { field: column, raw, value: raw.trim(), error };
-    return renderField(state, field, { autofocus: i === 0 });
+    const action = handlers.fieldAction?.(column);
+    return renderField(state, field, { autofocus: i === 0, action });
   })}
       </form>
       <button type="button" slot="actions" class="nx-form-btn-secondary" @click=${handlers.onCancel}>Cancel</button>
