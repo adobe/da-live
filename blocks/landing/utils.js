@@ -23,18 +23,21 @@ export function getFileHref({ item, href = window.location.href, editor = '/edit
   return url.href;
 }
 
+// `editorRule` keeps the rule each item resolved to, so da-list shows its type label and icon
+// even when one list mixes sites with different editor settings.
 export function getListItems({ files, favorites, editor = '/edit#', editorConfs }) {
   const resolveEditorPath = compileEditorPathResolver(editorConfs, editor);
-  return files.map((item) => ({
-    ...item,
-    href: getFileHref({
-      item,
-      editor: resolveEditorPath(item.path).editor,
-    }),
-    folderHref: getBrowseHref({ path: item.path.slice(0, item.path.lastIndexOf('/')) }),
-    imagePreview: false,
-    isFavorited: favorites?.has(item.path) ?? false,
-  }));
+  return files.map((item) => {
+    const editorRule = resolveEditorPath(item.path);
+    return {
+      ...item,
+      editorRule,
+      href: getFileHref({ item, editor: editorRule.editor }),
+      folderHref: getBrowseHref({ path: item.path.slice(0, item.path.lastIndexOf('/')) }),
+      imagePreview: false,
+      isFavorited: favorites?.has(item.path) ?? false,
+    };
+  });
 }
 
 export async function loadFilesByPath({ paths, source, signal }) {

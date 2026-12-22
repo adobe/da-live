@@ -299,13 +299,16 @@ export default class DaList extends DaListBase {
     }
 
     const cached = this._editorPathCache.get(item);
-    if (cached && cached.path === item.path && cached.ext === item.ext) return cached;
+    if (cached && cached.path === item.path && cached.ext === item.ext
+      && cached.itemRule === item.editorRule) return cached;
 
-    const rule = this._editorPathResolver(item.path);
+    // Items resolved by their own site's settings (landing, recent files) bring their rule.
+    const rule = item.editorRule ?? this._editorPathResolver(item.path);
     const resolved = {
       ...rule,
       path: item.path,
       ext: item.ext,
+      itemRule: item.editorRule,
       typeDisplay: resolveTypeDisplay(item.ext, toEditorName(rule.editor), rule),
     };
     this._editorPathCache.set(item, resolved);
