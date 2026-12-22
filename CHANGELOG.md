@@ -1,3 +1,15 @@
+# [1.54.0](https://github.com/adobe/da-live/compare/v1.53.0...v1.54.0) (2026-12-21)
+
+
+### Bug Fixes
+
+* **ew:** copy current row layout when adding new rows & allow new rows via tab from single cell rows ([#1495](https://github.com/adobe/da-live/issues/1495)) ([38ed070](https://github.com/adobe/da-live/commit/38ed070106e70410d8629939eaed06b2b0e25638))
+
+
+### Features
+
+* **sheet:** add opt-in rich text editing for cells ([#1879](https://github.com/adobe/da-live/issues/1879)) ([27422c8](https://github.com/adobe/da-live/commit/27422c8a276475bcf3b0972cc687b29d5cc3b948))
+
 # [1.53.0](https://github.com/adobe/da-live/compare/v1.52.1...v1.53.0) (2026-12-18)
 
 
