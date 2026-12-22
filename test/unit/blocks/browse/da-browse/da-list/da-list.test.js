@@ -1214,6 +1214,18 @@ describe('DaList helpers', () => {
       expect(el._hlx6SiteSelected).to.be.true;
     });
 
+    it('Refuses to move a Helix 6 site selected after Cut', async () => {
+      const el = makeList();
+      const pasted = [];
+      el.handleItemAction = async ({ item, type }) => { pasted.push([type, item.path]); };
+      el.fullpath = '/sel-org/legacy-site';
+      el._selectedItems = [{ name: 'hlx6-site', path: '/sel-org/hlx6-site' }];
+      await el.checkSelectedSites();
+      await el.handlePaste({ detail: { move: true } });
+      expect(pasted).to.deep.equal([]);
+      expect(el._status.type).to.equal('error');
+    });
+
     it('Does not mark folders and files in a site', async () => {
       const el = makeList();
       el._selectedItems = [
