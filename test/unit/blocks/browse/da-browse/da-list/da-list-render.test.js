@@ -89,7 +89,8 @@ describe('da-list render', () => {
 
   it('disables Paste while the name in the paste dialog is taken', async () => {
     const item = { path: '/org/site/folder', name: 'folder' };
-    await fixture({ listItems: [item] });
+    await fixture({ fullpath: '/org/site' });
+    el._listItems = [item];
     el._confirm = { type: 'paste', item, action: 'copy' };
     el._pasteName = 'folder-copy';
     await rerender();

@@ -15,6 +15,7 @@ import {
   fetchDaConfigs,
   getFirstSheet,
   initIms,
+  sanitizeName,
 } from '../../../shared/utils.js';
 import { renderEmptyList, NOT_PERMITTED } from '../../../shared/empty-list.js';
 import { isBusy } from '../shared/search.js';
@@ -61,6 +62,7 @@ export default class DaListBase extends LitElement {
     _confirm: { state: true },
     _preflight: { state: true },
     _confirmText: { state: true },
+    _pasteName: { state: true },
     _unpublish: { state: true },
     _canUnpublish: { state: true },
     _deleteCount: { state: true },
@@ -129,7 +131,8 @@ export default class DaListBase extends LitElement {
     super.disconnectedCallback();
   }
 
-  // Hooks for subclasses: loadDialog, renderDialog, renderUnpublishToggle, renderYesInput
+  // Hooks for subclasses: loadDialog, renderDialog, renderUnpublishToggle, renderYesInput,
+  // renderPasteNameInput
   handleConfirmInput(e) {
     this._confirmText = e.target.value;
   }
@@ -626,11 +629,23 @@ export default class DaListBase extends LitElement {
       return pasteItem;
     });
 
+    const type = e.detail?.move ? 'move' : 'copy';
+
+    // Folders can't be renamed on Helix 6, so ask for the name before copying.
+    const [item] = itemsToPaste;
+    if (this._isHlx6 && itemsToPaste.length === 1 && item.name !== this._selectedItems[0].name) {
+      this._pasteName = item.name;
+      this._confirm = { type: 'paste', item, action: type };
+      return;
+    }
+
+    await this.pasteItems(itemsToPaste, type);
+  }
+
+  async pasteItems(itemsToPaste, type) {
     const showStatus = setTimeout(() => {
       this.setStatus('Pasting', 'Please be patient. Pasting items with many children can take time.');
     }, 2000);
-
-    const type = e.detail?.move ? 'move' : 'copy';
 
     await Promise.all(itemsToPaste.map(async (item) => {
       await this.handleItemAction({ item, type });
@@ -640,6 +655,34 @@ export default class DaListBase extends LitElement {
 
     this.setStatus();
     this.handleClear();
+  }
+
+  // The item to paste under the typed name, or undefined while the name is empty or taken.
+  get _namedPasteItem() {
+    const { item } = this._confirm;
+    const name = sanitizeName(this._pasteName, { trimTrailing: true });
+    const destination = `${this.fullpath}/${name}${item.ext ? `.${item.ext}` : ''}`;
+    if (!name || this._listItems.some(({ path }) => path === destination)) return undefined;
+    return { ...item, name, destination };
+  }
+
+  get _pasteNameError() {
+    return sanitizeName(this._pasteName, { trimTrailing: true }) && !this._namedPasteItem
+      ? 'An item with this name already exists.'
+      : '';
+  }
+
+  handlePasteNameInput({ target }) {
+    target.value = sanitizeName(target.value);
+    this._pasteName = target.value;
+  }
+
+  async handleConfirmPaste() {
+    const item = this._namedPasteItem;
+    if (!item) return;
+    const { action } = this._confirm;
+    this.handleConfirmClose();
+    await this.pasteItems([item], action);
   }
 
   async handleDelete() {
@@ -1153,6 +1196,7 @@ export default class DaListBase extends LitElement {
   renderConfirmDialog() {
     if (!this._confirm?.type) return nothing;
     if (this._confirm.type === 'delete') return this.renderConfirm();
+    if (this._confirm.type === 'paste') return this.renderPasteConfirm();
     return this.renderAemConfirm();
   }
 
@@ -1217,6 +1261,17 @@ export default class DaListBase extends LitElement {
     }
 
     return this.renderDialog({ title, message, action, onClose: this.handleConfirmClose }, body);
+  }
+
+  renderPasteConfirm() {
+    const action = {
+      style: 'accent',
+      label: 'Paste',
+      click: async () => this.handleConfirmPaste(),
+      disabled: !this._namedPasteItem,
+    };
+
+    return this.renderDialog({ title: 'Paste as', action, onClose: this.handleConfirmClose }, this.renderPasteNameInput());
   }
 
   renderDropConfirm() {

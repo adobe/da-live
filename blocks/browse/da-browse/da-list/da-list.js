@@ -89,6 +89,28 @@ export default class DaList extends DaListBase {
     `;
   }
 
+  renderPasteNameInput() {
+    return html`
+      <div class="nx-form-field ${this._pasteNameError ? 'nx-field-error' : ''}">
+        <label for="paste-name">Name</label>
+        <input
+          class="nx-input"
+          type="text"
+          id="paste-name"
+          name="paste-name"
+          autofocus
+          autocomplete="off"
+          @focus=${({ target }) => target.select()}
+          @input=${this.handlePasteNameInput}
+          @keydown=${({ key }) => { if (key === 'Enter') this.handleConfirmPaste(); }}
+          aria-invalid=${this._pasteNameError ? 'true' : 'false'}
+          aria-describedby=${this._pasteNameError ? 'paste-name-error' : nothing}
+          .value=${this._pasteName}>
+        <span id="paste-name-error" class="nx-input-error-msg" role="alert">${this._pasteNameError}</span>
+      </div>
+    `;
+  }
+
   renderUnpublishToggle() {
     return html`
       <label class="nx-checkbox">

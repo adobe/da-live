@@ -232,7 +232,9 @@ describe('DaList helpers', () => {
       el.fullpath = '/paste-org/paste-site/a';
       el._listItems = [folder, page];
       pasted = [];
-      el.handleItemAction = async ({ item, type }) => { pasted.push([type, item.name, item.destination]); };
+      el.handleItemAction = async ({ item, type }) => {
+        pasted.push([type, item.name, item.destination]);
+      };
     });
 
     it('Asks for a name before it copies', async () => {
