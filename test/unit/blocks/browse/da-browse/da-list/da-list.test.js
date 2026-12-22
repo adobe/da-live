@@ -220,6 +220,79 @@ describe('DaList helpers', () => {
     });
   });
 
+  describe('handlePaste with a taken name on Helix 6', () => {
+    let el;
+    let pasted;
+    const folder = { name: 'folder', path: '/paste-org/paste-site/a/folder' };
+    const page = { name: 'page', ext: 'html', path: '/paste-org/paste-site/a/page.html' };
+
+    beforeEach(() => {
+      el = makeList();
+      el._isHlx6 = true;
+      el.fullpath = '/paste-org/paste-site/a';
+      el._listItems = [folder, page];
+      pasted = [];
+      el.handleItemAction = async ({ item, type }) => { pasted.push([type, item.name, item.destination]); };
+    });
+
+    it('Asks for a name before it copies', async () => {
+      el._selectedItems = [folder];
+      await el.handlePaste({ detail: {} });
+      expect(pasted).to.deep.equal([]);
+      expect(el._confirm.type).to.equal('paste');
+      expect(el._pasteName).to.equal('folder-copy');
+    });
+
+    it('Copies a folder to the given name', async () => {
+      el._selectedItems = [folder];
+      await el.handlePaste({ detail: {} });
+      el._pasteName = 'renamed';
+      await el.handleConfirmPaste();
+      expect(pasted).to.deep.equal([['copy', 'renamed', '/paste-org/paste-site/a/renamed']]);
+      expect(el._confirm).to.equal(null);
+    });
+
+    it('Copies a file to the given name and keeps its extension', async () => {
+      el._selectedItems = [page];
+      await el.handlePaste({ detail: {} });
+      el._pasteName = 'renamed-';
+      await el.handleConfirmPaste();
+      expect(pasted).to.deep.equal([['copy', 'renamed', '/paste-org/paste-site/a/renamed.html']]);
+    });
+
+    ['folder', '', '-'].forEach((name) => {
+      it(`Does not copy to the name "${name}"`, async () => {
+        el._selectedItems = [folder];
+        await el.handlePaste({ detail: {} });
+        el._pasteName = name;
+        await el.handleConfirmPaste();
+        expect(pasted).to.deep.equal([]);
+        expect(el._confirm.type).to.equal('paste');
+      });
+    });
+
+    it('Does not ask when the name is free', async () => {
+      el.fullpath = '/paste-org/paste-site/b';
+      el._listItems = [];
+      el._selectedItems = [folder];
+      await el.handlePaste({ detail: {} });
+      expect(pasted).to.deep.equal([['copy', 'folder', '/paste-org/paste-site/b/folder']]);
+    });
+
+    it('Does not ask for several items', async () => {
+      el._selectedItems = [folder, page];
+      await el.handlePaste({ detail: {} });
+      expect(pasted.map(([, name]) => name)).to.deep.equal(['folder-copy', 'page-copy']);
+    });
+
+    it('Does not ask on a legacy site', async () => {
+      el._isHlx6 = false;
+      el._selectedItems = [folder];
+      await el.handlePaste({ detail: {} });
+      expect(pasted.map(([, name]) => name)).to.deep.equal(['folder-copy']);
+    });
+  });
+
   describe('getDirectorySnapshot', () => {
     it('waits for initial metadata without changing rows or pagination', async () => {
       const el = makeList();

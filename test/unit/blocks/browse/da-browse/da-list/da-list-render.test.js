@@ -87,6 +87,25 @@ describe('da-list render', () => {
     });
   });
 
+  it('disables Paste while the name in the paste dialog is taken', async () => {
+    const item = { path: '/org/site/folder', name: 'folder' };
+    await fixture({ listItems: [item] });
+    el._confirm = { type: 'paste', item, action: 'copy' };
+    el._pasteName = 'folder-copy';
+    await rerender();
+    const dialog = el.shadowRoot.querySelector('da-confirm-dialog');
+    const input = dialog.querySelector('input[name="paste-name"]');
+    expect(input.value).to.equal('folder-copy');
+    expect(dialog.action.disabled).to.equal(false);
+
+    input.value = 'Folder';
+    input.dispatchEvent(new Event('input'));
+    await el.updateComplete;
+    expect(input.value).to.equal('folder');
+    expect(dialog.action.disabled).to.equal(true);
+    expect(dialog.querySelector('[role="alert"]').textContent).to.include('already exists');
+  });
+
   it('persists favorite changes without changing order or selection', async () => {
     const savedFavorites = localStorage.getItem('da-favorites');
     try {
