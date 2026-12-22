@@ -2,8 +2,8 @@
   display: contents;
 }
 
-/* Rendered as a top-layer popover (see ew-selection-toolbar.js) so it sits above a
-   modal <dialog> such as the block-edit modal. Override the UA popover box defaults
+/* Rendered as a top-layer popover (see ew-selection-toolbar.js).
+   Override the UA popover box defaults
    (inset/margin) to keep the bottom-centre anchoring. Hidden by the UA
    `[popover]:not(:popover-open)` rule until shown. */
 .toolbar-wrap {
@@ -132,4 +132,9 @@
   outline: 2px solid var(--s2-blue-800);
   outline-offset: 2px;
   border-radius: var(--s2-corner-radius-100);
+}
+
+.link-picker {
+  --nx-dialog-min-width: 480px;
+  --nx-dialog-max-width: 560px;
 }

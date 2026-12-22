@@ -13,6 +13,7 @@ import { validateBlock, validateTemplate, validateIcon, validatePlaceholder } fr
 import { validateRow as validateApp } from '../../../../blocks/config/panels/apps.js';
 import translation, { validateOption, validateLanguage } from '../../../../blocks/config/panels/translation.js';
 import experienceWorkspace from '../../../../blocks/config/panels/experience-workspace.js';
+import sheetEditor from '../../../../blocks/config/panels/sheet-editor.js';
 
 const multi = (name, rows) => ({ [name]: { data: rows }, ':names': [name], ':type': 'multi-sheet' });
 const ok = (fn, values) => values.forEach((v) => expect(fn(v), v).to.equal(null));
@@ -78,6 +79,14 @@ describe('experience-workspace panel', () => {
 
   it('links to the setup app for the site', () => {
     expect(experienceWorkspace.setup.url('o', 's')).to.match(/\/ew-setup\/ew-setup#\/o\/s$/);
+  });
+});
+
+describe('sheet-editor panel', () => {
+  it('turns rich text cells on with `true`, so a site `false` can override an org `true`', () => {
+    const [field, ...rest] = sheetEditor.fields;
+    expect([field.key, field.options.map((o) => o.value), field.emptyLabel, rest.length])
+      .to.deep.equal(['editor.sheetRichText', ['true', 'false'], 'Default (off)', 0]);
   });
 });
 
