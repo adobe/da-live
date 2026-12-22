@@ -156,6 +156,70 @@ describe('DaList helpers', () => {
     });
   });
 
+  describe('handleItemAction copy on Helix 6', () => {
+    let el;
+    let source;
+    beforeEach(async () => {
+      el = makeList();
+      el._isHlx6 = true;
+      ({ source } = await getNx2Api());
+      stub(source, 'copy').resolves(new Response('', { status: 200 }));
+      stub(source, 'copyFolder').resolves(new Response('', { status: 200 }));
+    });
+    afterEach(() => {
+      source.copy.restore();
+      source.copyFolder.restore();
+    });
+
+    it('Copies a folder to its path in the site', async () => {
+      const item = {
+        name: 'folder',
+        path: '/copy-org/copy-site/a/folder',
+        destination: '/copy-org/copy-site/b/folder',
+      };
+      await el.handleItemAction({ item, type: 'copy' });
+      expect(source.copy.called).to.be.false;
+      const [path, args] = source.copyFolder.firstCall.args;
+      expect(path).to.equal('/copy-org/copy-site/a/folder');
+      expect(args.destination).to.equal('/b/folder');
+      expect(el._listItems[0].path).to.equal('/copy-org/copy-site/b/folder');
+    });
+
+    it('Copies a file with the file copy', async () => {
+      const item = {
+        name: 'page',
+        ext: 'html',
+        path: '/copy-org/copy-site/a/page.html',
+        destination: '/copy-org/copy-site/b/page.html',
+      };
+      await el.handleItemAction({ item, type: 'copy' });
+      expect(source.copyFolder.called).to.be.false;
+      expect(source.copy.firstCall.args[1].destination).to.equal('/copy-org/copy-site/b/page.html');
+    });
+
+    it('Does not use the folder copy for a folder from another site', async () => {
+      const item = {
+        name: 'folder',
+        path: '/copy-org/copy-site/a/folder',
+        destination: '/copy-org/copy-site-2/a/folder',
+      };
+      await el.handleItemAction({ item, type: 'copy' });
+      expect(source.copyFolder.called).to.be.false;
+    });
+
+    it('Does not use the folder copy on a legacy site', async () => {
+      el._isHlx6 = false;
+      const item = {
+        name: 'folder',
+        path: '/copy-org/copy-site/a/folder',
+        destination: '/copy-org/copy-site/b/folder',
+      };
+      await el.handleItemAction({ item, type: 'copy' });
+      expect(source.copyFolder.called).to.be.false;
+      expect(source.copy.firstCall.args[1].destination).to.equal('/copy-org/copy-site/b/folder');
+    });
+  });
+
   describe('getDirectorySnapshot', () => {
     it('waits for initial metadata without changing rows or pagination', async () => {
       const el = makeList();
