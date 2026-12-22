@@ -10,11 +10,14 @@ import prepare from '../../../../blocks/config/panels/prepare.js';
 import translation from '../../../../blocks/config/panels/translation.js';
 import plugins from '../../../../blocks/config/panels/plugins.js';
 import editorConfig, { isEditorPathMapping, mappingPath, mappingTarget, mappingValue, parseEditorPath } from '../../../../blocks/config/panels/editor-config.js';
-import { getConfiguredEditor } from '../../../../blocks/shared/da-file-item/edit-path.js';
 import { icons } from '../../../../blocks/config/panels/library.js';
 import { toPreviewProxyUrl } from '../../../../blocks/shared/preview-proxy.js';
 import { renderFileStatus, renderLibraryStatus } from '../../../../blocks/config/editors/file-status.js';
 import { library } from '../../../../blocks/config/stores.js';
+import { setNx } from '../../../../scripts/utils.js';
+
+setNx('/test/fixtures/nx', { hostname: 'example.com' });
+const { getConfiguredEditor } = await import('../../../../blocks/shared/da-file-item/edit-path.js');
 
 const sheet = (rows) => ({ data: rows, ':type': 'sheet' });
 const multi = (name, rows) => ({ [name]: { data: rows }, ':names': [name], ':type': 'multi-sheet' });
