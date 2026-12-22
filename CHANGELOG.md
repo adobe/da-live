@@ -1,3 +1,10 @@
+# [1.55.0](https://github.com/adobe/da-live/compare/v1.54.0...v1.55.0) (2026-12-22)
+
+
+### Features
+
+* pass the user's IMS org to plugins in the SDK init payload ([#1877](https://github.com/adobe/da-live/issues/1877)) ([72d9597](https://github.com/adobe/da-live/commit/72d959775faaa271ba5cbcffe4e08397657f8ead)), closes [#1850](https://github.com/adobe/da-live/issues/1850)
+
 # [1.54.0](https://github.com/adobe/da-live/compare/v1.53.0...v1.54.0) (2026-12-21)
 
 
