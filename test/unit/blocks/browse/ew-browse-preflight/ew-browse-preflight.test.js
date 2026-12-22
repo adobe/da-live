@@ -340,6 +340,23 @@ describe('EWBrowsePreflight', () => {
       expect(icons[0].getAttribute('href')).to.contain('filehtml');
     });
 
+    it('shows the icon the browse list resolves for each row', async () => {
+      localStorage.removeItem('nx-ims');
+      el = new EWBrowsePreflight();
+      el.items = [
+        { path: '/o/s/stories/a.html', ext: 'html', name: 'a' },
+        { path: '/o/s/data.json', ext: 'json' },
+      ];
+      el.typeDisplay = (item) => (item.ext === 'html'
+        ? { icon: 'https://main--s--o.aem.page/icons/story.png' }
+        : undefined);
+      document.body.append(el);
+      await el.updateComplete;
+      const [story, data] = el.shadowRoot.querySelectorAll('.da-preflight-type');
+      expect(story.querySelector('img').getAttribute('src')).to.equal('https://main--s--o.aem.page/icons/story.png');
+      expect(data.querySelector('use').getAttribute('href')).to.contain('s2-icon-data');
+    });
+
     it('shows a spinner in the status slot while a page is evaluating', async () => {
       el = new EWBrowsePreflight();
       el.items = [{ path: '/o/s/a.html', ext: 'html', name: 'a' }];

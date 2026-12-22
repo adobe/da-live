@@ -3,6 +3,7 @@ import sinon from 'sinon';
 import '../../setup-nx.js';
 import { getFavorites, toggleFavorite } from '../../../../blocks/browse/shared/favorites.js';
 import init, { DaLanding } from '../../../../blocks/landing/landing.js';
+import { ICONS } from '../../../../blocks/shared/icons.js';
 import { getNx2, getNx2Api, getNxEWFlags } from '../../../../scripts/utils.js';
 
 const { source, config } = await getNx2Api();
@@ -564,6 +565,43 @@ describe('landing Content section', () => {
     }
     expect(config.get.calledWith({ org: 'configured', site: undefined })).to.equal(true);
     expect(config.get.calledWith({ org: 'configured', site: 'site' })).to.equal(true);
+  });
+
+  it('shows the type label and icon of each file\'s editor rule in both views', async () => {
+    loadSite.restore();
+    el._scope = 'typed/site';
+    config.get.callsFake(async ({ site }) => ({
+      ok: true,
+      json: async () => ({
+        data: site ? [
+          { key: 'editor.path', value: '/typed/site/stories/**=/form#|https://example.com/story.png|Story' },
+          { key: 'editor.path', value: '/typed/site/forms=/form#' },
+        ] : [],
+      }),
+    }));
+    const files = ['stories/a.html', 'forms/b.html', 'c.html'].map((file) => `/typed/site/${file}`);
+    setRecent({ '/typed/site': files });
+    await el.loadSite();
+    const iconOf = (item) => {
+      const icon = item.shadowRoot.querySelector('.type-icon');
+      return icon.tagName === 'IMG' ? icon.getAttribute('src') : icon.querySelector('use').getAttribute('href');
+    };
+    for (const view of ['card', 'list']) {
+      el.changeView({ detail: { value: view } });
+      await updateLanding();
+      const shown = [...fileItems()].map((item) => [
+        new URL(item.href).pathname, item.typeDisplay.label, iconOf(item),
+      ]);
+      expect(shown).to.deep.equal([
+        ['/form', 'Story', 'https://example.com/story.png'],
+        ['/form', 'Structured content', `${ICONS.file}#icon`],
+        ['/edit', 'Page', `${ICONS.html}#icon`],
+      ]);
+    }
+    el.changeView({ detail: { value: 'card' } });
+    await updateLanding();
+    expect([...fileItems()].map((item) => item.shadowRoot.querySelector('.card-type').textContent))
+      .to.deep.equal(['Story', 'Structured content', 'Page']);
   });
 
   it('waits for editor settings and ignores settings from a previous site', async () => {

@@ -1,9 +1,9 @@
 import { LitElement, html, nothing } from 'da-lit';
 import { getNx, getNx2, getNx2Api } from '../../../scripts/utils.js';
 import { itemHashPath, getAemUrl, getSitePath } from '../../shared/daFiles.js';
-import { iconPathForExt } from '../../shared/icons.js';
+import { renderTypeIcon, resolveTypeDisplay } from '../../shared/icons.js';
 import { EMPTY_DOC, fetchDaConfigs, getEditorConfigs } from '../../shared/utils.js';
-import getEditPath, { EDITOR, getConfiguredEditor, toEditorName } from '../../shared/da-file-item/edit-path.js';
+import getEditPath, { compileEditorPathResolver, EDITOR, toEditorName } from '../../shared/da-file-item/edit-path.js';
 import getSheet from '../../shared/sheet.js';
 import { chatTurnCompleted } from '../../shared/chat-panel.js';
 import '../../shared/da-name-dialog/da-name-dialog.js';
@@ -24,6 +24,7 @@ const [buttons, style] = await Promise.all([
 const CREATE_PAGE_ERROR = 'Could not create the page. Try a different name.';
 
 const COPYABLE_EXTS = new Set(['html', 'json']);
+const EMPTY_EDITOR_CONFS = [];
 
 const CATEGORIES = [
   { value: 'all', label: 'All' },
@@ -412,6 +413,27 @@ class EwFileExplorer extends LitElement {
     }
   }
 
+  // The rules compile once per loaded config and each item resolves once.
+  _resolveEditorPath(item) {
+    const editorConfs = this._editorContext?.editorConfs ?? EMPTY_EDITOR_CONFS;
+    if (editorConfs !== this._compiledEditorConfs) {
+      this._editorPathResolver = compileEditorPathResolver(editorConfs, '');
+      this._compiledEditorConfs = editorConfs;
+      this._editorPathCache = new WeakMap();
+    }
+    const cached = this._editorPathCache.get(item);
+    if (cached && cached.path === item.path && cached.ext === item.ext) return cached;
+    const rule = this._editorPathResolver(item.path);
+    const resolved = {
+      rule,
+      display: resolveTypeDisplay(item.ext, toEditorName(rule.editor), rule),
+      path: item.path,
+      ext: item.ext,
+    };
+    this._editorPathCache.set(item, resolved);
+    return resolved;
+  }
+
   _onItemClick(item) {
     if (item.type === 'directory') {
       this._toggle(item.pathKey, item.path);
@@ -422,8 +444,8 @@ class EwFileExplorer extends LitElement {
       return;
     }
     if (item.ext === 'link') return;
-    const { editorConfs } = this._editorContext ?? {};
-    const configured = getConfiguredEditor(item.path, editorConfs, '');
+    const { rule } = this._resolveEditorPath(item);
+    const configured = rule.editor;
     if (item.ext === 'html' && toEditorName(configured) !== EDITOR.FORM) {
       window.location.hash = `#/${itemHashPath(item)}`;
       return;
@@ -641,7 +663,7 @@ class EwFileExplorer extends LitElement {
         aria-disabled="${unpickable || nothing}"
         @click="${() => this._onItemClick(item)}">
         <div class="row-cell" role="gridcell">
-          <svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><use href="${iconPathForExt(item.ext)}#icon"></use></svg>
+          ${renderTypeIcon(this._resolveEditorPath(item).display.icon, 'icon')}
           <span class="label">
             ${item.name}
             ${hint === undefined ? nothing : html`<span class="path-hint">${hint}</span>`}

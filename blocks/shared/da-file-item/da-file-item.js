@@ -1,7 +1,7 @@
 import { LitElement, html, nothing, until } from 'da-lit';
 import { delay, sanitizeName, formatDate } from '../utils.js';
 import { getNx, getNx2, getNx2Api } from '../../../scripts/utils.js';
-import { ICONS, iconPathForExt, getTypeLabel, isImageExt } from '../icons.js';
+import { ICONS, iconPathForExt, getTypeLabel, isImageExt, renderTypeIcon } from '../icons.js';
 import { getFileItemHref } from './navigation.js';
 
 import {
@@ -29,6 +29,7 @@ export default class DaFileItem extends LitElement {
     date: { type: Number },
     ext: { type: String },
     editor: { type: String },
+    typeDisplay: { attribute: false },
     rename: { type: Boolean },
     allowselect: { type: Boolean },
     view: { type: String, reflect: true },
@@ -312,7 +313,7 @@ export default class DaFileItem extends LitElement {
   }
 
   renderIcon() {
-    return html`<svg viewBox="0 0 20 20"><use href="${iconPathForExt(this.ext)}#icon"></use></svg>`;
+    return renderTypeIcon(this.typeDisplay?.icon || `${iconPathForExt(this.ext)}#icon`, 'type-icon');
   }
 
   renderItem() {
@@ -338,7 +339,7 @@ export default class DaFileItem extends LitElement {
   renderRowMeta() {
     return html`
       <div class="da-item-list-item-meta da-item-list-item-type-label" data-column=${this.folder ? 'folder' : 'type'}>
-        ${this.folder ? html`<a class="file-folder" href=${this.folder.href} title=${this.folder.path}>${this.folder.label}</a>` : getTypeLabel(this.ext)}
+        ${this.folder ? html`<a class="file-folder" href=${this.folder.href} title=${this.folder.path}>${this.folder.label}</a>` : this.typeDisplay?.label || getTypeLabel(this.ext)}
       </div>
       <div class="da-item-list-item-meta da-item-list-item-date" data-column="modified">${this.ext === 'link' ? '—' : (this.renderDate() || '—')}</div>`;
   }
@@ -401,7 +402,7 @@ export default class DaFileItem extends LitElement {
             ${this.name}
           </a>
           ${this.renderCardMenu()}`}
-        <span slot="metadata" class="card-type">${getTypeLabel(this.ext)}</span>
+        <span slot="metadata" class="card-type">${this.typeDisplay?.label || getTypeLabel(this.ext)}</span>
         <span slot="metadata" class="card-date">${this.ext === 'link' ? '—' : (this.renderDate() || '—')}</span>
       </nx-card>`;
   }

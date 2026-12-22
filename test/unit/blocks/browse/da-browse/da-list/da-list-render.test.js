@@ -1,6 +1,7 @@
 /* eslint-disable no-underscore-dangle */
 import { expect } from '@esm-bundle/chai';
 import { spy } from 'sinon';
+import { ICONS } from '../../../../../../blocks/shared/icons.js';
 
 const { setNx } = await import('../../../../../../scripts/utils.js');
 setNx('/test/fixtures/nx', { hostname: 'example.com' });
@@ -469,6 +470,65 @@ describe('da-list render', () => {
     const labels = [...el.shadowRoot.querySelectorAll('.da-list-types-row')];
     const sheet = labels.find((label) => label.textContent.trim() === 'Sheet');
     expect(sheet).to.exist;
+  });
+
+  it('renders form editor defaults and matching editor.path display overrides', async () => {
+    await fixture({
+      defaultEditor: '/edit#',
+      editorConfs: [
+        '/o/r/forms/=/form#|/img/icons/s2-icon-folder-20-n.svg#icon|Campaign',
+      ],
+      listItems: [{ path: '/o/r/forms/dashboard.html', name: 'dashboard', ext: 'html' }],
+    });
+    const item = el.shadowRoot.querySelector('da-file-item');
+    await item.updateComplete;
+    expect(item.shadowRoot.querySelector('.da-item-list-item-type-label').textContent.trim())
+      .to.equal('Campaign');
+    expect(item.shadowRoot.querySelector('.da-item-list-item-type svg use').getAttribute('href'))
+      .to.equal('/img/icons/s2-icon-folder-20-n.svg#icon');
+
+    el.editorConfs = ['/o/r/forms/=/form#'];
+    await rerender();
+    await item.updateComplete;
+    expect(item.shadowRoot.querySelector('.da-item-list-item-type-label').textContent.trim())
+      .to.equal('Structured content');
+    expect(item.shadowRoot.querySelector('.da-item-list-item-type svg use').getAttribute('href'))
+      .to.equal(`${ICONS.file}#icon`);
+  });
+
+  it('renders an external or raster icon override as an image in rows and the type filter', async () => {
+    const icon = 'https://main--r--o.aem.page/icons/story.png';
+    await fixture({
+      defaultEditor: '/edit#',
+      editorConfs: [`/o/r/stories/**=/form#|${icon}|Story`],
+      listItems: [{ path: '/o/r/stories/a.html', name: 'a', ext: 'html' }],
+    });
+    const item = el.shadowRoot.querySelector('da-file-item');
+    await item.updateComplete;
+    const img = item.shadowRoot.querySelector('.da-item-list-item-type > img.type-icon');
+    expect(img.getAttribute('src')).to.equal(icon);
+    expect(img.getAttribute('alt')).to.equal('');
+    expect(el.shadowRoot.querySelector('.da-list-types-row img.da-list-type-icon').getAttribute('src'))
+      .to.equal(icon);
+  });
+
+  it('pluralizes built-in group labels but shows custom labels as written', async () => {
+    await fixture({
+      defaultEditor: '/edit#',
+      editorConfs: ['/o/r/stories/**=/form#||Story', '/o/r/forms/**=/form#'],
+      listItems: [
+        { path: '/o/r/stories/a.html', name: 'a', ext: 'html' },
+        { path: '/o/r/stories/b.html', name: 'b', ext: 'html' },
+        { path: '/o/r/forms/c.html', name: 'c', ext: 'html' },
+        { path: '/o/r/forms/d.html', name: 'd', ext: 'html' },
+        { path: '/o/r/e.html', name: 'e', ext: 'html' },
+        { path: '/o/r/f.html', name: 'f', ext: 'html' },
+      ],
+    });
+    el.groupByType = true;
+    await rerender();
+    const labels = [...el.shadowRoot.querySelectorAll('.da-list-group-label')].map((label) => label.textContent);
+    expect(labels).to.deep.equal(['Pages', 'Story', 'Structured content']);
   });
 
   it('filters by type and restores all types', async () => {

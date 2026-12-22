@@ -53,6 +53,27 @@ describe('UE URLs', () => {
     }
   });
 
+  it('ignores the display suffix when building the UE editor URL', async () => {
+    const mockFetch = pingSafe(async () => ({
+      ok: true,
+      json: async () => ({
+        data: [{
+          key: 'editor.path',
+          value: '/aabsites/citisignal-ue=https://experience.adobe.com/#/@sitesinternal/|/img/type.svg#icon|Campaign',
+        }],
+      }),
+    }));
+    const orgFetch = window.fetch;
+
+    try {
+      window.fetch = mockFetch;
+      const ueUrl = await ueUrlHelper('aabsites', 'gov', 'https://main--gov--geometrixx.aem.page/query-builder');
+      expect(ueUrl).to.equal('https://experience.adobe.com/#/@sitesinternal/aem/editor/canvas/main--gov--geometrixx.ue.da.page/query-builder');
+    } finally {
+      window.fetch = orgFetch;
+    }
+  });
+
   it('Successfully dies gracefully', async () => {
     const mockFetch = pingSafe(async () => ({ ok: false }));
     const orgFetch = window.fetch;
