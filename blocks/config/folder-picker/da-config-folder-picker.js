@@ -222,10 +222,10 @@ class DaConfigFolderPicker extends LitElement {
         <div class="config-folder-picker">
           ${this._site ? this._renderBreadcrumbs() : html`<p class="config-folder-heading">Choose a site</p>`}
           ${this._site ? this._renderEditorTarget() : nothing}
-          ${this._renderSearch()}
-          ${this._renderFolders()}
           ${this._site && isExcluded
     ? html`<p class="config-folder-error" role="status">This folder is already configured.</p>` : nothing}
+          ${this._renderSearch()}
+          ${this._renderFolders()}
         </div>
         <button type="button" slot="actions" class="nx-form-btn-secondary"
           @click=${() => this._emit('folder-cancel')}>Cancel</button>
