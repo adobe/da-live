@@ -538,18 +538,24 @@ export default class DaListBase extends LitElement {
     });
   }
 
+  // Whether the item and its destination are in the same Helix 6 site.
+  async isHlx6SiteCopy({ path, destination }) {
+    const [, org, site] = path.split('/');
+    if (!destination.startsWith(`/${org}/${site}/`)) return false;
+    const { isHlx6 } = await getNx2Api();
+    return isHlx6(org, site).catch(() => false);
+  }
+
   async handleItemAction({ item, type = 'copy' }) {
     const { source } = await getNx2Api();
 
     const useDeleteFolder = type === 'delete' && !item.ext;
     const deleteFn = useDeleteFolder ? source.deleteFolder : source.delete;
-    // Helix 6 copies a folder only within its site, to a destination without org and site.
-    const sitePath = item.path.split('/').slice(0, 3).join('/');
-    const useCopyFolder = type === 'copy' && !item.ext && this._isHlx6
-      && item.destination.startsWith(`${sitePath}/`);
+    const useCopyFolder = type === 'copy' && !item.ext && await this.isHlx6SiteCopy(item);
     const copyFn = useCopyFolder ? source.copyFolder : source.copy;
+    // On Helix 6, copyFolder takes the destination without org and site.
     const destination = useCopyFolder
-      ? item.destination.slice(sitePath.length)
+      ? `/${item.destination.split('/').slice(3).join('/')}`
       : item.destination;
     const type2fn = { copy: copyFn, delete: deleteFn, move: source.move };
     const fn = type2fn[type];
