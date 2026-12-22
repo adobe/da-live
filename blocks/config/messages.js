@@ -128,9 +128,10 @@ export const VALIDATION = {
   },
   apps: { url: 'Enter the app URL.' },
   editorPaths: {
-    path: 'Enter a path pattern beginning with /.',
+    path: 'Enter the full path, starting with the org, e.g. /org/site/forms.',
     wildcard: 'Use ** only as a complete path segment.',
     editor: 'Enter the editor URL or path.',
+    icon: 'Enter a full image URL, or a path on da.live such as /img/icons/s2-icon-filetext-20-n.svg#icon.',
   },
   plugins: {
     reserved: 'This name is reserved for a Library panel.',

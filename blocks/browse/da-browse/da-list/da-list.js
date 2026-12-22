@@ -1,5 +1,5 @@
 import { html, repeat, nothing } from 'da-lit';
-import { resolveTypeDisplay } from '../../../shared/icons.js';
+import { renderTypeIcon, resolveTypeDisplay } from '../../../shared/icons.js';
 import { compileEditorPathResolver, toEditorName } from '../../../shared/da-file-item/edit-path.js';
 import { getNx, getNx2 } from '../../../../scripts/utils.js';
 import DaListBase from '../da-list-base/da-list-base.js';
@@ -18,8 +18,10 @@ const [FORM, BUTTONS, EMPTY_LIST, STYLE] = await Promise.all([
   loadStyle(import.meta.url),
 ]);
 
-function pluralizeTypeLabel(label, count) {
-  return count === 1 ? label : `${label}s`;
+// Built-in labels take an "s"; labels from editor.path rules and editor defaults are shown as
+// written, since they can be any phrase ("Story", "Structured content").
+function pluralizeTypeLabel(label, count, display) {
+  return count === 1 || display?.custom ? label : `${label}s`;
 }
 
 function toggleInSet(set, value) {
@@ -297,7 +299,7 @@ export default class DaList extends DaListBase {
     }
 
     const cached = this._editorPathCache.get(item);
-    if (cached?.path === item.path && cached.ext === item.ext) return cached;
+    if (cached && cached.path === item.path && cached.ext === item.ext) return cached;
 
     const rule = this._editorPathResolver(item.path);
     const resolved = {
@@ -448,10 +450,10 @@ export default class DaList extends DaListBase {
     });
   }
 
-  getDisplayTypeLabel(label, count = 1) {
+  getDisplayTypeLabel(label, count = 1, display = null) {
     const isOrgRoot = this.fullpath?.split('/').filter(Boolean).length === 1;
     if (isOrgRoot && label === 'Folder') return count === 1 ? 'Site' : 'Sites';
-    return pluralizeTypeLabel(label, count);
+    return pluralizeTypeLabel(label, count, display);
   }
 
   renderGroupHeader(label, groupItems) {
@@ -460,7 +462,8 @@ export default class DaList extends DaListBase {
     const checkedCount = groupItems.filter((item) => item.isChecked).length;
     const isGroupSelectAll = count > 0 && checkedCount === count;
     const isGroupIndeterminate = checkedCount > 0 && checkedCount < count;
-    const typeLabel = this.getDisplayTypeLabel(label, count);
+    const display = groupItems[0] && this.getTypeDisplayForItem(groupItems[0]);
+    const typeLabel = this.getDisplayTypeLabel(label, count, display);
     return html`
       <div class="da-list-group-header ${collapsed ? 'is-collapsed' : ''}">
         ${this.select ? html`
@@ -601,9 +604,7 @@ export default class DaList extends DaListBase {
               .checked=${!this._hiddenTypes.has(label)}
               ?disabled=${this._bulkLoading}
               @click=${() => this.toggleTypeVisibility(label)}>
-            <svg class="da-list-type-icon" viewBox="0 0 20 20" aria-hidden="true">
-              <use href="${icon}"></use>
-            </svg>
+            ${renderTypeIcon(icon, 'da-list-type-icon')}
             <span>${this.getDisplayTypeLabel(label)}</span>
           </label>
         `;

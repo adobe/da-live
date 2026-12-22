@@ -800,7 +800,11 @@ export default class DaListBase extends LitElement {
     // Loaded on demand: most browse visits never open preflight.
     await import('../../ew-browse-preflight/ew-browse-preflight.js');
     // Non-page files ride along so "Publish Passing" publishes the whole selection minus failures.
-    this._preflight = { items: this._selectedPublishable, publish };
+    this._preflight = {
+      items: this._selectedPublishable,
+      publish,
+      typeDisplay: (item) => this.getTypeDisplayForItem?.(item),
+    };
   }
 
   handleClosePreflight() {
@@ -1152,6 +1156,7 @@ export default class DaListBase extends LitElement {
     return html`
       <ew-browse-preflight
         .items=${this._preflight.items}
+        .typeDisplay=${this._preflight.typeDisplay}
         .canPublish=${this._preflight.publish}
         .checking=${!!this._preflight.checking}
         @publish-passing=${(e) => this.handlePublishPassing(e.detail.items)}

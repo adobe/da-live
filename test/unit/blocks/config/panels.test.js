@@ -1,3 +1,4 @@
+import '../../setup-nx.js';
 import { expect } from '@esm-bundle/chai';
 import aemAssets, {
   validateRepositoryId,
@@ -7,7 +8,9 @@ import aemAssets, {
   validateImageModifiers,
 } from '../../../../blocks/config/panels/aem-assets.js';
 import { validateRow } from '../../../../blocks/config/panels/prepare.js';
-import { rowStates, rowErrors, rowsToSave, cellText, listColumns } from '../../../../blocks/config/editors/rows.js';
+import {
+  rowStates, rowErrors, rowsToSave, cellText, listColumns, cleanRow,
+} from '../../../../blocks/config/editors/rows.js';
 import plugins, { validateRow as validatePlugin } from '../../../../blocks/config/panels/plugins.js';
 import { validateBlock, validateTemplate, validateIcon, validatePlaceholder } from '../../../../blocks/config/panels/library.js';
 import { validateRow as validateApp } from '../../../../blocks/config/panels/apps.js';
@@ -84,56 +87,81 @@ describe('experience-workspace panel', () => {
 });
 
 describe('editor-paths panel', () => {
-  const savedRule = { key: 'editor.path', value: '/forms/**=https://da.live/form#' };
+  const savedRule = { key: 'editor.path', value: '/org/site/forms/**=https://da.live/form#' };
+  const save = (rows, sheetRows) => rowsToSave(editorPaths, multi('data', sheetRows), rows, 'data');
 
-  it('edits editor.path rules with separate path, editor, icon and type fields', () => {
+  it('reads rules with the editor parser into path, editor, icon and type fields', () => {
     const { items } = rowStates(editorPaths, {
-      own: multi('data', [savedRule]),
+      own: multi('data', [
+        savedRule,
+        { key: 'editor.path', value: ' /org/site/stories = /form# | /i.svg#icon | A|B ' },
+      ]),
       inherited: null,
       pending: null,
       sheet: 'data',
     });
-    expect(items[0].row).to.include({
-      path: '/forms/**',
+    const [plain, extended] = items.map(({ row }) => listColumns(editorPaths)
+      .map((column) => cellText(column, row)));
+    expect(plain).to.deep.equal(['/org/site/forms/**', 'da.live/form#', '', '']);
+    expect(extended).to.deep.equal(['/org/site/stories', '/form#', '/i.svg#icon', 'A|B']);
+  });
+
+  it('accepts full-path wildcards and image URLs, but not SVG symbol references', () => {
+    expect(validateEditorPath({
+      path: '/org/site/forms/foo*/**',
       editor: 'https://da.live/form#',
-      icon: '',
-      label: '',
+      icon: 'https://main--site--org.aem.page/icons/story.png',
+      label: 'Structured content',
+    })).to.deep.equal({});
+    expect(validateEditorPath({ path: '/org/*/forms', editor: '/form#', icon: '/img/i.svg#icon' })).to.deep.equal({});
+    expect(validateEditorPath({ path: 'org/site/forms', editor: '/form#' })).to.have.keys('path');
+    expect(validateEditorPath({ path: '/org/site/foo**bar', editor: '/form#' })).to.have.keys('path');
+    expect(validateEditorPath({ path: '/org/site/forms', editor: 'form#' })).to.have.keys('editor');
+    ['icon.svg', '#icon'].forEach((icon) => {
+      expect(validateEditorPath({ path: '/org/site/forms', editor: '/form#', icon })).to.have.keys('icon');
     });
   });
 
-  it('accepts segment and recursive wildcards, validating destinations and icon URLs', () => {
-    expect(validateEditorPath({
-      path: '/forms/foo*/**',
-      editor: 'https://da.live/form#',
-      icon: '/img/icons/s2-icon-filetext-20-n.svg#icon',
-      label: 'Structured content',
-    })).to.deep.equal({});
-    expect(validateEditorPath({ path: 'forms/**', editor: '/form#' })).to.have.keys('path');
-    expect(validateEditorPath({ path: '/forms/foo**bar', editor: '/form#' })).to.have.keys('path');
-    expect(validateEditorPath({ path: '/forms/**', editor: 'form#' })).to.have.keys('editor');
-    expect(validateEditorPath({ path: '/forms/**', editor: '/form#', icon: 'icon.svg' })).to.have.keys('icon');
+  it('shows full /org/site paths in its placeholder and examples', () => {
+    const [path] = editorPaths.columns;
+    expect(path.placeholder).to.equal('/org/site/forms');
+    expect(path.hint).to.include('/org/site/forms/foo*').and.include('/org/site/**/forms/**');
   });
 
-  it('writes extended values and keeps other data-sheet rows intact', () => {
-    const json = multi('data', [{ key: 'aem.repositoryId', value: 'author-p1-e2.adobeaemcloud.com' }, savedRule]);
+  it('writes edited fields and keeps other data-sheet rows intact', () => {
+    const other = { key: 'aem.repositoryId', value: 'author-p1-e2.adobeaemcloud.com' };
     const editedRule = {
       ...editorPaths.readRow(savedRule),
       icon: '/img/icons/s2-icon-filetext-20-n.svg#icon',
       label: 'Story',
     };
-    expect(rowsToSave(editorPaths, json, [editedRule], 'data')).to.deep.equal([
-      { key: 'aem.repositoryId', value: 'author-p1-e2.adobeaemcloud.com' },
-      {
-        key: 'editor.path',
-        value: '/forms/**=https://da.live/form#|/img/icons/s2-icon-filetext-20-n.svg#icon|Story',
-      },
+    expect(save([editedRule], [other, savedRule])).to.deep.equal([
+      other,
+      { key: 'editor.path', value: '/org/site/forms/**=https://da.live/form#|/img/icons/s2-icon-filetext-20-n.svg#icon|Story' },
     ]);
   });
 
-  it('preserves unrecognized legacy values when an editor-path list is saved', () => {
-    const legacy = { key: 'editor.path', value: '/form#' };
-    const row = editorPaths.readRow(legacy);
-    expect(rowsToSave(editorPaths, multi('data', [legacy]), [row], 'data')).to.deep.equal([legacy]);
+  it('writes unchanged rows back byte for byte, with their extra columns', () => {
+    const rows = [
+      { key: 'editor.path', value: ' /org/site/a = /form# ', comment: 'kept', path: 'mine' },
+      { key: 'editor.path', value: '/form#', note: 1 },
+    ];
+    const read = rows.map((row) => editorPaths.readRow(row));
+    expect(read[1]).to.include({ path: '/form#' });
+    expect(save(read, rows)).to.deep.equal(rows);
+  });
+
+  it('keeps extra columns, even ones named like a field, when a row is edited', () => {
+    const row = { key: 'editor.path', value: '/org/site/a=/form#', comment: 'kept', path: 'mine' };
+    const edited = { ...editorPaths.readRow(row), editor: '/edit#' };
+    expect(save([edited], [row])).to.deep.equal([
+      { key: 'editor.path', value: '/org/site/a=/edit#', comment: 'kept', path: 'mine' },
+    ]);
+  });
+
+  it('treats an untouched row as unchanged after the dialog cleans it', () => {
+    const row = editorPaths.readRow(savedRule);
+    expect(cleanRow(row)).to.deep.equal(row);
   });
 });
 

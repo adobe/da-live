@@ -1,7 +1,7 @@
 import { LitElement, html, nothing, until } from 'da-lit';
 import { delay, sanitizeName, formatDate } from '../utils.js';
 import { getNx, getNx2, getNx2Api } from '../../../scripts/utils.js';
-import { ICONS, iconPathForExt, getTypeLabel, isImageExt } from '../icons.js';
+import { ICONS, iconPathForExt, getTypeLabel, isImageExt, renderTypeIcon } from '../icons.js';
 import { getFileItemHref } from './navigation.js';
 
 import {
@@ -313,7 +313,7 @@ export default class DaFileItem extends LitElement {
   }
 
   renderIcon() {
-    return html`<svg viewBox="0 0 20 20"><use href="${this.typeDisplay?.icon || `${iconPathForExt(this.ext)}#icon`}"></use></svg>`;
+    return renderTypeIcon(this.typeDisplay?.icon || `${iconPathForExt(this.ext)}#icon`, 'type-icon');
   }
 
   renderItem() {

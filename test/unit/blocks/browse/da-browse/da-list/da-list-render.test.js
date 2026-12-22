@@ -496,6 +496,41 @@ describe('da-list render', () => {
       .to.equal(`${ICONS.file}#icon`);
   });
 
+  it('renders an external or raster icon override as an image in rows and the type filter', async () => {
+    const icon = 'https://main--r--o.aem.page/icons/story.png';
+    await fixture({
+      defaultEditor: '/edit#',
+      editorConfs: [`/o/r/stories/**=/form#|${icon}|Story`],
+      listItems: [{ path: '/o/r/stories/a.html', name: 'a', ext: 'html' }],
+    });
+    const item = el.shadowRoot.querySelector('da-file-item');
+    await item.updateComplete;
+    const img = item.shadowRoot.querySelector('.da-item-list-item-type > img.type-icon');
+    expect(img.getAttribute('src')).to.equal(icon);
+    expect(img.getAttribute('alt')).to.equal('');
+    expect(el.shadowRoot.querySelector('.da-list-types-row img.da-list-type-icon').getAttribute('src'))
+      .to.equal(icon);
+  });
+
+  it('pluralizes built-in group labels but shows custom labels as written', async () => {
+    await fixture({
+      defaultEditor: '/edit#',
+      editorConfs: ['/o/r/stories/**=/form#||Story', '/o/r/forms/**=/form#'],
+      listItems: [
+        { path: '/o/r/stories/a.html', name: 'a', ext: 'html' },
+        { path: '/o/r/stories/b.html', name: 'b', ext: 'html' },
+        { path: '/o/r/forms/c.html', name: 'c', ext: 'html' },
+        { path: '/o/r/forms/d.html', name: 'd', ext: 'html' },
+        { path: '/o/r/e.html', name: 'e', ext: 'html' },
+        { path: '/o/r/f.html', name: 'f', ext: 'html' },
+      ],
+    });
+    el.groupByType = true;
+    await rerender();
+    const labels = [...el.shadowRoot.querySelectorAll('.da-list-group-label')].map((label) => label.textContent);
+    expect(labels).to.deep.equal(['Pages', 'Story', 'Structured content']);
+  });
+
   it('filters by type and restores all types', async () => {
     await fixture();
     el._listItems = [

@@ -1,6 +1,6 @@
 import { LitElement, html, nothing } from 'da-lit';
 import { getNx, getNx2Api } from '../../../../scripts/utils.js';
-import { resolveTypeDisplay } from '../../../shared/icons.js';
+import { renderTypeIcon, resolveTypeDisplay } from '../../../shared/icons.js';
 import { compileEditorPathResolver, toEditorName } from '../../../shared/da-file-item/edit-path.js';
 import { getFileItemHref } from '../../../shared/da-file-item/navigation.js';
 import { loadFilenames, matchFilenames } from './utils.js';
@@ -122,15 +122,6 @@ export default class DaBrowseSearch extends LitElement {
 
   updateSuggestions() {
     const catalog = this._catalog;
-    const editorConfs = this.editorConfs ?? EMPTY_EDITOR_CONFS;
-    const defaultEditor = this.editorConfs ? this.defaultEditor : this.editor;
-    if (this._compiledEditorConfs !== editorConfs
-      || this._compiledDefaultEditor !== defaultEditor) {
-      this._editorPathResolver = compileEditorPathResolver(editorConfs, defaultEditor);
-      this._compiledEditorConfs = editorConfs;
-      this._compiledDefaultEditor = defaultEditor;
-      this._editorPathCache = new WeakMap();
-    }
     const matches = matchFilenames({
       items: catalog?.items ?? [],
       query: this.value,
@@ -158,11 +149,21 @@ export default class DaBrowseSearch extends LitElement {
     this.showSuggestions();
   }
 
+  // The rules compile once per config and each catalog item resolves once.
   getEditorPathForItem(item) {
-    const cached = this._editorPathCache?.get(item);
-    if (cached?.path === item.path) return cached.rule;
+    const editorConfs = this.editorConfs ?? EMPTY_EDITOR_CONFS;
+    const defaultEditor = this.editorConfs ? this.defaultEditor : this.editor;
+    if (this._compiledEditorConfs !== editorConfs
+      || this._compiledDefaultEditor !== defaultEditor) {
+      this._editorPathResolver = compileEditorPathResolver(editorConfs, defaultEditor);
+      this._compiledEditorConfs = editorConfs;
+      this._compiledDefaultEditor = defaultEditor;
+      this._editorPathCache = new WeakMap();
+    }
+    const cached = this._editorPathCache.get(item);
+    if (cached && cached.path === item.path) return cached.rule;
     const rule = this._editorPathResolver(item.path);
-    this._editorPathCache?.set(item, { path: item.path, rule });
+    this._editorPathCache.set(item, { path: item.path, rule });
     return rule;
   }
 
@@ -336,7 +337,7 @@ export default class DaBrowseSearch extends LitElement {
               class="search-option ${option.action ? 'search-option-action' : ''}"
               @pointerdown=${(event) => { event.preventDefault(); }}
               @click=${() => this.selectSuggestion(option)}>
-              ${option.icon ? html`<svg viewBox="0 0 20 20" aria-hidden="true"><use href=${option.icon}></use></svg>` : nothing}
+              ${option.icon ? renderTypeIcon(option.icon, 'search-option-icon') : nothing}
               <span class="search-option-content">
                 <span class="search-option-label">${option.label}</span>
                 ${option.description ? html`<span class="search-option-description">${option.description}</span>` : nothing}

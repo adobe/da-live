@@ -78,9 +78,11 @@
   color: var(--s2-gray-800);
 }
 
-.da-preflight-type svg {
+.da-preflight-type svg,
+.da-preflight-type img {
   width: 20px;
   height: 20px;
+  object-fit: contain;
 }
 
 .da-preflight-path {

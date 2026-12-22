@@ -30,7 +30,7 @@ function compilePattern(pattern) {
       wildcards: 0,
     };
   }
-  const segments = pattern.split('/')
+  const segments = pattern.replace(/\/+$/, '').split('/')
     .map((segment) => (segment === '**' ? segment : segment.replace(/\*+/g, '*')))
     .filter((segment, i, all) => !(segment === '**' && all[i - 1] === '**'));
   const source = segments.map((segment, i) => (segment === '**'

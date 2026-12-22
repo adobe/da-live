@@ -257,7 +257,7 @@ The form reads these keys from the Experience Workspace config sheet. Site confi
 
 | Key | Value | Effect |
 |---|---|---|
-| `editor.path` | `/<ORG>/<SITE>/<FOLDER>=https://da.live/form#|<ICON>|<TYPE>` | Routes matching paths to the configured editor. `*` matches within one segment and `**` as a complete segment matches zero or more segments; paths without wildcards retain prefix matching. The optional icon and type label override Browse's display for matching documents. Form editor rules default to Structured content and a file-text icon. On Helix 6, `.json` files open in Form and Browse offers New → Structured content; elsewhere `.json` opens in Sheet. Read by da-live, not by this block. |
+| `editor.path` | `/<ORG>/<SITE>/<FOLDER>=https://da.live/form#|<ICON>|<TYPE>` | Routes matching paths to the configured editor. `*` matches within one segment and `**` as a complete segment matches zero or more segments; paths without wildcards retain prefix matching. The optional icon (an image URL such as SVG or PNG; a `/` path loads from da.live, not from the site) and type label override Browse's display for matching documents; a custom type label is never pluralized. Form editor rules default to Structured content and a file-text icon. On Helix 6, `.json` files open in Form and Browse offers New → Structured content; elsewhere `.json` opens in Sheet. Read by da-live, not by this block. |
 | `editor.structuredContent.jsonPreview` | `false` | Removes the JSON preview panel, which is shown by default (`editor.js`, `utils/config.js`). |
 
 ---

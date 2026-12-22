@@ -1,42 +1,37 @@
-// `editor.path` rows are stored in the data sheet as path=editor|icon|label. Keep that
-// serialized shape at the config boundary; the editor manages the fields separately.
+// `editor.path` rows in the data sheet hold `<path>=<editor>|<icon>|<label>`, read with the same
+// parser the editors route with. The dialog edits the four fields; each row also keeps the sheet
+// row it was read from as JSON (`source`, a flat string that cleanRow and sameRow handle), so an
+// unchanged value is written back byte for byte and extra columns survive a save.
 
-import { all, validator, required, isPath, icon } from '../editors/validators.js';
+import { parseEditorPathRule } from '../../shared/da-file-item/edit-path.js';
+import { all, validator, required, isPath } from '../editors/validators.js';
 import { VALIDATION } from '../messages.js';
 
 const RULE_KEY = 'editor.path';
+const FIELDS = ['path', 'editor', 'icon', 'label'];
 
-function readRow(row) {
-  const [route, iconValue = '', ...labelParts] = String(row.value ?? '').split('|');
-  const label = labelParts.join('|');
-  const separator = route.indexOf('=');
-  return {
-    path: separator < 0 ? route : route.slice(0, separator),
-    editor: separator < 0 ? '' : route.slice(separator + 1),
-    icon: iconValue,
-    label,
-    rawValue: String(row.value ?? ''),
-    originalPath: separator < 0 ? route : route.slice(0, separator),
-    originalEditor: separator < 0 ? '' : route.slice(separator + 1),
-    originalIcon: iconValue,
-    originalLabel: label,
-  };
+// A value without `=` isn't a rule; it shows whole as the path.
+function fieldsOf(value) {
+  const text = String(value ?? '');
+  const rule = parseEditorPathRule(text);
+  if (!rule) return { path: text.trim() };
+  return { path: rule.pattern, editor: rule.editor, icon: rule.icon, label: rule.label };
 }
 
-function writeRow({
-  path, editor, icon: iconValue, label, rawValue,
-  originalPath, originalEditor, originalIcon, originalLabel,
-}) {
-  if (rawValue !== undefined
-    && path === originalPath
-    && editor === originalEditor
-    && iconValue === originalIcon
-    && label === originalLabel) {
-    return { key: RULE_KEY, value: rawValue };
-  }
-  const hasDisplayOverrides = iconValue || label;
-  const value = `${path}=${editor}${hasDisplayOverrides ? `|${iconValue ?? ''}|${label ?? ''}` : ''}`;
-  return { key: RULE_KEY, value };
+const sameFields = (a, b) => FIELDS.every((key) => (a[key] || '') === (b[key] || ''));
+
+// Empty fields are left out, as cleanRow leaves them out of edited rows.
+function readRow(row) {
+  const fields = Object.entries(fieldsOf(row.value)).filter(([, value]) => value);
+  return { ...Object.fromEntries(fields), source: JSON.stringify(row) };
+}
+
+function writeRow({ source, ...fields }) {
+  const original = source ? JSON.parse(source) : {};
+  if (source && sameFields(fields, fieldsOf(original.value))) return original;
+  const { path, editor, icon, label } = fields;
+  const display = icon || label ? `|${icon ?? ''}|${label ?? ''}` : '';
+  return { ...original, key: RULE_KEY, value: `${path}=${editor}${display}` };
 }
 
 const pathPattern = (value) => {
@@ -49,11 +44,14 @@ const pathPattern = (value) => {
   return null;
 };
 
+// Browse renders the icon itself, so an SVG symbol reference (#id) has nothing to point at.
+const iconUrl = (value) => value && !isPath(value) && VALIDATION.editorPaths.icon;
+
 export const validateRow = validator({
   path: all(required(VALIDATION.editorPaths.path), pathPattern),
   editor: all(required(VALIDATION.editorPaths.editor), (value) => !isPath(value)
     && VALIDATION.urlOrPath('/form#')),
-  icon,
+  icon: iconUrl,
 });
 
 export default {
@@ -64,18 +62,20 @@ export default {
   readRow,
   writeRow,
   noun: 'editor path',
-  description: 'Route matching paths to an editor. Use * within a path segment and ** as a '
-    + 'whole segment to match zero or more segments. Form editor rules default to Structured '
-    + 'content; icon and type overrides are optional.',
+  description: 'Route matching paths to an editor. Paths are full paths that start with the org, '
+    + 'like /org/site/forms. Form editor rules default to the Structured content type; the icon '
+    + 'and type are optional overrides.',
   validate: validateRow,
   columns: [
     {
       key: 'path',
       label: 'Path pattern',
-      hint: 'Use * within one segment (for example /forms/foo*) or ** for any number of segments '
-        + '(for example /sites/**/forms). Existing paths without wildcards remain prefix matches.',
+      hint: 'Without *, the rule matches every path that starts with it, e.g. /org/site/forms. '
+        + 'With *, it must match the whole path: * matches within one segment '
+        + '(/org/site/forms/foo*), and ** as a whole segment matches any number of segments '
+        + '(/org/site/**/forms/**).',
       required: true,
-      placeholder: '/forms/**',
+      placeholder: '/org/site/forms',
     },
     {
       key: 'editor',
@@ -87,13 +87,14 @@ export default {
     {
       key: 'icon',
       label: 'Icon',
-      hint: 'Optional SVG URL or site path; add #icon to reference a symbol.',
-      placeholder: '/img/icons/s2-icon-filetext-20-n.svg#icon',
+      hint: 'Optional image URL (SVG, PNG, WebP, ...) shown in Browse. A path starting with / loads '
+        + 'from da.live, not from your site; use a full URL for an icon on your site.',
+      placeholder: 'https://main--site--org.aem.page/icons/story.svg',
     },
     {
       key: 'label',
       label: 'Type',
-      hint: 'Optional Browse type label. Leave empty to use the editor default.',
+      hint: 'Optional Browse type label, shown as written. Leave empty to use the editor default.',
       placeholder: 'Structured content',
     },
   ],

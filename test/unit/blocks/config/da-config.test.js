@@ -791,7 +791,7 @@ describe('da-config', () => {
 
     q('.config-tabs-primary').dispatchEvent(new CustomEvent('change', { detail: { value: 'workspace' } }));
     await el.updateComplete;
-    expect(values('.config-tabs-secondary')).to.deep.equal(['experience-workspace', 'sheet-editor']);
+    expect(values('.config-tabs-secondary')).to.deep.equal(['experience-workspace', 'editor-paths', 'sheet-editor']);
 
     q('.config-tabs-primary').dispatchEvent(new CustomEvent('change', { detail: { value: 'integrations' } }));
     await el.updateComplete;

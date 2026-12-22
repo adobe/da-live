@@ -1188,7 +1188,8 @@ describe('DaList helpers', () => {
       el._selectedItems = [page, json, folder];
       await el.handlePublish();
       expect(el._confirm).to.not.be.ok;
-      expect(el._preflight).to.deep.equal({ items: [page, json], publish: true });
+      expect(el._preflight).to.deep.include({ items: [page, json], publish: true });
+      expect(el._preflight.typeDisplay(page)).to.equal(el.getTypeDisplayForItem(page));
     });
 
     it('Uses the normal confirm when enforced but no page is selected', () => {
