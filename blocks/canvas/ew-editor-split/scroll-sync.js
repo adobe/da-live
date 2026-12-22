@@ -118,8 +118,15 @@ export function createScrollSync({ view, port, root, getScroller }) {
     // Focus moving into the layout iframe also blurs the window, but is no release.
     if (e.type === 'blur' && document.hasFocus()) return;
     // The browser cancels a touch once it scrolls; the scroll goes on until scrollend.
-    docTouchScroll = e.type === 'pointercancel' && e.pointerType === 'touch' && isInDoc(e);
-    docPointerDown = docTouchScroll;
+    if (e.type === 'pointercancel' && e.pointerType === 'touch') {
+      if (isInDoc(e)) {
+        docTouchScroll = true;
+        docPointerDown = true;
+      }
+      return;
+    }
+    docTouchScroll = false;
+    docPointerDown = false;
   };
 
   const onScrollEnd = ({ target }) => {
