@@ -611,6 +611,13 @@ export default class DaListBase extends LitElement {
   }
 
   async handlePaste(e) {
+    // The selection can change after Cut.
+    if (e.detail?.move && this._hlx6SiteSelected) {
+      this.setStatus('Can\'t move site', 'Moving a Helix 6 site isn\'t supported.', 'error');
+      this.later(() => this.setStatus(), 5000);
+      return;
+    }
+
     // Format the destination items
     const itemsToPaste = this._selectedItems.map((item) => {
       const prefix = item.path.split('/').slice(0, -1).join('/');
