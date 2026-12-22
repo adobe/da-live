@@ -1,3 +1,10 @@
+# [1.56.0](https://github.com/adobe/da-live/compare/v1.55.0...v1.56.0) (2026-12-22)
+
+
+### Features
+
+* **config:** add editor config folder mappings ([#1829](https://github.com/adobe/da-live/issues/1829)) ([60db315](https://github.com/adobe/da-live/commit/60db3151792ac61dece230f09ae2c4b5e0bff74d))
+
 # [1.55.0](https://github.com/adobe/da-live/compare/v1.54.0...v1.55.0) (2026-12-22)
 
 
