@@ -69,6 +69,13 @@ export default {
       emptyLabel: 'Side panel (default)',
     },
     {
+      key: 'unlisted',
+      label: 'Panels menu',
+      hint: 'Hide a block editor from the Experience Workspace Panels menu. Authors can still open it with Edit block.',
+      options: [{ value: 'true', label: 'Hidden' }],
+      emptyLabel: 'Shown (default)',
+    },
+    {
       key: 'ref',
       label: 'Ref',
       hint: 'Optional. Only show the plugin when the editor is opened with ?ref=<value>.',
