@@ -197,6 +197,70 @@ describe('split view scroll sync', () => {
     expect(requests).to.have.length(0);
   });
 
+  const press = () => scroller.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, composed: true }));
+
+  ['pointercancel', 'blur'].forEach((type) => {
+    it(`stops counting content pane scrolling as input after ${type}`, async () => {
+      const requests = scrollRequests(channel.port1);
+      const { now } = Date;
+      try {
+        await fromLayout(layoutState(0, 0));
+        press();
+        window.dispatchEvent(new Event(type));
+        Date.now = () => now() + 1500;
+        await scrollDoc(250);
+        expect(requests).to.have.length(0);
+      } finally {
+        Date.now = now;
+      }
+    });
+  });
+
+  it('counts scrolling as input while the pointer is held, also when an element loses focus', async () => {
+    const requests = scrollRequests(channel.port1);
+    const { now } = Date;
+    try {
+      await fromLayout(layoutState(0, 0));
+      press();
+      view.dom.dispatchEvent(new FocusEvent('blur'));
+      Date.now = () => now() + 1500;
+      await scrollDoc(250);
+      expect(requests).to.have.length(1);
+    } finally {
+      Date.now = now;
+    }
+  });
+
+  it('does not count a scroll it applied as input while the pointer is held', async () => {
+    const requests = scrollRequests(channel.port1);
+    press();
+    const inputAt = Date.now() + 1;
+    await fromLayout(layoutState(0, inputAt));
+    await fromLayout(layoutState(700, inputAt));
+    await new Promise((resolve) => { setTimeout(resolve, 20); });
+    await scrollDoc(scroller.scrollTop);
+    expect(requests).to.have.length(0);
+    await fromLayout(layoutState(900, inputAt));
+    expect(scroller.scrollTop).to.equal(400);
+  });
+
+  it('takes a pointer that stopped scrolling as released when the layout pane leads', async () => {
+    const requests = scrollRequests(channel.port1);
+    const { now } = Date;
+    try {
+      press();
+      Date.now = () => now() + 1500;
+      await fromLayout(layoutState(0));
+      await fromLayout(layoutState(700));
+      await scrollDoc(scroller.scrollTop);
+      Date.now = () => now() + 3000;
+      await scrollDoc(100);
+      expect(requests).to.have.length(0);
+    } finally {
+      Date.now = now;
+    }
+  });
+
   it('does nothing outside split view', async () => {
     const requests = scrollRequests(channel.port1);
     sync.setActive(false);
