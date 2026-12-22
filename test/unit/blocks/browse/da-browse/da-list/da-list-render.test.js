@@ -1,6 +1,6 @@
 /* eslint-disable no-underscore-dangle */
 import { expect } from '@esm-bundle/chai';
-import { spy } from 'sinon';
+import { spy, stub } from 'sinon';
 
 const { setNx } = await import('../../../../../../scripts/utils.js');
 setNx('/test/fixtures/nx', { hostname: 'example.com' });
@@ -87,24 +87,24 @@ describe('da-list render', () => {
     });
   });
 
-  it('disables Paste while the name in the paste dialog is taken', async () => {
-    const item = { path: '/org/site/folder', name: 'folder' };
+  it('pastes under the name from the dialog and closes it in another folder', async () => {
+    const item = { path: '/org/site/my_dir', name: 'my_dir-copy' };
     await fixture({ fullpath: '/org/site' });
-    el._listItems = [item];
-    el._confirm = { type: 'paste', item, action: 'copy' };
-    el._pasteName = 'folder-copy';
+    const pasteItems = stub(el, 'pasteItems').resolves();
+    el._paste = { item, type: 'copy' };
     await rerender();
-    const dialog = el.shadowRoot.querySelector('da-confirm-dialog');
-    const input = dialog.querySelector('input[name="paste-name"]');
-    expect(input.value).to.equal('folder-copy');
-    expect(dialog.action.disabled).to.equal(false);
+    const dialog = el.shadowRoot.querySelector('da-name-dialog');
+    await dialog.updateComplete;
+    const input = dialog.shadowRoot.querySelector('input');
+    expect(input.value).to.equal('my-dir-copy');
+    input.value = 'renamed';
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
+    expect(pasteItems.firstCall.args[0][0].destination).to.equal('/org/site/renamed');
 
-    input.value = 'Folder';
-    input.dispatchEvent(new Event('input'));
-    await el.updateComplete;
-    expect(input.value).to.equal('folder');
-    expect(dialog.action.disabled).to.equal(true);
-    expect(dialog.querySelector('[role="alert"]').textContent).to.include('already exists');
+    el._paste = { item, type: 'copy' };
+    await rerender();
+    await updateList(el, () => { el.fullpath = '/org/site/other'; });
+    expect(el.shadowRoot.querySelector('da-name-dialog')).to.equal(null);
   });
 
   it('persists favorite changes without changing order or selection', async () => {

@@ -229,12 +229,18 @@ describe('DaList helpers', () => {
   describe('handlePaste with a taken name on Helix 6', () => {
     let el;
     let pasted;
+    let origFetch;
     const folder = { name: 'folder', path: '/paste-org/paste-site/a/folder' };
     const page = { name: 'page', ext: 'html', path: '/paste-org/paste-site/a/page.html' };
+    const submit = (name) => el.handlePasteName({ detail: { name } });
 
     beforeEach(() => {
+      origFetch = window.fetch;
+      window.fetch = async (url) => {
+        const upgraded = String(url).includes('/ping/paste-org/paste-site');
+        return new Response('{}', { headers: upgraded ? { 'x-api-upgrade-available': 'true' } : {} });
+      };
       el = makeList();
-      el._isHlx6 = true;
       el.fullpath = '/paste-org/paste-site/a';
       el._listItems = [folder, page];
       pasted = [];
@@ -242,41 +248,50 @@ describe('DaList helpers', () => {
         pasted.push([type, item.name, item.destination]);
       };
     });
+    afterEach(() => { window.fetch = origFetch; });
 
     it('Asks for a name before it copies', async () => {
       el._selectedItems = [folder];
       await el.handlePaste({ detail: {} });
       expect(pasted).to.deep.equal([]);
-      expect(el._confirm.type).to.equal('paste');
-      expect(el._pasteName).to.equal('folder-copy');
+      expect(el._paste.item.name).to.equal('folder-copy');
     });
 
     it('Copies a folder to the given name', async () => {
       el._selectedItems = [folder];
       await el.handlePaste({ detail: {} });
-      el._pasteName = 'renamed';
-      await el.handleConfirmPaste();
+      await submit('renamed');
       expect(pasted).to.deep.equal([['copy', 'renamed', '/paste-org/paste-site/a/renamed']]);
-      expect(el._confirm).to.equal(null);
+      expect(el._paste).to.equal(null);
     });
 
     it('Copies a file to the given name and keeps its extension', async () => {
       el._selectedItems = [page];
       await el.handlePaste({ detail: {} });
-      el._pasteName = 'renamed-';
-      await el.handleConfirmPaste();
+      await submit('renamed');
       expect(pasted).to.deep.equal([['copy', 'renamed', '/paste-org/paste-site/a/renamed.html']]);
     });
 
-    ['folder', '', '-'].forEach((name) => {
-      it(`Does not copy to the name "${name}"`, async () => {
-        el._selectedItems = [folder];
-        await el.handlePaste({ detail: {} });
-        el._pasteName = name;
-        await el.handleConfirmPaste();
-        expect(pasted).to.deep.equal([]);
-        expect(el._confirm.type).to.equal('paste');
-      });
+    it('Removes leading hyphens from the name', async () => {
+      el._selectedItems = [folder];
+      await el.handlePaste({ detail: {} });
+      await submit('-renamed');
+      expect(pasted).to.deep.equal([['copy', 'renamed', '/paste-org/paste-site/a/renamed']]);
+    });
+
+    it('Asks again when the given name is taken', async () => {
+      el._selectedItems = [folder];
+      await el.handlePaste({ detail: {} });
+      await submit('folder');
+      expect(pasted).to.deep.equal([]);
+      expect(el._paste.error).to.include('already exists');
+    });
+
+    it('Copies once when the name is submitted twice', async () => {
+      el._selectedItems = [folder];
+      await el.handlePaste({ detail: {} });
+      await Promise.all([submit('renamed'), submit('renamed')]);
+      expect(pasted).to.have.length(1);
     });
 
     it('Does not ask when the name is free', async () => {
@@ -294,8 +309,10 @@ describe('DaList helpers', () => {
     });
 
     it('Does not ask on a legacy site', async () => {
-      el._isHlx6 = false;
-      el._selectedItems = [folder];
+      const item = { name: 'folder', path: '/paste-org/legacy-site/a/folder' };
+      el.fullpath = '/paste-org/legacy-site/a';
+      el._listItems = [item];
+      el._selectedItems = [item];
       await el.handlePaste({ detail: {} });
       expect(pasted.map(([, name]) => name)).to.deep.equal(['folder-copy']);
     });
