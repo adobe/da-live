@@ -159,14 +159,20 @@ describe('DaList helpers', () => {
   describe('handleItemAction copy on Helix 6', () => {
     let el;
     let source;
+    let origFetch;
     beforeEach(async () => {
+      origFetch = window.fetch;
+      window.fetch = async (url) => {
+        const upgraded = String(url).includes('/ping/copy-org/copy-site');
+        return new Response('{}', { headers: upgraded ? { 'x-api-upgrade-available': 'true' } : {} });
+      };
       el = makeList();
-      el._isHlx6 = true;
       ({ source } = await getNx2Api());
       stub(source, 'copy').resolves(new Response('', { status: 200 }));
       stub(source, 'copyFolder').resolves(new Response('', { status: 200 }));
     });
     afterEach(() => {
+      window.fetch = origFetch;
       source.copy.restore();
       source.copyFolder.restore();
     });
@@ -208,15 +214,15 @@ describe('DaList helpers', () => {
     });
 
     it('Does not use the folder copy on a legacy site', async () => {
-      el._isHlx6 = false;
+      el._isHlx6 = true;
       const item = {
         name: 'folder',
-        path: '/copy-org/copy-site/a/folder',
-        destination: '/copy-org/copy-site/b/folder',
+        path: '/copy-org/legacy-site/a/folder',
+        destination: '/copy-org/legacy-site/b/folder',
       };
       await el.handleItemAction({ item, type: 'copy' });
       expect(source.copyFolder.called).to.be.false;
-      expect(source.copy.firstCall.args[1].destination).to.equal('/copy-org/copy-site/b/folder');
+      expect(source.copy.firstCall.args[1].destination).to.equal('/copy-org/legacy-site/b/folder');
     });
   });
 
