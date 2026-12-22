@@ -214,9 +214,7 @@ class DaConfigFolderPicker extends LitElement {
   render() {
     const currentPath = this._pathFor();
     const isExcluded = this._isExcluded(currentPath);
-    const isInitialPath = !!this.initialPath && currentPath === this.initialPath;
-    const hasSelectedPath = !!this._path || isInitialPath;
-    const canAdd = !!this._site && hasSelectedPath && !!this._editorTarget.trim() && !isExcluded;
+    const canAdd = !!this._site && !!this._editorTarget.trim() && !isExcluded;
     return html`
       <nx-dialog class="config-folder-dialog" title="Browse folders" @close=${(event) => {
     if (event.target === event.currentTarget) this._emit('folder-cancel');
@@ -226,7 +224,7 @@ class DaConfigFolderPicker extends LitElement {
           ${this._site ? this._renderEditorTarget() : nothing}
           ${this._renderSearch()}
           ${this._renderFolders()}
-          ${this._site && this._path && isExcluded
+          ${this._site && isExcluded
     ? html`<p class="config-folder-error" role="status">This folder is already configured.</p>` : nothing}
         </div>
         <button type="button" slot="actions" class="nx-form-btn-secondary"

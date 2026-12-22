@@ -997,6 +997,44 @@ describe('da-config', () => {
     expect(search().getAttribute('placeholder')).to.equal('Search sites');
   });
 
+  it('adds a mapping for a site root, but not twice', async () => {
+    const puts = mockFetch({ sitesFor: (org, href) => (href.split('/list/')[1]?.split('/').filter(Boolean).length > 1 ? [] : [{ name: 'alpha' }]) });
+    el.org = 'pickerroot';
+    el._sectionId = 'editor-config';
+    await ready();
+
+    const openRoot = async () => {
+      q('.config-add-btn').click();
+      await el.updateComplete;
+      const picker = q('da-config-folder-picker');
+      await waitUntil(() => picker._status === 'sites-ready', picker);
+      picker.querySelector('[aria-label="Browse alpha"]').click();
+      await waitUntil(() => picker._status === 'folders-ready', picker);
+      const target = picker.querySelector('#config-editor-target');
+      target.value = '/form#';
+      target.dispatchEvent(new Event('input', { bubbles: true }));
+      await picker.updateComplete;
+      return picker;
+    };
+    const submit = (picker) => picker.querySelector('nx-dialog .nx-form-btn-primary');
+
+    let picker = await openRoot();
+    expect(submit(picker).disabled).to.equal(false);
+    submit(picker).click();
+    await el.updateComplete;
+
+    picker = await openRoot();
+    expect(submit(picker).disabled).to.equal(true);
+    expect(picker.querySelector('.config-folder-error').textContent).to.equal('This folder is already configured.');
+    picker.querySelector('nx-dialog .nx-form-btn-secondary').click();
+    await el.updateComplete;
+
+    q('.config-savebar .nx-form-btn-primary').click();
+    await waitUntil(() => puts.length && !el._busy, el);
+    expect(puts[0].body.data.data.filter(({ key }) => key === 'editor.path'))
+      .to.deep.equal([{ key: 'editor.path', value: '/pickerroot/alpha/=/form#' }]);
+  });
+
   it('browses, adds and edits generic editor.path mappings', async () => {
     const custom = { key: 'editor.path', value: '/org/alpha/blog/=/blog-editor?token=a=b#' };
     const existing = { key: 'editor.path', value: '/org/alpha/docs/=https://example.com/editor?token=a=b' };
