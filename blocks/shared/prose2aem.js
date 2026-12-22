@@ -26,19 +26,22 @@ function toBlockCSSClassNames(text) {
 }
 
 function convertBlocks(editor, isFragment = false) {
-  const tables = editor.querySelectorAll('.tableWrapper > table, da-diff-added > table');
+  const tables = [...editor.querySelectorAll('.tableWrapper > table, da-diff-added > table')]
+    .filter((table) => {
+      const ancestorTable = table.parentElement.closest('table');
+      return !ancestorTable || !editor.contains(ancestorTable);
+    });
 
   tables.forEach((table) => {
     const tbody = table.querySelector(':scope > tbody');
     const rows = tbody ? [...tbody.querySelectorAll(':scope > tr')] : [...table.querySelectorAll(':scope > tr')];
     const nameRow = rows.shift();
     const divs = [...rows].map((row) => {
-      const cols = row.querySelectorAll(':scope > td');
+      const cells = row.querySelectorAll(':scope > td');
       // eslint-disable-next-line no-shadow
-      const divs = [...cols].map((col) => {
-        const { innerHTML } = col;
+      const divs = [...cells].map((cell) => {
         const div = document.createElement('div');
-        div.innerHTML = innerHTML;
+        div.append(...cell.childNodes);
         return div;
       });
       const div = document.createElement('div');
@@ -156,7 +159,7 @@ function convertListItems(editor) {
       li.remove(); // remove deleted nodes in preview
     } else if (li.firstChild.classList.contains('loc-added-view')) {
       li.querySelector('.loc-color-overlay').remove();
-      li.innerHTML = li.firstChild.innerHTML;
+      li.replaceChildren(...li.firstChild.childNodes);
     }
   });
 
@@ -164,7 +167,7 @@ function convertListItems(editor) {
   lis.forEach((li) => {
     // Collapse single child p tags
     if (li.children.length === 1 && li.firstElementChild.nodeName === 'P') {
-      li.innerHTML = li.firstElementChild.innerHTML;
+      li.replaceChildren(...li.firstElementChild.childNodes);
     }
   });
 }
