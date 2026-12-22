@@ -540,7 +540,15 @@ export default class DaListBase extends LitElement {
 
     const useDeleteFolder = type === 'delete' && !item.ext;
     const deleteFn = useDeleteFolder ? source.deleteFolder : source.delete;
-    const type2fn = { copy: source.copy, delete: deleteFn, move: source.move };
+    // Helix 6 copies a folder only within its site, to a destination without org and site.
+    const sitePath = item.path.split('/').slice(0, 3).join('/');
+    const useCopyFolder = type === 'copy' && !item.ext && this._isHlx6
+      && item.destination.startsWith(`${sitePath}/`);
+    const copyFn = useCopyFolder ? source.copyFolder : source.copy;
+    const destination = useCopyFolder
+      ? item.destination.slice(sitePath.length)
+      : item.destination;
+    const type2fn = { copy: copyFn, delete: deleteFn, move: source.move };
     const fn = type2fn[type];
 
     // If source and dest are in the trash it's a proper move within the trash.
@@ -552,7 +560,7 @@ export default class DaListBase extends LitElement {
       do {
         const args = type === 'delete'
           ? { continuationToken }
-          : { destination: item.destination, continuationToken };
+          : { destination, continuationToken };
         const resp = await fn(item.path, args);
         const { ok, status } = resp;
         if (!ok) {
