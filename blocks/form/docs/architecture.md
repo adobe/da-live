@@ -23,7 +23,9 @@ blocks/form/
   assets/
     asset-types.js        asset type descriptors (image, file) and their capabilities
     setup.js              loadAssetSetup, the sources and writer config from the site's AEM Assets configuration
-    sources.js            asset sources for image and file fields (upload, AEM Assets)
+    sources.js            source adapters and composable decorators (upload, AEM Assets, ingestion, stale guard)
+    upload.js             uploadFile, uploads an image to the document's Media Bus folder
+    ingest.js             ingestImage, fetches and uploads a remote image selection into the Media Bus
     aem-selector.js       AEM Assets selector dialog
     media.js              asset URL display helpers
     constants.js          source labels and the cancelled selection result
@@ -35,7 +37,7 @@ blocks/form/
   utils/
     context.js            loadFormContext — routes documents to ready / blocked / select-schema
     da-api.js             fetch/save against DA source via the nx2 source api
-    schemas.js            loadSchemas — schema discovery + module cache
+    schemas.js            loadSchemas / loadSchemaByName — schema discovery + module cache
     persistence.js        attachPersistence — single-flight save with re-queue
     model.js              shared predicates over SDK model nodes
     preview.js            preview login and origin for uploaded images
@@ -69,9 +71,12 @@ utils/context.js   →  da-sc-sdk          (convertHtmlToJson)
 utils/persistence.js → da-sc-sdk        (convertJsonToHtml)
 editor.js          →  assets/setup.js     (asset sources and writer config)
 assets/setup.js    →  nx2 aem-assets      (repository configuration, loaded on demand)
-assets/sources.js  →  blocks/shared/      (Canvas image types and size limit)
+assets/sources.js  →  assets/upload.js    (local Media Bus file upload)
+assets/sources.js  →  assets/ingest.js    (remote image ingestion decorator)
 assets/sources.js  →  nx2 aem-assets      (AEM Assets source, loaded on demand)
-utils/preview.js   →  blocks/shared/      (Canvas preview login)
+assets/upload.js   →  blocks/shared/      (Canvas image types and size limit)
+assets/ingest.js   →  assets/upload.js    (reuses uploadFile and file-name validation)
+utils/preview.js   →  blocks/shared/      (Canvas preview origin and login)
 views/editor.js  →  fields/rich-text.js (loaded once a form renders a rich-text field)
 fields/rich-text.js → utils/rich-text/  (schema, commands, tools)
 fields/rich-text.js → da-y-wrapper      (ProseMirror)
@@ -181,7 +186,7 @@ Note: a navigation away within the debounce window currently drops the last keys
 
 Schema discovery (`utils/schemas.js`) and DA storage (`utils/da-api.js`) live in the form block. The SDK only operates on a schema object.
 
-Schemas are keyed by their file name, which documents reference as `metadata.schemaName`. A top-level `id` in a schema does not change the key. The form checks one time for each site whether it is a Helix 6 site (`isHlx6` of the nx2 API), and uses one storage type, as the Schema Editor does. A legacy site stores a schema as a `.html` file, with the JSON in a `<code>` element, and the form uses only its `.html` files. A Helix 6 site stores a schema as a `.json` file, and the form uses only its `.json` files. On a Helix 6 site, the form opens a schema only when it is a document schema, with the shared Metadata and a Data group. Otherwise `loadSchemas` returns the name of the schema in `outdated`, and not in `schemas`. When the list of the schema folder or the site check fails, `loadSchemas` returns an `error`, and the form shows "Unable to load".
+Schemas are keyed by their file name, which documents reference as `metadata.schemaName`. A top-level `id` in a schema does not change the key. The form checks one time for each site whether it is a Helix 6 site (`isHlx6` of the nx2 API), and uses one storage type, as the Schema Editor does. A legacy site stores a schema as a `.html` file, with the JSON in a `<code>` element, and the form uses only its `.html` files. A Helix 6 site stores a schema as a `.json` file, and the form uses only its `.json` files. On a Helix 6 site, the form opens a schema only when it is a document schema, with the shared Metadata and a Data group. Otherwise `loadSchemas` returns the name of the schema in `outdated`, and not in `schemas`. When the list of the schema folder or the site check fails, `loadSchemas` returns an `error`, and the form shows "Unable to load". An existing document reads only the schema it names, with `loadSchemaByName`; only a new or empty document reads all the schemas, for the picker. Documents follow the same rule: on a Helix 6 site, the form reads and saves a document as a `.json` file, `{ metadata, data }`, without an HTML conversion. It leaves out empty data values on save, as the HTML writer does (`serializeJson`), and a missing `.json` document is a new one. The site check, not the path, picks the format: on a Helix 6 site the form opens the `.json` document, never a legacy `.html` one, also when the path names `.html`.
 
 The editor shows a dialog only for schema issues that are errors. An issue without a `severity` is an error. Warnings, such as a schema that is not a document schema, are for the schema author, so the form does not show them.
 
@@ -208,24 +213,56 @@ this._persistence = attachPersistence(this._editor, { path: this._details?.fullp
 this._persistence?.detach();
 ```
 
-`persistence.js` is ~50 lines, self-contained: it imports `convertJsonToHtml` from the SDK and accepts a `save` function (default `saveSourceHtml` from `./da-api.js`). The form block's call site is one line — no callback factory needed. If a save-indicator UI is ever added, the persistence would gain a status callback at that time.
+`persistence.js` is ~50 lines, self-contained: it imports `convertJsonToHtml` from the SDK and accepts a `serialize` function (default `htmlSerializer()`, or `serializeJson` for a `.json` document) and a `save` function (default `saveSource` from `./da-api.js`). The form block's call site is one line — no callback factory needed. If a save-indicator UI is ever added, the persistence would gain a status callback at that time.
 
 For test details on the single-flight + re-queue contract, see [test/unit/blocks/form/utils/persistence.test.js](../../../test/unit/blocks/form/utils/persistence.test.js).
 
 ---
 
-## 8. Configuration
+## 8. Assets on Helix 6
+
+### Storage contract
+
+Media Bus assets store a relative path in the form `./media_<hash>.<ext>`, the same format as Helix 5. The `@adobe/da-sc-sdk` shared schemas (`image/1.1.0` and `file/1.1.0`) do not change. File fields and AEM Assets images in link mode (`insertAsLink: true` or `imageType: 'link'`) store their resolved external URL directly.
+
+### AEM Assets ingestion
+
+On Helix 6 sites, `assets/sources.js` wraps the AEM Assets source with `withMediaBusIngestion` when link mode is off. That decorator sends uploadable image selections through `assets/ingest.js`:
+
+1. `selectAemAsset` resolves the selected AEM image URL, display `name`, and `alt` text.
+2. `ingestImage` fetches the resolved AEM URL and reads the response blob.
+3. It checks the normalized MIME type against `SUPPORTED_IMAGE_TYPES`.
+4. It uploads the image through `uploadFile` in `assets/upload.js`. That helper enforces the 4.5 MB Helix 6 limit (`refuseOversizedImage`) and calls `source.uploadMedia`.
+5. It returns `{ href: './media_<hash>.<ext>', name, alt }`. The result keeps the AEM display `name` and `alt` text.
+
+If fetch, MIME validation, or upload fails, the source returns an error and does not save the raw AEM URL. Link mode, file fields, and Helix 5 sites do not ingest AEM Assets images at selection time.
+
+### Editor preview origin
+
+`utils/preview.js` calls `getPreviewOrigin(owner, repo)` from `blocks/shared/preview-url.js` and passes it to `livePreviewLogin(owner, repo, 'main', getPreviewOrigin)`. On Helix 6 sites, `loadPreviewOrigin` skips legacy `contentLogin` (`content.da.live`). `ew-form-asset` waits until `previewOrigin` settles before it resolves `./media_<hash>.<ext>`. Thus, protected sites do not fail preview image requests before login completes.
+
+### Consumer rendering guidance
+
+Media Bus images are served from the root of `.aem.page`, `.aem.live`, and custom domains as `/media_<hash>.<ext>`:
+
+- Resolve `./media_<hash>.<ext>` against the site origin (for example `new URL(src, siteOrigin)` or `/${src.replace(/^\.\//, '')}`).
+- Request optimized Edge Delivery Services (EDS) renditions with query parameters such as `?width=750&format=webply&optimize=medium`.
+- On EDS sites that use the boilerplate `aem.js`, pass the resolved URL and `alt` text to `createOptimizedPicture` for responsive `<picture>` markup.
+
+---
+
+## 9. Configuration
 
 The form reads these keys from the Experience Workspace config sheet. Site config overrides org config. See the public [Structured content](https://www.aem.live/docs/ew/administering/structured-content) and [Configs](https://www.aem.live/docs/ew/administering/configs) guides.
 
 | Key | Value | Effect |
 |---|---|---|
-| `editor.path` | `/<ORG>/<SITE>/<FOLDER>=https://da.live/form#` | Opens documents in that folder with the structured content editor. Read by da-live, not by this block. |
+| `editor.path` | `/<ORG>/<SITE>/<FOLDER>=https://da.live/form#` | Opens documents in that folder with the structured content editor. On a Helix 6 site, the `.json` files of that folder open in it, and Browse offers New → Structured content; elsewhere `.json` opens in the sheet editor. Read by da-live, not by this block. |
 | `editor.structuredContent.jsonPreview` | `false` | Removes the JSON preview panel, which is shown by default (`editor.js`, `utils/config.js`). |
 
 ---
 
-## 9. Rules
+## 10. Rules
 
 ### NEVER
 

@@ -1,19 +1,22 @@
 /* eslint-disable no-underscore-dangle */
 import { expect } from '@esm-bundle/chai';
 import { sendKeys } from '@web/test-runner-commands';
-import { setNx, getNx, getNx2Api } from '../../../../../scripts/utils.js';
+import { baseSchema, DOMParser as PMDOMParser, EditorState, EditorView } from 'da-y-wrapper';
+import { setNx, getNx, getNx2, getNx2Api } from '../../../../../scripts/utils.js';
 
 setNx('/test/fixtures/nx', { hostname: 'example.com' });
 
 const nextFrame = () => new Promise((r) => { setTimeout(r, 0); });
 
-let buildDocPath;
+let buildDocumentPath;
+let canvasVersionAdapter;
 let getExtensionsBridge;
 let canvasBus;
 let popoverShow;
 
 before(async () => {
-  ({ buildDocPath } = await import('../../../../../blocks/canvas/ew-canvas-versions/ew-canvas-versions.js'));
+  await import('../../../../../blocks/shared/version/ew-canvas-versions.js');
+  ({ buildDocumentPath, canvasVersionAdapter } = await import('../../../../../blocks/canvas/ew-canvas-versions/canvas-version-adapter.js'));
   ({ getExtensionsBridge } = await import('../../../../../blocks/canvas/editor-utils/extensions-bridge.js'));
   ({ canvasBus } = await import('../../../../../blocks/canvas/utils/canvas-bus.js'));
   const popover = customElements.get('nx-popover').prototype;
@@ -25,6 +28,7 @@ after(() => { customElements.get('nx-popover').prototype.show = popoverShow; });
 
 async function createInstance(props = {}) {
   const inst = document.createElement('ew-canvas-versions');
+  inst.adapter = canvasVersionAdapter;
   document.body.appendChild(inst);
   await inst.updateComplete;
   Object.assign(inst, props);
@@ -98,7 +102,7 @@ describe('version image previews', () => {
     document.body.appendChild(inst);
     await inst.updateComplete;
     const sheet = new CSSStyleSheet();
-    sheet.replaceSync(await (await fetch('/blocks/canvas/ew-comparison/ew-canvas-compare.css')).text());
+    sheet.replaceSync(await (await fetch('/blocks/shared/version/ew-canvas-compare.css')).text());
     inst.shadowRoot.adoptedStyleSheets = [sheet];
     Object.assign(inst.shadowRoot.querySelector('nx-popover').style, { width: '760px', height: '320px' });
 
@@ -169,12 +173,12 @@ describe('ew-canvas-versions', () => {
   });
 
   it('appends .html to the path component when building the document path', () => {
-    expect(buildDocPath({ org: 'myorg', site: 'mysite', path: 'docs/page' })).to.equal('/myorg/mysite/docs/page.html');
+    expect(buildDocumentPath({ org: 'myorg', site: 'mysite', path: 'docs/page' })).to.equal('/myorg/mysite/docs/page.html');
   });
 
   it('returns empty string when any hash state field is missing', () => {
-    expect(buildDocPath({ org: 'myorg', site: 'mysite' })).to.equal('');
-    expect(buildDocPath(null)).to.equal('');
+    expect(buildDocumentPath({ org: 'myorg', site: 'mysite' })).to.equal('');
+    expect(buildDocumentPath(null)).to.equal('');
   });
 
   it('shows placeholder when no path is set', async () => {
@@ -290,7 +294,7 @@ describe('version comparison labels', () => {
       const compare = await comparison();
       const label = `Published (Jan 1, ${time})`;
       expect([...compare.shadowRoot.querySelectorAll('.ew-cc-chip')].map((chip) => chip.textContent))
-        .to.deep.equal(['Current', label]);
+        .to.deep.equal([label, 'Current']);
       expect(compare.shadowRoot.querySelector('nx-popover').getAttribute('aria-label'))
         .to.equal(`Compare with ${label}`);
     }
@@ -305,14 +309,74 @@ describe('version comparison labels', () => {
     await inst.handleToggleCompareSplit();
     compare = await comparison();
     expect([...compare.shadowRoot.querySelectorAll('.ew-cc-chip')].map((chip) => chip.textContent))
-      .to.deep.equal(['Current', 'Sprint 42 (Jan 1, 10:00)']);
+      .to.deep.equal(['Sprint 42 (Jan 1, 10:00)', 'Current']);
   });
 
   it('uses the date and time without an empty title for unnamed versions', async () => {
     await inst.handleCompare(new Event('click'), ver({ label: '' }));
     const compare = await comparison();
     expect([...compare.shadowRoot.querySelectorAll('.ew-cc-chip')].map((chip) => chip.textContent))
-      .to.deep.equal(['Current', 'Jan 1, 10:00']);
+      .to.deep.equal(['Jan 1, 10:00', 'Current']);
+  });
+});
+
+describe('version comparison direction', () => {
+  let inst;
+  let view;
+  let savedView;
+  let versions;
+  let savedGet;
+
+  beforeEach(async () => {
+    savedView = getExtensionsBridge().view;
+    const currentDom = new DOMParser().parseFromString('<p>Introduction</p><h2>Added chapter</h2>', 'text/html').body;
+    view = new EditorView(document.body, {
+      state: EditorState.create({
+        schema: baseSchema,
+        doc: PMDOMParser.fromSchema(baseSchema).parse(currentDom),
+      }),
+    });
+    getExtensionsBridge().view = view;
+    ({ versions } = await getNx2Api());
+    savedGet = versions.get;
+    versions.get = async () => new Response('<body><main><div><p>Introduction</p><h2>Removed chapter</h2></div></main></body>');
+    inst = await createInstance({ path: '/org/site/doc.html', _versions: [] });
+  });
+
+  afterEach(() => {
+    inst?.handleCloseCompare();
+    inst?.remove();
+    view?.destroy();
+    getExtensionsBridge().view = savedView;
+    versions.get = savedGet;
+  });
+
+  it('compares earlier content on the left against current additions on the right without edits', async () => {
+    const label = 'Last previewed';
+    const originalDoc = view.state.doc;
+    await inst.handleCompare(new Event('click'), ver({ label }));
+    await inst.updateComplete;
+    const compare = inst.shadowRoot.querySelector('ew-canvas-compare');
+    await compare.updateComplete;
+    const { previewDom } = inst._compareCtx;
+    const originalVersion = previewDom.innerHTML;
+
+    const panes = [...compare.shadowRoot.querySelectorAll('.ew-cc-pane')];
+    const earlier = panes.filter((_, i) => i % 2 === 0);
+    const current = panes.filter((_, i) => i % 2 === 1);
+    expect(earlier.map((pane) => pane.textContent).join(' '))
+      .to.include('Removed chapter').and.not.include('Added');
+    expect(current.map((pane) => pane.textContent).join(' '))
+      .to.include('Added chapter').and.not.include('Removed');
+    expect(earlier.some((pane) => pane.querySelector('del'))).to.be.true;
+    expect(current.some((pane) => pane.querySelector('ins'))).to.be.true;
+
+    expect(view.state.doc === originalDoc).to.be.true;
+    compare.shadowRoot.querySelector('.ew-cc-close-btn').click();
+    await inst.updateComplete;
+    expect(inst._compareCtx).to.be.null;
+    expect(view.state.doc === originalDoc).to.be.true;
+    expect(previewDom.innerHTML).to.equal(originalVersion);
   });
 });
 
@@ -337,7 +401,7 @@ describe('version history refresh', () => {
   let initIms;
 
   before(async () => {
-    ({ toasts } = await import(`${getNx()}/blocks/shared/toast/toast.js`));
+    ({ toasts } = await import(`${getNx2()}/blocks/shared/toast/toast.js`));
     ({ hashChange } = await import(`${getNx()}/utils/utils.js`));
     ({ initIms } = await import('../../../../../blocks/shared/utils.js'));
     await initIms();
@@ -362,6 +426,8 @@ describe('version history refresh', () => {
         return Promise.resolve(new Response('', { status: 200 }));
       }
       if (url.includes('/versionlist/refreshorg/refreshsite/')) return respond(url);
+      // Admin log (publish events) is best effort; keep it off the network.
+      if (url.includes('/log/refreshorg/refreshsite/')) return Promise.resolve(new Response('', { status: 404 }));
       return savedFetch(url, opts);
     };
   }
@@ -695,6 +761,7 @@ describe('version history refresh', () => {
     await nextFrame();
     finish(response([latest, old]));
     await refreshing;
+    await waitFor(() => inst._versions !== undefined);
     expect(inst.path).to.equal('/refreshorg/refreshsite/other.html');
     expect(inst._versions).to.deep.equal([]);
   });
@@ -894,7 +961,9 @@ describe('handleToggleCompareSplit', () => {
     await inst.updateComplete;
     const previewDom = document.createElement('div');
     const noop = () => { };
-    inst._compareCtx = { previewDom, diffDom: null, cleanup: noop, label: 'v1', entry: {} };
+    inst._compareCtx = {
+      snapshot: previewDom, previewDom, diffDom: null, cleanup: noop, label: 'v1', entry: {},
+    };
     inst._compareSplit = false;
     const fakeDiffDom = document.createElement('div');
     let buildCalls = 0;
@@ -955,5 +1024,273 @@ describe('handleToggleCompareSplit', () => {
 
     expect(inst._compareCtx.diffDom).to.be.null;
     expect(inst._compareSplit).to.be.false;
+  });
+});
+
+describe('ew-canvas-versions with another editor adapter', () => {
+  const entry = { isVersion: true, label: 'v1', date: 'Jan 1', time: '10:00', users: [] };
+  let versionsPanel;
+  let pathCallback;
+  let calls;
+
+  // A fresh adapter per test, so an overridden method never leaks into the next one.
+  function createAdapter(overrides = {}) {
+    return {
+      subscribePath(callback) { pathCallback = callback; return () => {}; },
+      canWrite: () => true,
+      subscribeCanWrite: () => () => {},
+      async loadVersion(path, { label }) {
+        calls.push(['load', path, label]);
+        return { json: label };
+      },
+      previewDom({ json }) {
+        const dom = document.createElement('div');
+        dom.textContent = `preview ${json}`;
+        return dom;
+      },
+      async buildDiff({ json }) {
+        calls.push(['diff', json]);
+        const dom = document.createElement('div');
+        dom.innerHTML = `<div><del>current</del><ins>${json}</ins></div>`;
+        return { dom, cleanup: () => {} };
+      },
+      getCompareArea: () => [],
+      async restore({ json }) {
+        calls.push(['restore', json]);
+        return json !== 'broken';
+      },
+      ...overrides,
+    };
+  }
+
+  async function openVersionsPanel(overrides) {
+    versionsPanel = document.createElement('ew-canvas-versions');
+    versionsPanel.adapter = createAdapter(overrides);
+    document.body.append(versionsPanel);
+    await versionsPanel.updateComplete;
+    Object.assign(versionsPanel, { path: '/org/site/doc.json', _versions: [entry] });
+    await versionsPanel.updateComplete;
+  }
+
+  function deferred() {
+    let resolve;
+    const promise = new Promise((done) => { resolve = done; });
+    return { promise, resolve };
+  }
+
+  beforeEach(() => { calls = []; });
+
+  afterEach(() => versionsPanel?.remove());
+
+  it('previews a version through the adapter', async () => {
+    await openVersionsPanel();
+    await versionsPanel.handlePreview(new Event('click'), entry);
+    await versionsPanel.updateComplete;
+    const compare = versionsPanel.shadowRoot.querySelector('ew-canvas-compare');
+    await compare.updateComplete;
+    expect(compare.shadowRoot.querySelector('.ew-cc-body').textContent).to.equal('preview v1');
+    expect(calls).to.deep.equal([['load', '/org/site/doc.json', 'v1']]);
+  });
+
+  it('compares a version side by side through the adapter', async () => {
+    await openVersionsPanel();
+    await versionsPanel.handlePreview(new Event('click'), entry);
+    await versionsPanel.handleToggleCompareSplit();
+    await versionsPanel.updateComplete;
+    const compare = versionsPanel.shadowRoot.querySelector('ew-canvas-compare');
+    await compare.updateComplete;
+    expect([...compare.shadowRoot.querySelectorAll('.ew-cc-pane')].map((pane) => pane.textContent))
+      .to.deep.equal(['current', 'v1']);
+    expect(calls.at(-1)).to.deep.equal(['diff', 'v1']);
+  });
+
+  it('restores the loaded version through the adapter', async () => {
+    await openVersionsPanel();
+    await versionsPanel.handlePreview(new Event('click'), entry);
+    versionsPanel.handleRestoreFromCompare();
+    await versionsPanel.handleRestoreConfirm();
+    expect(calls.at(-1)).to.deep.equal(['restore', 'v1']);
+    expect(versionsPanel._compareCtx).to.equal(null);
+  });
+
+  it('does not restore when the document changes while the version loads', async () => {
+    const load = deferred();
+    await openVersionsPanel({ loadVersion: () => load.promise });
+    versionsPanel.handleRestoreClick(entry);
+    const restoring = versionsPanel.handleRestoreConfirm();
+    pathCallback('/org/site/other.json');
+    load.resolve({ json: 'v1' });
+    await restoring;
+    expect(calls.some(([name]) => name === 'restore')).to.equal(false);
+  });
+
+  it('does not restore when the panel closes while the version loads', async () => {
+    const load = deferred();
+    await openVersionsPanel({ loadVersion: () => load.promise });
+    versionsPanel.handleRestoreClick(entry);
+    const restoring = versionsPanel.handleRestoreConfirm();
+    versionsPanel.remove();
+    load.resolve({ json: 'v1' });
+    await restoring;
+    expect(calls.some(([name]) => name === 'restore')).to.equal(false);
+  });
+
+  it('leaves the next document alone when it changes during restore', async () => {
+    const { toasts } = await import(`${getNx2()}/blocks/shared/toast/toast.js`);
+    toasts.length = 0;
+    const restore = deferred();
+    await openVersionsPanel({ restore: () => restore.promise });
+    await versionsPanel.handlePreview(new Event('click'), entry);
+    versionsPanel.handleRestoreFromCompare();
+    const restoring = versionsPanel.handleRestoreConfirm();
+    await nextFrame();
+    pathCallback('/org/site/other.json');
+    await versionsPanel.handlePreview(new Event('click'), entry);
+    const nextCompare = versionsPanel._compareCtx;
+    restore.resolve(false);
+    await restoring;
+    expect(versionsPanel._compareCtx).to.equal(nextCompare);
+    await nextFrame();
+    expect(toasts.length).to.equal(0);
+  });
+
+  it('does not open a version that finishes loading after the document changes', async () => {
+    const load = deferred();
+    await openVersionsPanel({ loadVersion: () => load.promise });
+    const opening = versionsPanel.handlePreview(new Event('click'), entry);
+    pathCallback('/org/site/other.json');
+    load.resolve({ json: 'v1' });
+    await opening;
+    expect(versionsPanel._compareCtx).to.equal(null);
+  });
+
+  it('drops a side-by-side diff that finishes after the compare closes', async () => {
+    const diff = deferred();
+    let cleaned = false;
+    await openVersionsPanel({ buildDiff: () => diff.promise });
+    await versionsPanel.handlePreview(new Event('click'), entry);
+    const toggling = versionsPanel.handleToggleCompareSplit();
+    versionsPanel.handleCloseCompare();
+    diff.resolve({ dom: document.createElement('div'), cleanup: () => { cleaned = true; } });
+    await toggling;
+    expect(versionsPanel._compareCtx).to.equal(null);
+    expect(versionsPanel._compareSplit).to.not.equal(true);
+    expect(cleaned).to.equal(true);
+  });
+
+  it('drops a side-by-side diff that finishes after the panel closes', async () => {
+    const diff = deferred();
+    let cleaned = false;
+    await openVersionsPanel({ buildDiff: () => diff.promise });
+    await versionsPanel.handlePreview(new Event('click'), entry);
+    const opened = versionsPanel._compareCtx;
+    const toggling = versionsPanel.handleToggleCompareSplit();
+    versionsPanel.remove();
+    diff.resolve({ dom: document.createElement('div'), cleanup: () => { cleaned = true; } });
+    await toggling;
+    expect(versionsPanel._compareCtx).to.equal(opened);
+    expect(versionsPanel._compareSplit).to.not.equal(true);
+    expect(cleaned).to.equal(true);
+  });
+
+  it('reports a failed restore and keeps the compare open', async () => {
+    const { toasts } = await import(`${getNx2()}/blocks/shared/toast/toast.js`);
+    toasts.length = 0;
+    await openVersionsPanel();
+    const broken = { ...entry, label: 'broken' };
+    await versionsPanel.handlePreview(new Event('click'), broken);
+    versionsPanel.handleRestoreFromCompare();
+    await versionsPanel.handleRestoreConfirm();
+    expect(calls.at(-1)).to.deep.equal(['restore', 'broken']);
+    expect(versionsPanel._compareCtx).to.not.equal(null);
+    await nextFrame();
+    expect(toasts.at(-1)?.text).to.equal('Could not restore the selected version.');
+    toasts.length = 0;
+  });
+
+  it('hides the shortcut hint when the editor has no shortcut', async () => {
+    await openVersionsPanel();
+    expect(versionsPanel.shadowRoot.querySelector('.da-hint')).to.equal(null);
+  });
+
+  it('follows the document the adapter reports', async () => {
+    await openVersionsPanel();
+    await versionsPanel.handlePreview(new Event('click'), entry);
+    pathCallback('');
+    await versionsPanel.updateComplete;
+    expect(versionsPanel.path).to.equal('');
+    expect(versionsPanel._compareCtx).to.equal(null);
+  });
+});
+
+describe('canvas version adapter', () => {
+  let trackingPluginKey;
+  let makeView;
+  const paragraph = (text) => ({ type: 'paragraph', content: [{ type: 'text', text }] });
+
+  before(async () => {
+    ({ trackingPluginKey } = await import('../../../../../blocks/canvas/editor-utils/prose-diff.js'));
+    ({ makeView } = await import('../test-helpers.js'));
+  });
+
+  afterEach(() => { getExtensionsBridge().view = null; });
+
+  it('replaces the document with the version, untracked by the diff', () => {
+    const view = makeView({ type: 'doc', content: [paragraph('current')] });
+    let dispatched;
+    const { dispatch } = view;
+    view.dispatch = (transaction) => {
+      dispatched = transaction;
+      dispatch(transaction);
+    };
+    getExtensionsBridge().view = view;
+    const version = document.createElement('div');
+    version.innerHTML = '<p>restored</p>';
+
+    expect(canvasVersionAdapter.restore(version)).to.equal(true);
+
+    expect(view.state.doc.textContent).to.equal('restored');
+    expect(dispatched.getMeta(trackingPluginKey)).to.equal(true);
+  });
+
+  it('does not restore without an editor', () => {
+    expect(canvasVersionAdapter.restore(document.createElement('div'))).to.equal(false);
+  });
+
+  it('does not compare without an editor', async () => {
+    expect(await canvasVersionAdapter.buildDiff(document.createElement('div'))).to.equal(null);
+  });
+
+  describe('compare area', () => {
+    let section;
+    let chat;
+
+    beforeEach(() => {
+      section = document.createElement('div');
+      section.innerHTML = '<ew-canvas-header></ew-canvas-header>';
+      chat = document.createElement('aside');
+      chat.className = 'panel';
+      chat.dataset.position = 'before';
+      document.body.append(section, chat);
+    });
+
+    afterEach(() => {
+      section.remove();
+      chat.remove();
+    });
+
+    it('covers the canvas section and the visible chat', () => {
+      expect(canvasVersionAdapter.getCompareArea()).to.deep.equal([section, chat]);
+    });
+
+    it('leaves out a hidden chat', () => {
+      chat.hidden = true;
+      expect(canvasVersionAdapter.getCompareArea()).to.deep.equal([section, null]);
+    });
+
+    it('covers nothing without the canvas section', () => {
+      section.remove();
+      expect(canvasVersionAdapter.getCompareArea()).to.deep.equal([]);
+    });
   });
 });

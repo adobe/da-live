@@ -4,3 +4,13 @@
   gap: var(--s2-spacing-100);
 }
 
+.link-href-row {
+  display: flex;
+  align-items: center;
+  gap: var(--s2-spacing-100);
+}
+
+.link-href-row .nx-input {
+  flex: 1;
+  min-width: 0;
+}

@@ -27,7 +27,7 @@ const { getImageDocumentVersion } = await import(`${getNx2()}/public/utils/quick
  *
  * `mirroringFromIframe` marks the dispatch as iframe-originated for the (synchronous)
  * selection-tracking hook, so it doesn't scroll the iframe back to where the user
- * already is. Kept separate from `suppressRerender`, which block edit also holds.
+ * already is.
  */
 export function dispatchMirror(view, tr, ctx) {
   ctx.suppressRerender = true;
@@ -284,6 +284,12 @@ function unwrapDiffViews(root) {
     wrapTablesInWrappers(container);
     container.replaceWith(...container.childNodes);
   });
+}
+
+export function getPreviewHTML(view, options) {
+  const editorClone = view.dom.cloneNode(true);
+  unwrapDiffViews(editorClone);
+  return prose2aem(editorClone, true, false, options);
 }
 
 export function getInstrumentedHTML(view, options) {
@@ -604,16 +610,17 @@ export async function fetchWysiwygCookie({ org, repo, token, branch = 'main' }) 
   if (!org || !repo || !token) {
     throw new Error('fetchWysiwygCookie: org, repo, and token required');
   }
+  // getPreviewOrigin validates org/repo/branch, so both URLs stay on their intended hosts.
   const previewUrl = `${getPreviewOrigin(org, repo, branch)}/gimme_cookie`;
   const contentUrl = `${DA_CONTENT}/${org}/${repo}/.gimme_cookie`;
 
-  const previewResp = await daFetch(previewUrl, { method: 'GET', credentials: 'include', headers: { Authorization: `Bearer ${token}` } });
+  const previewResp = await daFetch(previewUrl, { method: 'GET', credentials: 'include', redirect: 'error', headers: { Authorization: `Bearer ${token}` } });
   if (!previewResp.ok) {
     throw new Error(`gimme_cookie preview failed: status ${previewResp.status}`);
   }
 
   try {
-    const contentResp = await fetch(contentUrl, { method: 'GET', credentials: 'include', headers: { Authorization: `Bearer ${token}` } });
+    const contentResp = await fetch(contentUrl, { method: 'GET', credentials: 'include', redirect: 'error', headers: { Authorization: `Bearer ${token}` } });
     if (!contentResp.ok) {
       // eslint-disable-next-line no-console
       console.warn('[canvas:wysiwyg] content gimme_cookie non-ok (non-fatal)', contentResp.status);

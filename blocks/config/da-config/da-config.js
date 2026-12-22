@@ -4,6 +4,8 @@
 
 import { LitElement, html, nothing } from 'da-lit';
 import { getNx, getNx2 } from '../../../scripts/utils.js';
+import { canEditOrgConfig, canEditSiteConfig, getSiteConfigReadState } from '../../shared/config-access.js';
+import { canEditSource } from '../../shared/source-access.js';
 import getSheet from '../../shared/sheet.js';
 import {
   ORG, SITE, tabsForScope, resolveSelection, tabFromUrl, urlWithTab, rememberSection,
@@ -54,7 +56,10 @@ class DaConfig extends LitElement {
     _status: { state: true },
     _httpStatus: { state: true },
     _configs: { state: true },
+    _scopes: { state: true },
     _sites: { state: true },
+    _siteNames: { state: true },
+    _siteErrors: { state: true },
     _sectionId: { state: true },
     _partId: { state: true },
     _file: { state: true },
@@ -79,7 +84,12 @@ class DaConfig extends LitElement {
     this._status = null;
     this._httpStatus = null;
     this._configs = { org: null, site: null };
+    this._scopes = {};
     this._sites = [];
+    this._siteNames = [];
+    this._siteErrors = [];
+    this._siteCheckQueue = [];
+    this._activeSiteChecks = 0;
     this._sectionId = tabFromUrl(window.location.href);
     this._partId = null;
     this._file = null;
@@ -106,6 +116,7 @@ class DaConfig extends LitElement {
   }
 
   disconnectedCallback() {
+    this._cancelSiteChecks();
     super.disconnectedCallback();
     window.removeEventListener('beforeunload', this._onBeforeUnload);
     window.removeEventListener('popstate', this._onPopState);
@@ -174,26 +185,83 @@ class DaConfig extends LitElement {
 
   async _load() {
     const { org, site } = this;
+    this._cancelSiteChecks();
     if (!org) {
       this._status = null;
       this._configs = { org: null, site: null };
       return;
     }
     this._status = 'loading';
-    const result = await loadConfigs(org, site);
+    this._readOnly = true;
+    this._accessScope = null;
+    const load = {};
+    this._loadingScope = load;
+    const [result, writable] = await Promise.all([
+      loadConfigs(org, site),
+      site ? canEditSiteConfig(org, site) : canEditOrgConfig(org),
+    ]);
     // The route changed while this load was in flight.
-    if (this.org !== org || this.site !== site) return;
+    if (this.org !== org || this.site !== site || this._loadingScope !== load) return;
     this._status = result.status;
     this._httpStatus = result.httpStatus ?? null;
     this._configs = { org: result.org, site: result.site };
+    this._scopes = result.scopes;
+    this._readOnly = !writable;
+    this._accessScope = `${org}/${site ?? ''}`;
+    this._loadSiteOptions();
   }
 
   async _loadSites() {
     const { org } = this;
+    const load = {};
+    this._listingSites = load;
+    this._cancelSiteChecks();
     this._sites = [];
+    this._siteNames = [];
+    this._siteErrors = [];
     if (!org) return;
     const sites = await listSites(org);
-    if (this.org === org) this._sites = sites;
+    if (this.org !== org || this._listingSites !== load) return;
+    this._sites = sites;
+    this._loadSiteOptions();
+  }
+
+  async _loadSiteOptions() {
+    const { org, site } = this;
+    if (!this.isConnected || !org || this._accessScope !== `${org}/${site ?? ''}`) return;
+    this._cancelSiteChecks();
+    const load = {};
+    this._loadingSiteOptions = load;
+    // Listing omits some Helix 6 sites. Retain readable sites opened in this org.
+    const candidates = siteNames(
+      [...this._sites, ...this._siteNames, ...(site ? [site] : [])],
+      this._configs.org?.permissions?.data ?? [],
+    );
+    const checks = candidates.map((name) => new Promise((resolve) => {
+      this._siteCheckQueue.push({ org, name, resolve });
+    }));
+    this._drainSiteChecks();
+    const states = await Promise.all(checks);
+    if (this.org !== org || this.site !== site || this._loadingSiteOptions !== load) return;
+    this._siteErrors = candidates.filter((name, index) => states[index] === 'error');
+    this._siteNames = candidates.filter((name, index) => states[index] === 'allowed'
+      || (states[index] === 'error' && this._siteNames.includes(name)));
+  }
+
+  _cancelSiteChecks() {
+    this._loadingSiteOptions = null;
+    this._siteCheckQueue.splice(0).forEach(({ resolve }) => resolve(null));
+  }
+
+  _drainSiteChecks() {
+    while (this._activeSiteChecks < 4 && this._siteCheckQueue.length) {
+      const { org, name, resolve } = this._siteCheckQueue.shift();
+      this._activeSiteChecks += 1;
+      getSiteConfigReadState(org, name).then(resolve).finally(() => {
+        this._activeSiteChecks -= 1;
+        this._drainSiteChecks();
+      });
+    }
   }
 
   get _fileKey() {
@@ -206,8 +274,15 @@ class DaConfig extends LitElement {
     const { org, site } = this;
     const { store } = this._selection.section;
     this._file = { status: 'loading' };
+    const load = {};
+    this._loadingFile = load;
     const file = await readFile(store, { org, site, siteConfig: this._configs.site });
-    if (this._fileFor === key) this._file = file;
+    const path = file.path ?? (file.status === 'unregistered' ? store.paths[0] : null);
+    const canEdit = path && ['ok', 'unregistered'].includes(file.status)
+      ? await canEditSource(org, site, path) : false;
+    if (this._fileFor === key && this._loadingFile === load) {
+      this._file = { ...file, canEdit };
+    }
   }
 
   get _atSite() {
@@ -239,6 +314,7 @@ class DaConfig extends LitElement {
   }
 
   get _needsSetup() {
+    if (this._atSite && !['ok', 'missing'].includes(this._scopes.org)) return false;
     return needsSetup(this._ctx, { configs: this._configs, atSite: this._atSite });
   }
 
@@ -246,15 +322,21 @@ class DaConfig extends LitElement {
     return this._ctx.panel.setup?.url(this.org, this.site);
   }
 
-  // Editing is off while saving and after the server denied a save.
-  get _locked() {
-    return this._readOnly || this._busy;
+  get _panelReadOnly() {
+    return inFile(this._ctx.store) ? !this._file?.canEdit : this._readOnly;
   }
 
-  // Like da-permissions: listed sites plus any site the org's permissions rules mention,
-  // since the listing can come back empty (e.g. stage DA).
-  get _siteNames() {
-    return siteNames(this._sites, this._configs.org?.permissions?.data ?? []);
+  get _locked() {
+    return this._status !== 'ok' || this._accessScope !== `${this.org}/${this.site ?? ''}`
+      || this._panelReadOnly || this._busy;
+  }
+
+  get _setupLocked() {
+    const file = this._file;
+    return this._readOnly || this._busy || this._status !== 'ok'
+      || this._accessScope !== `${this.org}/${this.site ?? ''}`
+      || !file || !['ok', 'unregistered'].includes(file.status)
+      || ((file.missing || file.status === 'unregistered') && !file.canEdit);
   }
 
   _resetScope() {
@@ -262,7 +344,8 @@ class DaConfig extends LitElement {
     this._query = '';
     this._confirm = null;
     this._importing = false;
-    this._readOnly = false;
+    this._readOnly = true;
+    this._accessScope = null;
     this._busy = false;
   }
 
@@ -340,10 +423,12 @@ class DaConfig extends LitElement {
   }
 
   _onEdit(key, value) {
+    if (this._locked) return;
     this._edits = { ...this._edits, [key]: value };
   }
 
   _onRowAdd(row = {}) {
+    if (this._locked) return;
     if (this._ctx.panel.folderPicker) {
       this._openFolderPicker(null, row);
       return;
@@ -352,6 +437,7 @@ class DaConfig extends LitElement {
   }
 
   _onRowEdit(index) {
+    if (this._locked) return;
     if (this._ctx.panel.folderPicker) {
       const { rows } = this._edit.list;
       this._openFolderPicker(index, rows[index]);
@@ -377,7 +463,7 @@ class DaConfig extends LitElement {
   }
 
   _onFolderSelected({ detail }) {
-    if (!this._picker) return;
+    if (this._locked || !this._picker) return;
     const { index } = this._picker;
     const { rows } = this._edit.list;
     const row = this._ctx.panel.folderPicker.rowFor(detail.path, detail.target);
@@ -390,23 +476,29 @@ class DaConfig extends LitElement {
 
   // Asks first, like deleting in the canvas outline; the row goes on Delete (and is saved on Save).
   async _onRowRemove(index, name) {
+    if (this._locked) return;
+    const key = panelKey(this._ctx);
     await import('../../shared/da-confirm-dialog/da-confirm-dialog.js');
+    if (this._locked || key !== panelKey(this._ctx)) return;
     this._deleting = { index, name };
   }
 
   _onDeleteConfirm() {
+    if (this._locked || !this._deleting) return;
     const { index } = this._deleting;
     this._deleting = null;
     this._rows = this._edit.list.rows.filter((_, i) => i !== index);
   }
 
   _onDraftChange(key, value) {
+    if (this._locked) return;
     this._draft = { ...this._draft, row: { ...this._draft.row, [key]: value } };
   }
 
   // Applies the dialog to the pending rows, or keeps it open and shows errors. A search the
   // row no longer matches is cleared so the change stays visible.
   _onDraftApply() {
+    if (this._locked || !this._draft) return;
     const { rows } = this._edit.list;
     const draft = { ...this._draft, row: cleanRow(this._draft.row) };
     if (Object.keys(rowErrors(this._ctx.panel, rows, draft)).length) {
@@ -421,7 +513,10 @@ class DaConfig extends LitElement {
   }
 
   async _onImportOpen() {
+    if (this._locked || this._edit?.dirty) return;
+    const key = this._fileFor;
     await import('../blocks-import/dialog.js');
+    if (this._locked || key !== this._fileFor) return;
     this._importing = true;
   }
 
@@ -434,8 +529,10 @@ class DaConfig extends LitElement {
 
   // Runs a write with editing locked. Resolves to the result when it succeeded for the route it
   // started on; a denied write switches to read-only, any other failure shows `failed(result)`.
-  async _write(write, failed) {
+  async _write(write, failed, { setup = false } = {}) {
+    if (setup ? this._setupLocked : this._locked) return null;
     const { org, site } = this;
+    const fileKey = this._fileFor;
     this._busy = true;
     let result;
     try {
@@ -447,22 +544,27 @@ class DaConfig extends LitElement {
     if (this.org !== org || this.site !== site) return null;
     this._busy = false;
     if (result.ok) return result;
-    if (isDenied(result)) this._readOnly = true;
-    else toast(failed(result), 'error');
+    if (isDenied(result)) {
+      if (fileKey && !setup) {
+        if (this._fileFor === fileKey) this._file = { ...this._file, canEdit: false };
+      } else this._readOnly = true;
+    } else toast(failed(result), 'error');
     return null;
   }
 
   async _onSetupLibrary() {
+    if (this._setupLocked) return;
     const { store } = this._ctx;
     const existingPath = this._file?.status === 'ok' ? this._file.path : null;
     const setup = (org, site) => setupLibrary(org, site, { ...store, existingPath });
-    const done = await this._write(setup, SHELL.setupLibraryFailed);
+    const done = await this._write(setup, SHELL.setupLibraryFailed, { setup: true });
     if (done) this._load();
   }
 
   // The result belongs to the file and panel it was started from: if the user moved on while it
   // was saving, the file shown now and its edits are left alone.
   async _save() {
+    if (this._locked) return;
     const ctx = this._ctx;
     const fileKey = this._fileFor;
     const startedOn = panelKey(ctx);
@@ -487,7 +589,8 @@ class DaConfig extends LitElement {
     const opts = {
       org: this.org,
       site: this.site,
-      locked: this._locked || !!this._edit?.dirty,
+      locked: this._setupLocked || !!this._edit?.dirty,
+      canConfigure: !this._readOnly,
       onSetup: () => this._onSetupLibrary(),
     };
     return store.type === 'library'
@@ -498,9 +601,12 @@ class DaConfig extends LitElement {
   _renderSettings({ panel }, edit) {
     if (this._needsSetup) {
       const onCheck = () => this._load();
-      return renderSetup(panel.setup, { setupUrl: this._setupUrl, onCheck });
+      return renderSetup(panel.setup, { setupUrl: this._setupUrl, onCheck, locked: this._locked });
     }
-    return renderSettings(edit.states, {
+    const inheritedUnavailable = this._atSite && this._ctx.store.inherit
+      && !['ok', 'missing'].includes(this._scopes.org);
+    const states = edit.states.map((state) => ({ ...state, inheritedUnavailable }));
+    return renderSettings(states, {
       disabled: this._locked,
       onChange: (key, value) => this._onEdit(key, value),
       onReset: (key) => this._onEdit(key, ''),
@@ -508,7 +614,7 @@ class DaConfig extends LitElement {
   }
 
   _renderImport(list) {
-    if (!this._importing) return nothing;
+    if (!this._importing || this._locked) return nothing;
     return renderImportDialog({
       org: this.org,
       site: this.site,
@@ -520,7 +626,7 @@ class DaConfig extends LitElement {
   }
 
   _renderDraft(panel, list) {
-    if (!this._draft) return nothing;
+    if (!this._draft || this._locked) return nothing;
     const errors = rowErrors(panel, list.rows, this._draft);
     return renderRowDialog(panel, this._draft, errors, {
       onChange: (key, value) => this._onDraftChange(key, value),
@@ -535,7 +641,8 @@ class DaConfig extends LitElement {
       org: this.org,
       site: this.site,
       disabled: this._locked,
-      actions: panel.importable ? renderImportButton(list.dirty, onImport) : nothing,
+      actions: panel.importable && !this._locked
+        ? renderImportButton(list.dirty, onImport) : nothing,
       onAdd: () => this._onRowAdd(),
       onEdit: (index) => this._onRowEdit(index),
       onRemove: (index, name) => this._onRowRemove(index, name),
@@ -545,7 +652,7 @@ class DaConfig extends LitElement {
     };
     return html`
       ${renderRows(panel, list, handlers)}
-      ${this._picker ? html`
+      ${this._picker && !this._locked ? html`
         <da-config-folder-picker
           .org=${this.org}
           .initialPath=${this._picker.initialPath}
@@ -556,7 +663,7 @@ class DaConfig extends LitElement {
         </da-config-folder-picker>` : nothing}
       ${this._renderImport(list)}
       ${this._renderDraft(panel, list)}
-      ${this._deleting ? renderDeleteConfirm(panel.noun, this._deleting.name, {
+      ${this._deleting && !this._locked ? renderDeleteConfirm(panel.noun, this._deleting.name, {
     onDelete: () => this._onDeleteConfirm(),
     onCancel: () => { this._deleting = null; },
   }) : nothing}`;
@@ -567,8 +674,10 @@ class DaConfig extends LitElement {
     return renderIntro(ctx.panel, {
       notes,
       docs: ctx.section.docs,
-      inheritance: inheritanceText(ctx, this._atSite),
-      readOnly: this._readOnly,
+      inheritance: this._atSite && !['ok', 'missing'].includes(this._scopes.org)
+        && ctx.store.type === 'config' && ctx.store.inherit
+        ? SHELL.orgUnavailable : inheritanceText(ctx, this._atSite),
+      readOnly: this._panelReadOnly && (!inFile(ctx.store) || this._file?.status === 'ok'),
     });
   }
 
@@ -588,6 +697,7 @@ class DaConfig extends LitElement {
     const edit = this._edit;
     const saveBar = {
       busy: this._busy,
+      locked: this._locked,
       onDiscard: () => this._clearEdits(),
       onSave: () => this._save(),
     };
@@ -632,8 +742,10 @@ class DaConfig extends LitElement {
     }
     const header = {
       siteNames: this._siteNames,
+      siteErrors: this._siteErrors,
       site: this.site,
       onScopeChange: (e) => this._onScopeChange(e),
+      onRetrySites: () => this._loadSiteOptions(),
     };
     return html`
       <div class="config-shell">

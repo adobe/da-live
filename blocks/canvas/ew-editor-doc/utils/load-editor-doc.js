@@ -15,10 +15,14 @@ export function sessionErrorFromResponse(resp) {
   return { ok: false, error: `Could not load the document (${status})${reason}` };
 }
 
+// Legacy DA sends x-da-id, the Helix 6 source API x-doc-id. The Helix 6 ID is an uppercase
+// ULID; it is lowercased because the source API rejects folder paths with uppercase letters.
+const docIdOf = (resp) => resp?.headers?.get?.('x-da-id')
+  ?? resp?.headers?.get?.('x-doc-id')?.toLowerCase() ?? null;
+
 export function sessionFromResponse(resp, token) {
   const permissions = resp.permissions || ['read'];
-  const docId = resp.headers?.get?.('x-da-id') ?? null;
-  return { ok: true, token, permissions, docId };
+  return { ok: true, token, permissions, docId: docIdOf(resp) };
 }
 
 // takes the ctx rather than a url, so the sign-in check runs before the store lookup needs a token
@@ -31,7 +35,7 @@ export async function resolveEditorDocSession(ctx) {
 
   let sourceUrl;
   try {
-    sourceUrl = await buildSourceUrl(ctx?.path);
+    sourceUrl = await buildSourceUrl(ctx?.path, ctx);
   } catch {
     return { ok: false, error: 'Could not reach the content store' };
   }
@@ -53,11 +57,23 @@ export async function resolveEditorDocSession(ctx) {
 // must come from the save response: the not-found session's permissions were
 // defaulted to read (a HEAD 404 carries no grant), so reusing them would drop
 // the author into a read-only editor on a document they just created.
-export function createdDocSession(notFoundSession, createResp) {
+export function createdDocSession(notFoundSession, createResp, docId = null) {
   return {
     ok: true,
     token: notFoundSession.token,
     permissions: createResp?.permissions || ['read'],
     sourceUrl: notFoundSession.sourceUrl,
+    docId,
   };
+}
+
+// A Helix 6 save answers without the document ID, so a HEAD reads it.
+export async function createdDocId(sourceUrl, createResp) {
+  const fromCreate = docIdOf(createResp);
+  if (fromCreate) return fromCreate;
+  try {
+    return docIdOf(await checkDoc(sourceUrl));
+  } catch {
+    return null;
+  }
 }

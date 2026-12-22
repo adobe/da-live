@@ -1,4 +1,5 @@
 import { fetchDaConfigs, getFirstSheet } from './utils.js';
+import { getSiteOrigin, isValidSiteIdentifier } from './site-origin.js';
 
 /** The hostname form used by both the preview proxy and AEM delivery hosts. */
 export function normalizeBranch(branch = 'main') {
@@ -10,11 +11,24 @@ export function getPreviewOrigin(org, repo, branch = 'main') {
   const domain = hostname.endsWith('aem.page') || hostname.endsWith('localhost')
     ? 'stage-preview.da.live'
     : 'preview.da.live';
-  return `https://${normalizeBranch(branch)}--${repo}--${org}.${domain}`;
+  return getSiteOrigin({ org, site: repo, ref: normalizeBranch(branch), domain });
+}
+
+// a media bus src ("./media_123.png") only resolves where the page is served, so it is rewritten
+// to the doc's preview origin for display; node attrs and the saved document keep the relative
+// path. getPreviewOrigin matches the origin fetchWysiwygCookie logs into, unlike getLivePreviewUrl.
+export function getRenderableSrc(src, context) {
+  if (!src || !src.startsWith('./media_')) return null;
+  const { org, repo } = context ?? {};
+  if (!org || !repo) return null;
+  return `${getPreviewOrigin(org, repo)}/${src.slice(2)}`;
 }
 
 export async function fetchWysiwygBranch({ org, site, path }) {
   if (!org || !site) return 'main';
+  if (!isValidSiteIdentifier(org) || !isValidSiteIdentifier(site)) {
+    throw new Error('Invalid site context');
+  }
   const branchParam = new URLSearchParams(window.location.search).get('ref');
   if (branchParam && branchParam !== 'local') return normalizeBranch(branchParam);
 

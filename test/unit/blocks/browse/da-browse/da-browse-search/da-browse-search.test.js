@@ -77,6 +77,19 @@ describe('browse-owned search combobox', () => {
     expect(changes.firstCall.args[0].composed).to.be.true;
   });
 
+  it('renders filenames without extensions while preserving dots, folders, and file identity', async () => {
+    snapshot.items.push({ path: '/o/r/plan.v2.svg', name: 'plan.v2', ext: 'svg' });
+    await open();
+    const labels = [...field.shadowRoot.querySelectorAll('.search-option-label')]
+      .map((label) => label.textContent);
+    expect(labels).to.deep.equal(['plan', 'plan', 'plans', 'plan.v2', 'Search this folder and subfolders']);
+    expect(field._suggestions.slice(0, -1).map((option) => option.value))
+      .to.deep.equal(snapshot.items.map((item) => item.path));
+    field._suggestions.slice(0, -1).forEach((option, index) => {
+      expect(option.item).to.equal(snapshot.items[index]);
+    });
+  });
+
   it('resets selection immediately on typing and removes options that no longer match', async () => {
     await open();
     key('ArrowDown');
@@ -88,7 +101,7 @@ describe('browse-owned search combobox', () => {
     await field.refreshSuggestions();
     await field.updateComplete;
     expect(input.hasAttribute('aria-activedescendant')).to.be.false;
-    expect(field._suggestions.map((option) => option.label)).to.deep.equal(['plan.json', 'Search this folder and subfolders']);
+    expect(field._suggestions.map((option) => option.label)).to.deep.equal(['plan', 'Search this folder and subfolders']);
   });
 
   it('loads missing pages once across drafts without changing visible rows or reading documents', async () => {
@@ -119,7 +132,7 @@ describe('browse-owned search combobox', () => {
     field.value = 'late';
     await field.updateComplete;
     await field.refreshSuggestions();
-    expect(field._suggestions[0].label).to.equal('late.html');
+    expect(field._suggestions[0].label).to.equal('late');
     expect(snapshot.items).to.equal(original);
     expect(snapshot.items[0].isChecked).to.be.true;
     expect(snapshot.continuationToken).to.equal('one');

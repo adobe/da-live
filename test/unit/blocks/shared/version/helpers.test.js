@@ -1,6 +1,8 @@
 import { expect } from '@esm-bundle/chai';
 import { formatDate } from '../../../../../blocks/shared/utils.js';
-import { formatVersions, buildDisplayItems, entryKey, formatUser } from '../../../../../blocks/shared/version/helpers.js';
+import {
+  formatVersions, buildDisplayItems, entryKey, formatUser, toAemPath, formatLogEvents,
+} from '../../../../../blocks/shared/version/helpers.js';
 
 const TIME_OPTS = { hour: 'numeric', minute: '2-digit' };
 const DATE_OPTS = { year: 'numeric', month: 'short', day: 'numeric' };
@@ -311,5 +313,41 @@ describe('buildDisplayItems', () => {
     const v2 = ver();
     const result = buildDisplayItems([v1, v2]);
     expect(result).to.deep.equal([v1, v2]);
+  });
+});
+
+describe('toAemPath', () => {
+  it('maps DA doc paths to admin web paths', () => {
+    expect(toAemPath('/org/site/a/b.html')).to.equal('/a/b');
+    expect(toAemPath('/org/site/index.html')).to.equal('/');
+    expect(toAemPath('/org/site/a/index.html')).to.equal('/a/');
+    expect(toAemPath('/org/site/data.json')).to.equal('/data.json');
+  });
+});
+
+describe('formatLogEvents', () => {
+  const log = (overrides) => ({ path: '/a', user: 'u@x.com', timestamp: 1000, ...overrides });
+
+  it('keeps preview/publish lifecycle events for the doc and labels them', () => {
+    const events = formatLogEvents([
+      log({ route: 'preview', method: 'POST' }),
+      log({ route: 'preview', method: 'DELETE' }),
+      log({ route: 'live', method: 'POST' }),
+      log({ route: 'live', method: 'DELETE', timestamp: '2024-01-01T00:00:00.000Z' }),
+    ], '/org/site/a.html');
+    expect(events.map((e) => e.action)).to.deep.equal(['Previewed', 'Unpreviewed', 'Published', 'Unpublished']);
+    expect(events[3].timestamp).to.equal(Date.parse('2024-01-01T00:00:00.000Z'));
+    expect(events[0].users).to.deep.equal([{ email: 'u@x.com' }]);
+  });
+
+  it('drops other paths, other routes, and failed requests; matches bulk paths', () => {
+    const events = formatLogEvents([
+      log({ route: 'live', method: 'DELETE', path: '/b' }),
+      log({ route: 'code', method: 'POST' }),
+      log({ route: 'live', method: 'DELETE', status: 404 }),
+      log({ route: 'live', method: 'POST', path: undefined, paths: ['/b', '/a'] }),
+    ], '/org/site/a.html');
+    expect(events).to.have.lengthOf(1);
+    expect(events[0].action).to.equal('Published');
   });
 });

@@ -38,4 +38,16 @@ describe('browse/shared getEditPath', () => {
     });
     expect(result).to.equal('/media#/adobe/geometrixx/image.png');
   });
+
+  it('Opens json in the form editor when it is the configured editor', () => {
+    const path = '/adobe/geometrixx/forms/product.json';
+    expect(getEditPath({ path, ext: 'json', editor: '/form#' }))
+      .to.equal('/form#/adobe/geometrixx/forms/product');
+  });
+
+  it('Keeps json in the sheet editor with another editor', () => {
+    const path = '/adobe/geometrixx/data/product.json';
+    expect(getEditPath({ path, ext: 'json', editor: '/canvas#' }))
+      .to.equal('/sheet#/adobe/geometrixx/data/product');
+  });
 });

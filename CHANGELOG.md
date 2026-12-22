@@ -1,3 +1,217 @@
+# [1.55.0](https://github.com/adobe/da-live/compare/v1.54.0...v1.55.0) (2026-12-22)
+
+
+### Features
+
+* pass the user's IMS org to plugins in the SDK init payload ([#1877](https://github.com/adobe/da-live/issues/1877)) ([72d9597](https://github.com/adobe/da-live/commit/72d959775faaa271ba5cbcffe4e08397657f8ead)), closes [#1850](https://github.com/adobe/da-live/issues/1850)
+
+# [1.54.0](https://github.com/adobe/da-live/compare/v1.53.0...v1.54.0) (2026-12-21)
+
+
+### Bug Fixes
+
+* **ew:** copy current row layout when adding new rows & allow new rows via tab from single cell rows ([#1495](https://github.com/adobe/da-live/issues/1495)) ([38ed070](https://github.com/adobe/da-live/commit/38ed070106e70410d8629939eaed06b2b0e25638))
+
+
+### Features
+
+* **sheet:** add opt-in rich text editing for cells ([#1879](https://github.com/adobe/da-live/issues/1879)) ([27422c8](https://github.com/adobe/da-live/commit/27422c8a276475bcf3b0972cc687b29d5cc3b948))
+
+# [1.53.0](https://github.com/adobe/da-live/compare/v1.52.1...v1.53.0) (2026-12-18)
+
+
+### Features
+
+* browse the content tree from the EW link dialog ([#1882](https://github.com/adobe/da-live/issues/1882)) ([b211cce](https://github.com/adobe/da-live/commit/b211cce0ebf58aba9e4d58d4dde9e0c965cdbc0b))
+
+## [1.52.1](https://github.com/adobe/da-live/compare/v1.52.0...v1.52.1) (2026-12-18)
+
+
+### Bug Fixes
+
+* correct comparison order ([#1796](https://github.com/adobe/da-live/issues/1796)) ([83776f5](https://github.com/adobe/da-live/commit/83776f5e854bd37b8d42f67d0094f002b3b724da))
+
+# [1.52.0](https://github.com/adobe/da-live/compare/v1.51.1...v1.52.0) (2026-12-18)
+
+
+### Bug Fixes
+
+* remove edit block toolbar action and unused modal ([#1648](https://github.com/adobe/da-live/issues/1648)) ([2e9757f](https://github.com/adobe/da-live/commit/2e9757f7180a5e7eb0f2cd35c13e7df3b2b7b056))
+
+
+### Features
+
+* **canvas:** load quick edit from the canvas da-nx branch ([#1907](https://github.com/adobe/da-live/issues/1907)) ([e07cefd](https://github.com/adobe/da-live/commit/e07cefd0d911b4d58c48ff76368be520ca4dabf8))
+* open configured block editor extensions from toolbar ([#1838](https://github.com/adobe/da-live/issues/1838)) ([df35654](https://github.com/adobe/da-live/commit/df3565487db7a50784193eb9c709e2c53ce311e2))
+
+## [1.51.1](https://github.com/adobe/da-live/compare/v1.51.0...v1.51.1) (2026-12-17)
+
+
+### Bug Fixes
+
+* share the version history panel across editors and show its error toasts ([#1869](https://github.com/adobe/da-live/issues/1869)) ([4c1ea29](https://github.com/adobe/da-live/commit/4c1ea2903274c1893a3ec7dd347d18c34dd92838))
+
+# [1.51.0](https://github.com/adobe/da-live/compare/v1.50.2...v1.51.0) (2026-12-17)
+
+
+### Features
+
+* **canvas:** add device viewport switching ([#1836](https://github.com/adobe/da-live/issues/1836)) ([d787132](https://github.com/adobe/da-live/commit/d787132094a7b968a9ab84e7d34f7d74132498e6)), closes [#1129](https://github.com/adobe/da-live/issues/1129)
+
+## [1.50.2](https://github.com/adobe/da-live/compare/v1.50.1...v1.50.2) (2026-12-17)
+
+
+### Bug Fixes
+
+* **canvas:** match editor and live list items ([#1902](https://github.com/adobe/da-live/issues/1902)) ([727cbc5](https://github.com/adobe/da-live/commit/727cbc5ef89977a7f24733b47d82b2a656707d6a))
+
+## [1.50.1](https://github.com/adobe/da-live/compare/v1.50.0...v1.50.1) (2026-12-17)
+
+
+### Bug Fixes
+
+* open configuration and permissions apps in read-only or edit mode based on user access ([#1904](https://github.com/adobe/da-live/issues/1904)) ([faf22cd](https://github.com/adobe/da-live/commit/faf22cdf6908f7957fde589e7ab9d5333bc2bab2))
+
+# [1.50.0](https://github.com/adobe/da-live/compare/v1.49.2...v1.50.0) (2026-12-16)
+
+
+### Features
+
+* show preview/publish/unpublish events in document history ([#1900](https://github.com/adobe/da-live/issues/1900)) ([b93915f](https://github.com/adobe/da-live/commit/b93915f3551d991b40d473735edbcb95f9ff55c7)), closes [#1899](https://github.com/adobe/da-live/issues/1899)
+
+## [1.49.2](https://github.com/adobe/da-live/compare/v1.49.1...v1.49.2) (2026-12-16)
+
+
+### Bug Fixes
+
+* share one config request between da-live and nx2 ([#1897](https://github.com/adobe/da-live/issues/1897)) ([85b534b](https://github.com/adobe/da-live/commit/85b534b95aa2f36279d5dca944e834c1063fc495))
+
+## [1.49.1](https://github.com/adobe/da-live/compare/v1.49.0...v1.49.1) (2026-12-16)
+
+
+### Performance Improvements
+
+* **form:** read only the schema an existing document names ([#1898](https://github.com/adobe/da-live/issues/1898)) ([58c413c](https://github.com/adobe/da-live/commit/58c413cacd61581c02e55f0143e204409509a642))
+
+# [1.49.0](https://github.com/adobe/da-live/compare/v1.48.0...v1.49.0) (2026-12-15)
+
+
+### Features
+
+* **canvas:** support comments on Helix 6 sites ([#1891](https://github.com/adobe/da-live/issues/1891)) ([699a287](https://github.com/adobe/da-live/commit/699a287fe9ffe89434f535f23aaaf64e62e17fb6))
+
+# [1.48.0](https://github.com/adobe/da-live/compare/v1.47.0...v1.48.0) (2026-12-15)
+
+
+### Features
+
+* **sc:** add Helix 6 asset support for structured content ([#1885](https://github.com/adobe/da-live/issues/1885)) ([5eab8d0](https://github.com/adobe/da-live/commit/5eab8d0dd07f36ecda3e0ddf82f7f5b7088e32aa))
+
+# [1.47.0](https://github.com/adobe/da-live/compare/v1.46.4...v1.47.0) (2026-12-14)
+
+
+### Features
+
+* redesign the asset picker widget ([#1855](https://github.com/adobe/da-live/issues/1855)) ([62b0d24](https://github.com/adobe/da-live/commit/62b0d24cab40e0b2120cb2a367bd988a5be4f2a7))
+
+## [1.46.4](https://github.com/adobe/da-live/compare/v1.46.3...v1.46.4) (2026-12-14)
+
+
+### Bug Fixes
+
+* wait for the preview origin before requesting asset previews ([#1856](https://github.com/adobe/da-live/issues/1856)) ([7f586c5](https://github.com/adobe/da-live/commit/7f586c5ac0ea9da36d326a202ae54273d934165c))
+
+## [1.46.3](https://github.com/adobe/da-live/compare/v1.46.2...v1.46.3) (2026-12-11)
+
+
+### Bug Fixes
+
+* **edit:** skip enforced preflight for sheets and configs ([#1876](https://github.com/adobe/da-live/issues/1876)) ([ed5e062](https://github.com/adobe/da-live/commit/ed5e0626dcbed3852ab3cd73081f0f4c69e9142b))
+
+## [1.46.2](https://github.com/adobe/da-live/compare/v1.46.1...v1.46.2) (2026-12-11)
+
+
+### Bug Fixes
+
+* **preview:** validate site origin parts in one shared module ([#1862](https://github.com/adobe/da-live/issues/1862)) ([4a7fd6c](https://github.com/adobe/da-live/commit/4a7fd6c855803306ca7d60662115653a2088424f))
+
+## [1.46.1](https://github.com/adobe/da-live/compare/v1.46.0...v1.46.1) (2026-12-11)
+
+
+### Bug Fixes
+
+* **canvas:** refresh the assets rail brief when content changed since it rendered ([#1872](https://github.com/adobe/da-live/issues/1872)) ([ef175a6](https://github.com/adobe/da-live/commit/ef175a631c1fcaad2b94b01e24a026683289d2cb))
+
+# [1.46.0](https://github.com/adobe/da-live/compare/v1.45.1...v1.46.0) (2026-12-11)
+
+
+### Features
+
+* **canvas:** send content advisor brief from the AEM assets pickers ([#1864](https://github.com/adobe/da-live/issues/1864)) ([8c573a2](https://github.com/adobe/da-live/commit/8c573a2a821b9955389aa12567c767c437d4be6f))
+
+## [1.45.1](https://github.com/adobe/da-live/compare/v1.45.0...v1.45.1) (2026-12-10)
+
+
+### Bug Fixes
+
+* **form:** link the new schema editor from the form editor ([#1861](https://github.com/adobe/da-live/issues/1861)) ([4ab0af3](https://github.com/adobe/da-live/commit/4ab0af38d15bb72e502752818c4f19e9a9d71168))
+
+# [1.45.0](https://github.com/adobe/da-live/compare/v1.44.4...v1.45.0) (2026-12-10)
+
+
+### Features
+
+* **form:** support Helix 6 structured content stored as JSON ([#1842](https://github.com/adobe/da-live/issues/1842)) ([ec5898c](https://github.com/adobe/da-live/commit/ec5898c8287e1d18a41e6385464024bf00289e41))
+
+## [1.44.4](https://github.com/adobe/da-live/compare/v1.44.3...v1.44.4) (2026-12-10)
+
+
+### Bug Fixes
+
+* **browse:** pace content search on helix 6 sites and say when results are incomplete ([a5ab97f](https://github.com/adobe/da-live/commit/a5ab97fe25a03d78c72376ddec7665df50c6381e))
+
+## [1.44.3](https://github.com/adobe/da-live/compare/v1.44.2...v1.44.3) (2026-12-10)
+
+
+### Bug Fixes
+
+* keep hlx6 media bus image paths when inserting library content ([#1857](https://github.com/adobe/da-live/issues/1857)) ([79f926b](https://github.com/adobe/da-live/commit/79f926b639a3bf93d6ace97d7142939b5974426c))
+
+## [1.44.2](https://github.com/adobe/da-live/compare/v1.44.1...v1.44.2) (2026-12-09)
+
+
+### Bug Fixes
+
+* sites-58700 ([#1858](https://github.com/adobe/da-live/issues/1858)) ([c99525e](https://github.com/adobe/da-live/commit/c99525e4cfb027cc6e3cedc9977e28755aec8a09))
+
+## [1.44.1](https://github.com/adobe/da-live/compare/v1.44.0...v1.44.1) (2026-12-09)
+
+
+### Bug Fixes
+
+* **browse:** refuse to delete helix 6 sites and say why ([#1859](https://github.com/adobe/da-live/issues/1859)) ([a3b5701](https://github.com/adobe/da-live/commit/a3b5701ab479439e8a914547b355cbc9160820e5))
+
+# [1.44.0](https://github.com/adobe/da-live/compare/v1.43.0...v1.44.0) (2026-12-09)
+
+
+### Features
+
+* **canvas:** compare explicit DA source paths ([#1853](https://github.com/adobe/da-live/issues/1853)) ([55d8948](https://github.com/adobe/da-live/commit/55d8948a4fd1505569cf5d433fa31e8bdb59843f))
+
+# [1.43.0](https://github.com/adobe/da-live/compare/v1.42.6...v1.43.0) (2026-12-09)
+
+
+### Features
+
+* site config to disable local image uploads in the canvas ([#1848](https://github.com/adobe/da-live/issues/1848)) ([fe5b976](https://github.com/adobe/da-live/commit/fe5b97635fa2f75f1989d805dfa7ba05acd97608)), closes [#1395](https://github.com/adobe/da-live/issues/1395)
+
+## [1.42.6](https://github.com/adobe/da-live/compare/v1.42.5...v1.42.6) (2026-12-09)
+
+
+### Bug Fixes
+
+* hide file extensions in browse search suggestions ([#1854](https://github.com/adobe/da-live/issues/1854)) ([c413ab4](https://github.com/adobe/da-live/commit/c413ab498359e1a1982e3793b18fa43f208d9ca2))
+
 ## [1.42.5](https://github.com/adobe/da-live/compare/v1.42.4...v1.42.5) (2026-12-08)
 
 

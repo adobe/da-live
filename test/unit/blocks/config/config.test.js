@@ -13,7 +13,7 @@ describe('config handleRoute', () => {
   beforeEach(() => {
     el = document.createElement('div');
     savedFetch = window.fetch;
-    window.fetch = async () => new Response('', { status: 404 });
+    window.fetch = async () => new Response('', { status: 404, headers: { 'x-da-actions': 'read,write' } });
   });
 
   afterEach(() => {
@@ -46,7 +46,7 @@ describe('config init', () => {
   let savedFetch;
   beforeEach(() => {
     savedFetch = window.fetch;
-    window.fetch = async () => new Response('', { status: 404 });
+    window.fetch = async () => new Response('', { status: 404, headers: { 'x-da-actions': 'read,write' } });
   });
   afterEach(() => { window.fetch = savedFetch; });
 
@@ -111,7 +111,7 @@ describe('config browser history', () => {
     savedFetch = window.fetch;
     savedUrl = window.location.href;
     savedState = window.history.state;
-    window.fetch = async () => new Response('', { status: 404 });
+    window.fetch = async () => new Response('', { status: 404, headers: { 'x-da-actions': 'read,write' } });
     el = document.createElement('div');
     document.body.append(el);
     window.addEventListener('hashchange', route);

@@ -1,5 +1,5 @@
 import { expect } from '@esm-bundle/chai';
-import { setNx } from '../../../../../../scripts/utils.js';
+import { getNx2, setNx } from '../../../../../../scripts/utils.js';
 import { createTestEditor, destroyEditor } from '../../../edit/prose/test-helpers.js';
 
 setNx('/test/fixtures/nx', { hostname: 'example.com' });
@@ -8,6 +8,7 @@ let base64Uploader;
 let uploadBase64Image;
 let HLX6_MAX_IMAGE_BYTES;
 let toasts;
+let setRepositoryConfig;
 
 const nextFrame = () => new Promise((resolve) => { setTimeout(resolve, 0); });
 
@@ -24,6 +25,7 @@ before(async () => {
   ({ default: base64Uploader, uploadBase64Image } = await import('../../../../../../blocks/canvas/ew-editor-doc/prose-plugins/base64Uploader.js'));
   ({ HLX6_MAX_IMAGE_BYTES } = await import('../../../../../../blocks/shared/image-upload.js'));
   ({ toasts } = await import('../../../../../fixtures/nx2/blocks/shared/toast/toast.js'));
+  ({ setRepositoryConfig } = await import(`${getNx2()}/utils/aem-assets/repository-config.js`));
 });
 
 // isHlx6 memoizes its answer per site, so each case needs its own org/site
@@ -118,6 +120,30 @@ describe('base64Uploader', () => {
       expect(toasts).to.have.length(1);
       expect(toasts[0].text).to.contain('Max image size allowed is 4.5 MB');
     } finally {
+      restore();
+    }
+  });
+
+  it('drops the fpo and points to AEM Assets when local upload is disabled', async () => {
+    const { calls, restore } = stubStore({ upgraded: true });
+    const fpoSrc = '/blocks/edit/img/fpo.svg#3';
+    setRepositoryConfig({ tierType: 'author', disableLocalUpload: true });
+    try {
+      insertFpo(fpoSrc);
+      await uploadBase64Image(editor.view, {
+        src: 'data:image/png;base64,iVBORw0KGgo=',
+        path: '/pastenoup/pastenoup/.doc/wp3.png',
+        fpoSrc,
+        parent: '/pastenoup/pastenoup',
+        orgSite: { org: 'pastenoup', site: 'pastenoup' },
+      });
+
+      expect(calls.filter((c) => c.opts?.method === 'POST')).to.have.length(0);
+      expect(imageSrcs()).to.deep.equal([]);
+      await until(() => toasts.length);
+      expect(toasts.at(-1).text).to.contain('AEM Assets');
+    } finally {
+      setRepositoryConfig(null);
       restore();
     }
   });

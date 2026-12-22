@@ -1,4 +1,4 @@
-import { LitElement, html } from 'da-lit';
+import { LitElement, html, nothing } from 'da-lit';
 import { getNx } from '../../../scripts/utils.js';
 import { SUPPORTED_IMAGE_TYPES } from '../../shared/constants.js';
 import { commandsFor, COMMAND_BY_ID } from '../editor-utils/command-defs.js';
@@ -9,6 +9,8 @@ import {
   isImageNodeSelected,
 } from '../editor-utils/command-helpers.js';
 import { toolbarController } from '../editor-utils/toolbar-controller.js';
+import { getTableBlockName } from '../editor-utils/blocks.js';
+import { getBlockEditor } from '../ew-panel-extensions/helpers.js';
 import {
   clearKeyboardFocus,
   focusFirstItem,
@@ -60,15 +62,30 @@ class EwSelectionToolbar extends LitElement {
     _linkHref: { state: true },
     _linkText: { state: true },
     _anchorTitle: { state: true },
+    _linkPickerOpen: { state: true },
     _altDialogOpen: { state: true },
     _altText: { state: true },
     _hasAemAssets: { state: true },
+    _blockEditor: { state: true },
+    _uploadDisabled: { state: true },
   };
 
   connectedCallback() {
     super.connectedCallback();
     this.shadowRoot.adoptedStyleSheets = [styles];
+    window.addEventListener('hashchange', this._onNavigate);
   }
+
+  disconnectedCallback() {
+    super.disconnectedCallback();
+    window.removeEventListener('hashchange', this._onNavigate);
+  }
+
+  // A link being edited belongs to the page it was opened on.
+  _onNavigate = () => {
+    if (this._linkPickerOpen) this._closeLinkPicker();
+    if (this._linkDialogOpen) this._closeLinkDialog();
+  };
 
   get _picker() { return this.shadowRoot?.querySelector('nx-picker'); }
 
@@ -207,6 +224,34 @@ class EwSelectionToolbar extends LitElement {
     }
   }
 
+  _selectedBlockName() {
+    const { $from, to } = this.view?.state?.selection || {};
+    if (!$from) return '';
+    for (let depth = $from.sharedDepth(to); depth > 0; depth -= 1) {
+      const node = $from.node(depth);
+      if (node.type.name === 'table') return getTableBlockName(node);
+    }
+    return '';
+  }
+
+  async _loadBlockEditor() {
+    const { org, site } = this;
+    const blockName = this._selectedBlockName();
+    const context = `${org}/${site}/${blockName}`;
+    if (context === this._blockEditorContext) return;
+    this._blockEditorContext = context;
+    this._blockEditor = null;
+    if (!org || !site || !blockName) return;
+    const editor = await getBlockEditor(org, site, blockName);
+    if (this._blockEditorContext !== context) return;
+    this._blockEditor = editor;
+  }
+
+  _onEditBlock() {
+    if (!this.view || this.view.editable === false || !this._blockEditor) return;
+    document.dispatchEvent(new CustomEvent(PANEL_EVENT.OPEN, { detail: { section: 'tools', id: this._blockEditor } }));
+  }
+
   /* ---- Link dialog ---- */
 
   openLinkDialog(view) {
@@ -241,6 +286,22 @@ class EwSelectionToolbar extends LitElement {
   }
 
   get linkDialogOpen() { return this._linkDialogOpen ?? false; }
+
+  /* ---- Link picker (stacked on the link dialog) ---- */
+
+  // The picker element upgrades inside the open dialog once its module loads.
+  _browseForLink = (href) => {
+    import('../ew-link-picker/ew-link-picker.js');
+    this._linkPickerHref = href;
+    this._linkPickerOpen = true;
+    return new Promise((resolve) => { this._resolveLinkPick = resolve; });
+  };
+
+  _closeLinkPicker(href) {
+    this._linkPickerOpen = false;
+    this._resolveLinkPick?.(href);
+    this._resolveLinkPick = null;
+  }
 
   /* ---- Alt text dialog ---- */
 
@@ -281,19 +342,23 @@ class EwSelectionToolbar extends LitElement {
     const { org, site } = this;
     if (!org || !site) {
       this._hasAemAssets = false;
+      this._uploadDisabled = false;
       return;
     }
     const { getRepositoryConfig } = await import('../ew-panel-extensions/aem-assets.js');
     const config = await getRepositoryConfig(org, site);
     if (this.org !== org || this.site !== site) return;
     this._hasAemAssets = config !== null;
+    // Only set with AEM Assets configured, so authors can always add images somehow.
+    this._uploadDisabled = config?.disableLocalUpload === true;
   }
 
   /* ---- Add image ---- */
 
   triggerAddImage() {
     if (!this.view) return;
-    this._triggerUpload();
+    if (this._uploadDisabled) this._openAemAssets();
+    else this._triggerUpload();
   }
 
   _triggerUpload() {
@@ -324,6 +389,10 @@ class EwSelectionToolbar extends LitElement {
   }
 
   /* ---- Rendering ---- */
+
+  willUpdate() {
+    this._loadBlockEditor();
+  }
 
   updated(changed) {
     this._syncBlockTypePicker();
@@ -364,7 +433,8 @@ class EwSelectionToolbar extends LitElement {
     const imageItem = this.view && isImageNodeSelected(this.view.state)
       ? { ...item, label: 'Replace image', icon: 'image' }
       : item;
-    if (!this._hasAemAssets) return this._renderToolbarButton(imageItem);
+    // Uploads disabled: the button opens AEM Assets directly (see triggerAddImage).
+    if (!this._hasAemAssets || this._uploadDisabled) return this._renderToolbarButton(imageItem);
     const menuItems = [
       { id: 'upload', label: 'Upload' },
       { id: 'aem-assets', label: 'AEM Assets' },
@@ -471,17 +541,31 @@ class EwSelectionToolbar extends LitElement {
         <div class="toolbar-actions" ?data-disabled=${disabled}
           @click=${(e) => this._onToolbarClick(e)}>
           ${this._renderSections()}
+          ${this._blockEditor && this.view?.editable !== false ? html`
+            <span class="toolbar-sep" aria-hidden="true"></span>
+            <button type="button" class="toolbar-btn block-edit"
+              aria-label="Edit block" title="Edit block"
+              @click=${() => this._onEditBlock()}>
+              ${this._icon('edit')}
+            </button>` : nothing}
         </div>
       </div>
       <da-link-dialog
         ?open=${this.linkDialogOpen}
         show-title
+        .browse=${this._browseForLink}
         .href=${this._linkHref ?? ''}
         .text=${this._linkText ?? ''}
         .anchorTitle=${this._anchorTitle ?? ''}
         @da-link-submit=${this._onLinkDialogSubmit}
         @close=${this._closeLinkDialog}
       ></da-link-dialog>
+      ${this._linkPickerOpen ? html`
+        <nx-dialog class="link-picker" title="Select link target" closable
+          @close=${() => this._closeLinkPicker()}>
+          <ew-link-picker .doc=${this.view?.state.doc} .href=${this._linkPickerHref}
+            .onPick=${(href) => this._closeLinkPicker(href)}></ew-link-picker>
+        </nx-dialog>` : nothing}
       <da-alt-dialog
         ?open=${this.altDialogOpen}
         .alt=${this._altText ?? ''}

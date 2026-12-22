@@ -13,6 +13,7 @@ import { validateBlock, validateTemplate, validateIcon, validatePlaceholder } fr
 import { validateRow as validateApp } from '../../../../blocks/config/panels/apps.js';
 import translation, { validateOption, validateLanguage } from '../../../../blocks/config/panels/translation.js';
 import experienceWorkspace from '../../../../blocks/config/panels/experience-workspace.js';
+import sheetEditor from '../../../../blocks/config/panels/sheet-editor.js';
 
 const multi = (name, rows) => ({ [name]: { data: rows }, ':names': [name], ':type': 'multi-sheet' });
 const ok = (fn, values) => values.forEach((v) => expect(fn(v), v).to.equal(null));
@@ -22,7 +23,7 @@ describe('aem-assets panel', () => {
   it('exposes every key da-nx reads, with linkAsImage in the flags sheet', () => {
     expect(aemAssets.fields.map((f) => f.key)).to.deep.equal([
       'aem.repositoryId', 'aem.assets.prod.origin', 'aem.assets.prod.basepath', 'aem.assets.image.type',
-      'aem.assets.image.linkAsImage', 'aem.asset.dm.delivery', 'aem.asset.smartcrop.select',
+      'aem.assets.image.linkAsImage', 'aem.assets.disableLocalUpload', 'aem.asset.dm.delivery', 'aem.asset.smartcrop.select',
       'aem.asset.dm.approvedonly', 'aem.asset.mime.renditions', 'aem.asset.image.modifiers',
     ]);
     const sheets = Object.fromEntries(aemAssets.fields.filter((f) => f.sheet)
@@ -38,6 +39,9 @@ describe('aem-assets panel', () => {
       .to.deep.equal([['true', 'false'], 'Default (off)']);
     expect([values('aem.asset.dm.approvedonly'), byKey('aem.asset.dm.approvedonly').emptyLabel])
       .to.deep.equal([['on', 'off'], 'Default (on)']);
+    // da-nx: disableLocalUpload blocks uploads only for `true`.
+    expect([values('aem.assets.disableLocalUpload'), byKey('aem.assets.disableLocalUpload').emptyLabel])
+      .to.deep.equal([['false', 'true'], 'Default (allowed)']);
   });
 
   it('validates image modifiers as a query string', () => {
@@ -75,6 +79,14 @@ describe('experience-workspace panel', () => {
 
   it('links to the setup app for the site', () => {
     expect(experienceWorkspace.setup.url('o', 's')).to.match(/\/ew-setup\/ew-setup#\/o\/s$/);
+  });
+});
+
+describe('sheet-editor panel', () => {
+  it('turns rich text cells on with `true`, so a site `false` can override an org `true`', () => {
+    const [field, ...rest] = sheetEditor.fields;
+    expect([field.key, field.options.map((o) => o.value), field.emptyLabel, rest.length])
+      .to.deep.equal(['editor.sheetRichText', ['true', 'false'], 'Default (off)', 0]);
   });
 });
 
