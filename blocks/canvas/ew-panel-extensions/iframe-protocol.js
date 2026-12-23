@@ -7,6 +7,7 @@ import { canvasBus } from '../utils/canvas-bus.js';
 import { chatTurnCompleted } from '../../shared/chat-panel.js';
 import { getCanvasBranch } from '../utils/branch.js';
 import { routeComparisonMessage } from '../ew-comparison/comparison.js';
+import { imsOrgFromProfile } from '../../shared/ims-org.js';
 
 const { CHAT_EVENT } = await import(`${getNx()}/utils/chat.js`);
 const { PANEL_EVENT } = await import(`${getNx()}/utils/panel.js`);
@@ -244,10 +245,12 @@ export async function setupIframeChannel({ iframe, hashState, getView, onClose }
   };
 
   let token;
+  let imsOrg;
   try {
     const { loadIms } = await import(`${getNx()}/utils/ims.js`);
     const ims = await loadIms();
     token = ims?.accessToken?.token;
+    imsOrg = imsOrgFromProfile(ims);
   } catch { /* proceed without token */ }
 
   const readyTimer = setTimeout(() => {
@@ -260,6 +263,7 @@ export async function setupIframeChannel({ iframe, hashState, getView, onClose }
         project: context,
         context,
         token,
+        ...(imsOrg && { imsOrg }),
         capabilities: { liveDocument: 1, sendHTMLReplace: 1, chatTurnCompleted: 1, dragDrop: 1 },
       },
       targetOrigin,
