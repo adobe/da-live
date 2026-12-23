@@ -66,6 +66,7 @@ export function getFragmentHref(node) {
   if (!href?.includes('/fragments/')) return null;
   let linkOnly = true;
   node.forEach((child) => {
+    if (child.isText && !child.text.trim()) return;
     linkOnly &&= child.marks.some((mark) => mark.type.name === 'link' && mark.attrs.href === href);
   });
   return linkOnly ? href : null;
