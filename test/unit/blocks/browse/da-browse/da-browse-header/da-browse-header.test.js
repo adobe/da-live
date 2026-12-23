@@ -106,11 +106,11 @@ describe('da-browse-header', () => {
       if (String(url).includes('/ping/')) {
         return new Response('', { headers: { 'x-api-upgrade-available': 'true' } });
       }
-      if (String(url).includes('/profile?')) {
-        return new Response(JSON.stringify({ profile: { email: 'user@example.com' } }));
+      if (String(url).endsWith('/status/')) {
+        return new Response(JSON.stringify({ config: { permissions: ['read-redacted'] } }));
       }
       const config = String(url).includes('/sites/writable/')
-        ? { access: { admin: { role: { config_admin: ['user@example.com'] } } } }
+        ? { access: { admin: {} } }
         : { code: {}, content: {}, version: 1 };
       return new Response(JSON.stringify(config));
     };
@@ -131,13 +131,13 @@ describe('da-browse-header', () => {
     expect(calls.filter((url) => url.endsWith('/config.json?aggregated=true'))).to.have.lengthOf(2);
   });
 
-  it('offers both apps to an authenticated API operator without a visible site policy', async () => {
+  it('offers both apps to a user with config write access without a visible site policy', async () => {
     window.fetch = async (url) => {
       if (String(url).includes('/ping/')) {
         return new Response('', { headers: { 'x-api-upgrade-available': 'true' } });
       }
-      if (String(url).includes('/profile?')) {
-        return new Response(JSON.stringify({ profile: { email: 'operator@example.com', roles: ['ops'] } }));
+      if (String(url).endsWith('/status/')) {
+        return new Response(JSON.stringify({ config: { permissions: ['read', 'read-redacted', 'write'] } }));
       }
       return new Response('{}');
     };
@@ -156,8 +156,8 @@ describe('da-browse-header', () => {
       if (String(url).includes('/ping/')) {
         return new Response('', { headers: { 'x-api-upgrade-available': 'true' } });
       }
-      if (String(url).includes('/profile?')) {
-        return new Response(JSON.stringify({ profile: { email: 'user@example.com' } }));
+      if (String(url).endsWith('/status/')) {
+        return new Response(JSON.stringify({ config: { permissions: ['read-redacted'] } }));
       }
       if (String(url).includes('/sites/writable/')) {
         return new Promise((resolve) => {
