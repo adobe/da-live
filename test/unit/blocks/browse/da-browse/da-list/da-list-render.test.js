@@ -1,6 +1,6 @@
 /* eslint-disable no-underscore-dangle */
 import { expect } from '@esm-bundle/chai';
-import { spy } from 'sinon';
+import { spy, stub } from 'sinon';
 
 const { setNx } = await import('../../../../../../scripts/utils.js');
 setNx('/test/fixtures/nx', { hostname: 'example.com' });
@@ -85,6 +85,26 @@ describe('da-list render', () => {
       expect(el._selectedItems).to.deep.equal([]);
       expect(el._listItems[1].isChecked).to.equal(false);
     });
+  });
+
+  it('pastes under the name from the dialog and closes it in another folder', async () => {
+    const item = { path: '/org/site/my_dir', name: 'my_dir-copy' };
+    await fixture({ fullpath: '/org/site' });
+    const pasteItems = stub(el, 'pasteItems').resolves();
+    el._paste = { item, type: 'copy' };
+    await rerender();
+    const dialog = el.shadowRoot.querySelector('da-name-dialog');
+    await dialog.updateComplete;
+    const input = dialog.shadowRoot.querySelector('input');
+    expect(input.value).to.equal('my-dir-copy');
+    input.value = 'renamed';
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
+    expect(pasteItems.firstCall.args[0][0].destination).to.equal('/org/site/renamed');
+
+    el._paste = { item, type: 'copy' };
+    await rerender();
+    await updateList(el, () => { el.fullpath = '/org/site/other'; });
+    expect(el.shadowRoot.querySelector('da-name-dialog')).to.equal(null);
   });
 
   it('persists favorite changes without changing order or selection', async () => {

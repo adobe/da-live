@@ -59,6 +59,7 @@ export default class DaListBase extends LitElement {
     _dropConflicts: { state: true },
     _status: { state: true },
     _confirm: { state: true },
+    _paste: { state: true },
     _preflight: { state: true },
     _confirmText: { state: true },
     _unpublish: { state: true },
@@ -632,11 +633,41 @@ export default class DaListBase extends LitElement {
       return pasteItem;
     });
 
+    const type = e.detail?.move ? 'move' : 'copy';
+
+    // Folders can't be renamed on Helix 6, so ask for the name before copying.
+    const [item] = itemsToPaste;
+    if (itemsToPaste.length === 1 && item.name !== this._selectedItems[0].name
+      && await this.isHlx6SiteCopy(item)) {
+      this._paste = { item, type };
+      return;
+    }
+
+    await this.pasteItems(itemsToPaste, type);
+  }
+
+  async handlePasteName({ detail }) {
+    if (!this._paste) return;
+    const { item, type } = this._paste;
+    // The API can't list a folder whose name starts with a hyphen.
+    const name = detail.name.replace(/^-+/, '');
+    const destination = `${this.fullpath}/${name}${item.ext ? `.${item.ext}` : ''}`;
+    if (this._listItems.some(({ path }) => path === destination)) {
+      this._paste = { item, type, error: 'An item with this name already exists.' };
+      return;
+    }
+    this._paste = null;
+    await this.pasteItems([{ ...item, name, destination }], type);
+  }
+
+  handlePasteClose() {
+    this._paste = null;
+  }
+
+  async pasteItems(itemsToPaste, type) {
     const showStatus = setTimeout(() => {
       this.setStatus('Pasting', 'Please be patient. Pasting items with many children can take time.');
     }, 2000);
-
-    const type = e.detail?.move ? 'move' : 'copy';
 
     await Promise.all(itemsToPaste.map(async (item) => {
       await this.handleItemAction({ item, type });
