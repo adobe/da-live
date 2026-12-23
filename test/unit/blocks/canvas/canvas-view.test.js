@@ -535,6 +535,45 @@ describe('canvas editor view visibility', () => {
     });
   });
 
+  describe('canvas chat selection context', () => {
+    it('adds the selected block item to the block chat context', async () => {
+      const wrapper = document.createElement('div');
+      const block = document.createElement('div');
+      wrapper.append(block);
+      document.body.append(wrapper);
+      const subscribe = sinon.spy(hashChange, 'subscribe');
+      const selectSubscribe = sinon.spy(canvasBus.editorSelectState, 'subscribe');
+      const { CHAT_EVENT } = await import(`${getNx()}/utils/chat.js`);
+      const details = [];
+      const onAdd = (e) => details.push(e.detail);
+      document.addEventListener(CHAT_EVENT.ADD_TO_CHAT, onAdd);
+      try {
+        await decorate(block);
+        const selection = {
+          source: 'doc', blockIndex: 0, blockName: 'cards', selectionType: 'block', selFrom: 0, selTo: 9,
+        };
+        const handlers = selectSubscribe.args.map(([fn]) => fn);
+        handlers.forEach((fn) => fn({ ...selection, blockSelectedData: 'item-1' }));
+        handlers.forEach((fn) => fn({ ...selection, blockSelectedData: 'item-2' }));
+        handlers.forEach((fn) => fn({ ...selection, blockSelectedData: null }));
+        const pairs = details.map(({ label, blockSelectedData }) => [label, blockSelectedData]);
+        expect(pairs).to.deep.equal([
+          ['item-1', 'item-1'],
+          ['item-2', 'item-2'],
+          ['cards', null],
+        ]);
+        expect(details[0]).to.include({ type: 'block', blockName: 'cards', key: 'canvas-selection' });
+      } finally {
+        document.removeEventListener(CHAT_EVENT.ADD_TO_CHAT, onAdd);
+        subscribe.returnValues.forEach((unsubscribe) => unsubscribe());
+        selectSubscribe.returnValues.forEach((unsubscribe) => unsubscribe());
+        hashChange._set({});
+        sinon.restore();
+        wrapper.remove();
+      }
+    });
+  });
+
   describe('canvas Recent files', () => {
     it('does not mount editors or record a document with invalid context', async () => {
       const wrapper = document.createElement('div');

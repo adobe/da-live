@@ -241,6 +241,32 @@ export class EwEditorDoc extends LitElement {
     });
   }
 
+  _onDocSelectionChange(pmView) {
+    const blockIndex = getActiveBlockIndex(pmView);
+    const proseIndex = activeContentProseIndex(pmView);
+    const { kind, ...descriptor } = describeDocSelection(pmView);
+    const sel = this._controllerCtx?.selectedBlockData;
+    const sameBlock = descriptor.selectionType === SEL_BLOCK && sel?.pos === descriptor.selFrom;
+    // Forget the data once the selection leaves its block, so it can't reattach later.
+    if (sel && !sameBlock) this._controllerCtx.selectedBlockData = null;
+    const blockSelectedData = sameBlock ? sel.blockSelectedData : null;
+    const selKey = `${descriptor.selFrom}|${descriptor.selTo}|${kind}|${blockSelectedData ?? ''}`;
+    const unchanged = blockIndex === this._lastDocBlockIndex
+      && selKey === this._lastDocSelKey;
+    if (unchanged) return;
+    this._lastDocBlockIndex = blockIndex;
+    this._lastDocSelKey = selKey;
+    canvasBus.editorSelectState.emit({
+      blockIndex,
+      proseIndex,
+      source: 'doc',
+      explicit: descriptor.selectionType === SEL_BLOCK,
+      ...descriptor,
+      blockSelectedData,
+    });
+    this._broadcastSelectedNode(true);
+  }
+
   undo() {
     const { view } = this._proseContext ?? {};
     if (view) yUndo(view.state, view.dispatch);
@@ -436,25 +462,7 @@ export class EwEditorDoc extends LitElement {
               },
               () => { if (this._controllerCtx) updateCursors(this._controllerCtx); },
               (data) => { if (this._controllerCtx) getEditor(data, this._controllerCtx); },
-              (pmView) => {
-                const blockIndex = getActiveBlockIndex(pmView);
-                const proseIndex = activeContentProseIndex(pmView);
-                const { kind, ...descriptor } = describeDocSelection(pmView);
-                const selKey = `${descriptor.selFrom}|${descriptor.selTo}|${kind}`;
-                const unchanged = blockIndex === this._lastDocBlockIndex
-                  && selKey === this._lastDocSelKey;
-                if (unchanged) return;
-                this._lastDocBlockIndex = blockIndex;
-                this._lastDocSelKey = selKey;
-                canvasBus.editorSelectState.emit({
-                  blockIndex,
-                  proseIndex,
-                  source: 'doc',
-                  explicit: descriptor.selectionType === SEL_BLOCK,
-                  ...descriptor,
-                });
-                this._broadcastSelectedNode(true);
-              },
+              (pmView) => this._onDocSelectionChange(pmView),
             ),
             commentsPlugin,
           ];
