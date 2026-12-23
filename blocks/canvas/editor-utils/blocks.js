@@ -63,7 +63,12 @@ export function getFragmentHref(node) {
   }
   if (node?.type.name !== 'paragraph') return null;
   const href = firstLinkHref(node);
-  return href?.includes('/fragments/') ? href : null;
+  if (!href?.includes('/fragments/')) return null;
+  let linkOnly = true;
+  node.forEach((child) => {
+    linkOnly &&= child.marks.some((mark) => mark.type.name === 'link' && mark.attrs.href === href);
+  });
+  return linkOnly ? href : null;
 }
 
 /** The variant descriptor inside the block header's parentheses, or '' if none. */

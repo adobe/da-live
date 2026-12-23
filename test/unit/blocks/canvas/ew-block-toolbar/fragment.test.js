@@ -48,6 +48,7 @@ describe('getFragmentHref', () => {
     expect(getFragmentHref(table('cards', link('/fragments/promo')))).to.equal(null);
     expect(getFragmentHref(para(link('/about')))).to.equal(null);
     expect(getFragmentHref(para(schema.text('plain')))).to.equal(null);
+    expect(getFragmentHref(para(schema.text('Read '), link('/fragments/promo'), schema.text(' first.')))).to.equal(null);
     expect(getFragmentHref(null)).to.equal(null);
   });
 });
@@ -134,9 +135,10 @@ describe('ew-block-toolbar fragment actions', () => {
     expect(button('.block-open-fragment').getAttribute('aria-label')).to.equal('Open fragment /fragments/promo');
   });
 
-  it('shows Open fragment for a fragment link paragraph', async () => {
+  it('shows Open fragment but no Comment for a fragment link paragraph', async () => {
     await showFor(para(link('/fragments/promo')));
     expect(button('.block-open-fragment')).to.exist;
+    expect(button('.block-comment')).to.equal(null);
   });
 
   it('has no Open fragment button for a fragment on another site', async () => {

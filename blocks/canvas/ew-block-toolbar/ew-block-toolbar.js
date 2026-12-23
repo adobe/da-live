@@ -431,7 +431,7 @@ class EwBlockToolbar extends LitElement {
         @close=${(e) => returnFocusFromPopup(e, this._wrap)}>
         ${readOnly ? this._renderReadOnlyLabel() : this._renderEditActions()}
         ${this._renderOpenFragment()}
-        ${commentsDisabled() ? nothing : html`
+        ${commentsDisabled() || this._selectedNode?.type.name === 'paragraph' ? nothing : html`
         <span class="toolbar-sep" aria-hidden="true"></span>
         <button
           type="button"
