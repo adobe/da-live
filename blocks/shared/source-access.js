@@ -1,7 +1,9 @@
 import { getNx2Api } from '../../scripts/utils.js';
 
-function getHlx6Status(api, { org, site, path }) {
+async function getHlx6Status(api, { org, site, path }) {
   const webPath = path.replace(/\/index\.html$/, '/').replace(/\.html$/, '');
+  // The status of /page.md is the one of /page.
+  if (/\.md$/i.test(webPath)) return Response.json({});
   return api.status.get({ org, site, path: webPath, opts: { cache: 'no-store' } });
 }
 
