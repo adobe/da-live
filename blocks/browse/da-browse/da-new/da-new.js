@@ -34,8 +34,8 @@ export default class DaNew extends LitElement {
     _linkDialogOpen: { state: true },
     _loading: { state: true },
     _pendingUpload: { state: true },
-    _uploadError: { state: true },
-    _canCreateStructuredContent: { state: true },
+    _error: { state: true },
+    _isHlx6: { state: true },
   };
 
   connectedCallback() {
@@ -44,30 +44,32 @@ export default class DaNew extends LitElement {
   }
 
   updated(changed) {
-    if (changed.has('editor') || changed.has('fullpath')) this._syncStructuredContentOption();
+    if (changed.has('fullpath')) this._syncSiteType();
+  }
+
+  /** Sets whether the site is on Helix 6, which decides some of the New menu options. */
+  async _syncSiteType() {
+    const check = Symbol('site-type');
+    this._siteTypeCheck = check;
+    const [org, site] = sanitizePathParts(this.fullpath ?? '');
+    let hlx6 = false;
+    if (org && site) {
+      try {
+        const { isHlx6 } = await getNx2Api();
+        hlx6 = Boolean(await isHlx6(org, site));
+      } catch {
+        // Without the site type, the site is treated as not on Helix 6.
+      }
+    }
+    if (this._siteTypeCheck === check) this._isHlx6 = hlx6;
   }
 
   /**
-   * Sets whether the New menu offers Structured content.
    * Structured content (`.json`) is offered where the form editor edits it. Until all sites
    * are on Helix 6, only Helix 6 sites store it as `.json`.
    */
-  async _syncStructuredContentOption() {
-    const check = Symbol('structured-content');
-    this._structuredContentCheck = check;
-    const [org, site] = sanitizePathParts(this.fullpath ?? '');
-    if (!org || !site || toEditorName(this.editor) !== EDITOR.FORM) {
-      this._canCreateStructuredContent = false;
-      return;
-    }
-    let canCreate = false;
-    try {
-      const { isHlx6 } = await getNx2Api();
-      canCreate = Boolean(await isHlx6(org, site));
-    } catch {
-      // Without the site type, structured content is not offered.
-    }
-    if (this._structuredContentCheck === check) this._canCreateStructuredContent = canCreate;
+  get _canCreateStructuredContent() {
+    return this._isHlx6 && toEditorName(this.editor) === EDITOR.FORM;
   }
 
   sendNewItem(item) {
@@ -126,13 +128,17 @@ export default class DaNew extends LitElement {
     const name = sanitizeName(text || '', { trimTrailing: true });
     if (!name) return;
     this._loading = true;
+    this._error = null;
     try {
       const path = `${this.fullpath}/${name}.link`;
       const { source } = await getNx2Api();
-      await source.save(path, { body: JSON.stringify({ externalUrl: href }) });
+      const resp = await source.save(path, { body: JSON.stringify({ externalUrl: href }) });
+      if (!resp.ok) throw new Error(`Server responded with HTTP ${resp.status}.`);
       this.sendNewItem({ name, path, ext: 'link' });
-      this._linkDialogOpen = false;
+    } catch (error) {
+      this._error = `Could not create link "${name}". ${error.message}`;
     } finally {
+      this._linkDialogOpen = false;
       this._loading = false;
     }
   }
@@ -158,7 +164,7 @@ export default class DaNew extends LitElement {
   async _uploadFile(upload, replace = false) {
     const { file, ...item } = upload;
     this._loading = true;
-    this._uploadError = null;
+    this._error = null;
     try {
       const { source } = await getNx2Api();
       if (!replace) {
@@ -175,7 +181,7 @@ export default class DaNew extends LitElement {
       if (!resp.ok) throw new Error(`Server responded with HTTP ${resp.status}.`);
       this.sendNewItem(item);
     } catch (error) {
-      this._uploadError = `Could not upload "${file.name}". ${error.message}`;
+      this._error = `Could not upload "${file.name}". ${error.message}`;
     } finally {
       this._loading = false;
     }
@@ -219,7 +225,8 @@ export default class DaNew extends LitElement {
     ? [{ id: 'structured-content', label: 'Structured content', icon: 'filetext' }]
     : []),
         { id: 'media', label: 'Media', icon: 'image' },
-        { id: 'link', label: 'Link', icon: 'link' },
+        // Helix 6 sites do not support `.link` files.
+        ...(this._isHlx6 ? [] : [{ id: 'link', label: 'Link', icon: 'link' }]),
       ]} @select=${this.handleNewType}>
           <button slot="trigger" class="da-actions-new-button ${accent ? 'nx-btn-accent' : 'nx-action-btn-icon'}" ?disabled=${this._disabled || this._loading || !!this._pendingUpload} aria-label="New">
             ${accent ? html`<span class="da-actions-new-label">New</span>` : nothing}
@@ -230,7 +237,7 @@ export default class DaNew extends LitElement {
         </nx-menu>
         <input type="file" id="da-actions-file" class="da-actions-file" @change=${this.handleAddFile} />
       </div>
-    ${this._uploadError ? html`<p role="alert">${this._uploadError}</p>` : nothing}
+    ${this._error ? html`<p role="alert">${this._error}</p>` : nothing}
     ${this._pendingUpload ? html`
     <da-confirm-dialog title="Replace 1 existing item"
       .action=${{ style: 'negative', label: 'Replace', click: () => this._handleReplace() }}
