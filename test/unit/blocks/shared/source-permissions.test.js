@@ -3,7 +3,7 @@ import { expect } from '@esm-bundle/chai';
 const { setNx } = await import('../../../../scripts/utils.js');
 setNx('/test/fixtures/nx', { hostname: 'example.com' });
 
-const { readWithPermissions } = await import('../../../../blocks/shared/source-access.js');
+const { readWithPermissions } = await import('../../../../blocks/shared/source-permissions.js');
 
 describe('readWithPermissions', () => {
   let savedFetch;

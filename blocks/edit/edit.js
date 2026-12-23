@@ -3,7 +3,7 @@ import getPathDetails from '../shared/pathDetails.js';
 import { addRecentFile } from '../shared/recent-files.js';
 import { contentLogin, livePreviewLogin } from '../shared/utils.js';
 import { getNx, getNx2, getNx2Api, getNxEWFlags, setPageTitle } from '../../scripts/utils.js';
-import { readWithPermissions } from '../shared/source-access.js';
+import { readWithPermissions } from '../shared/source-permissions.js';
 import { renderEmptyList, EMPTY_LIST_CSS, NOT_PERMITTED } from '../shared/empty-list.js';
 
 import './da-title/da-title.js';

@@ -1,7 +1,7 @@
 import { getNx, getNx2Api } from '../../../scripts/utils.js';
 import { handleSave, staleCheck } from './utils.js';
 import { NOT_PERMITTED } from '../../shared/empty-list.js';
-import { readWithPermissions } from '../../shared/source-access.js';
+import { readWithPermissions } from '../../shared/source-permissions.js';
 import makeKeyboardAccessible, { releaseKeyboard } from './keyboard.js';
 import { isRichTextOn } from './config.js';
 import { addRichText } from './rich-text-menu.js';

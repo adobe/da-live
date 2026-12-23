@@ -1,5 +1,5 @@
 import { buildSourceUrl, checkDoc, normalizeSourcePath } from './source.js';
-import { readWithPermissions } from '../../../shared/source-access.js';
+import { readWithPermissions } from '../../../shared/source-permissions.js';
 import { getNx2Api } from '../../../../scripts/utils.js';
 import { initIms } from '../../../shared/utils.js';
 import { NOT_PERMITTED } from '../../../shared/empty-list.js';
