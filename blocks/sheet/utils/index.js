@@ -143,17 +143,11 @@ export async function getData(input) {
   let isVersion = false;
   if (versionId) {
     isVersion = true;
-    resp = await readWithPermissions(
-      { org, site, path },
-      () => versions.get({ org, site, path, versionId }),
-    );
+    resp = await readWithPermissions(input, () => versions.get({ org, site, path, versionId }));
   } else if (view === 'config') {
     resp = await config.get({ org, site, cachebust: true });
   } else {
-    resp = await readWithPermissions(
-      { org, site, path },
-      () => source.get({ org, site, path, cachebust: true }),
-    );
+    resp = await readWithPermissions(input, () => source.get({ org, site, path, cachebust: true }));
   }
 
   // Set permissions even if the file is a 404

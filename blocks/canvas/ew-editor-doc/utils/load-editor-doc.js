@@ -1,5 +1,6 @@
 import { buildSourceUrl, checkDoc, normalizeSourcePath } from './source.js';
 import { readWithPermissions } from '../../../shared/source-access.js';
+import { getNx2Api } from '../../../../scripts/utils.js';
 import { initIms } from '../../../shared/utils.js';
 import { NOT_PERMITTED } from '../../../shared/empty-list.js';
 
@@ -43,11 +44,9 @@ export async function resolveEditorDocSession(ctx) {
   }
   if (!sourceUrl) return { ok: false, error: 'Could not reach the content store' };
 
-  const [org, site, ...parts] = normalizeSourcePath(ctx.path).split('/');
-  const resp = await readWithPermissions(
-    { org, site, path: `/${parts.join('/')}.html` },
-    () => checkDoc(sourceUrl),
-  );
+  const { fromPath } = await getNx2Api();
+  const details = fromPath(`/${normalizeSourcePath(ctx.path)}.html`);
+  const resp = await readWithPermissions(details, () => checkDoc(sourceUrl));
   const failure = sessionErrorFromResponse(resp);
   if (failure) {
     // Thread the token and sourceUrl through so a create-on-not-found flow

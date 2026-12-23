@@ -2,10 +2,7 @@ import { getNx2Api } from '../../scripts/utils.js';
 
 function getHlx6Status(api, { org, site, path }) {
   const webPath = path.replace(/\/index\.html$/, '/').replace(/\.html$/, '');
-  return api.daFetch({
-    url: `https://api.aem.live/${org}/sites/${site}/status${webPath}`,
-    opts: { cache: 'no-store' },
-  });
+  return api.status.get({ org, site, path: webPath, opts: { cache: 'no-store' } });
 }
 
 // DA reports what the user may do with the source itself. Helix 6 has it in the status, so the
@@ -20,18 +17,15 @@ export async function readWithPermissions({ org, site, path }, read) {
   ]);
   if (!resp.ok && resp.status !== 404) return resp;
   if ([401, 403].includes(statusResp.status)) return statusResp;
-  try {
-    if (!statusResp.ok) throw new Error('Could not read source status');
-    const { preview } = await statusResp.json();
-    resp.permissions = preview?.permissions ?? ['read'];
-    return resp;
-  } catch {
-    const code = statusResp.status ? ` (${statusResp.status})` : '';
+  const { data, status, error } = await api.asJson(statusResp);
+  if (error || !data) {
     return Object.assign(new Response(null, { status: 503 }), {
       permissions: ['read'],
-      loadError: `Could not load the document${code}`,
+      loadError: `Could not load the document${status ? ` (${status})` : ''}`,
     });
   }
+  resp.permissions = data.preview?.permissions ?? ['read'];
+  return resp;
 }
 
 // Source writes use path permissions, not configuration roles. Helix 6 exposes the effective

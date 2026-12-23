@@ -51,7 +51,9 @@ describe('edit entry point', () => {
 });
 
 describe('edit permissions on Helix 6', () => {
-  async function open(site, status) {
+  let statusPath;
+
+  async function open(site, status, page = 'page') {
     const { href } = window.location;
     const { title } = document;
     const savedSocket = window.WebSocket;
@@ -67,14 +69,16 @@ describe('edit permissions on Helix 6', () => {
     sinon.stub(window, 'fetch').callsFake(async (url) => {
       const path = String(url);
       if (path.includes('/ping/')) return new Response('', { headers: { 'x-api-upgrade-available': 'true' } });
-      return path.includes('/status/') ? status() : new Response('{}');
+      if (!path.includes('/status/')) return new Response('{}');
+      [, statusPath] = path.split('/status');
+      return status();
     });
     const resp = Object.assign(new Response('<main></main>'), { permissions: ['read', 'write'] });
     sinon.stub(source, 'get').resolves(resp);
     setImsResult({ accessToken: { token: 'test-token' } });
     const addListener = sinon.spy(window, 'addEventListener');
     try {
-      window.history.replaceState(null, '', `/edit#/org/${site}/docs/page`);
+      window.history.replaceState(null, '', `/edit#/org/${site}/docs/${page}`);
       await init(el);
       const opened = () => el.querySelector('da-title')?.permissions;
       for (let i = 0; i < 100 && !opened(); i += 1) {
@@ -103,6 +107,11 @@ describe('edit permissions on Helix 6', () => {
     expect(permissions).to.deep.equal(['list', 'read']);
     expect(content).to.deep.equal(['list', 'read']);
     expect(message).to.equal(undefined);
+  });
+
+  it('asks for the web path of an index document', async () => {
+    await open('viewindex', () => Response.json({ preview: { permissions: ['read'] } }), 'index');
+    expect(statusPath).to.equal('/docs/');
   });
 
   it('shows the reason when the permissions cannot be read', async () => {

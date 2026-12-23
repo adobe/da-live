@@ -29,7 +29,7 @@ afterEach(() => {
 });
 
 describe('resolveEditorDocSession', () => {
-  // the nx fixture's loadIms answers nothing, so every session in this file is anonymous
+  // the nx fixture's loadIms answers nothing, so this session is anonymous
   it('refuses an anonymous session before it looks the store up', async () => {
     const { calls, restore } = stubFetch(ok);
     try {

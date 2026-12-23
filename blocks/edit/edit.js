@@ -23,9 +23,9 @@ const DOMPARSER = new DOMParser();
 let prose;
 let prosePromise;
 
-async function getDoc({ org, site, path, fullpath }) {
-  const { source } = await getNx2Api();
-  return readWithPermissions({ org, site, path }, () => source.get(fullpath));
+async function getDoc(path) {
+  const { source, fromPath } = await getNx2Api();
+  return readWithPermissions(fromPath(path), () => source.get(path));
 }
 
 async function createDoc(path) {
@@ -81,7 +81,7 @@ async function setUI(el) {
   // resolves from cache instead of gating the WebSocket on a network round-trip.
   getNx2Api().then(({ isHlx6 }) => isHlx6(details.org, details.site)).catch(() => {});
 
-  const docPromise = getDoc(details);
+  const docPromise = getDoc(details.fullpath);
   prosePromise ??= import('./prose/index.js');
 
   // Start WebSocket as soon as prose module loads (don't wait for logins/doc)
@@ -108,8 +108,7 @@ async function setUI(el) {
   if (resp.status === 401 || resp.status === 403 || resp.loadError) {
     wsPromise.then(({ wsProvider }) => wsProvider.disconnect()).catch(() => {});
     daTitle.permissions = resp.permissions;
-    const message = resp.loadError
-      ?? (resp.status === 401 ? 'Sign in required' : NOT_PERMITTED);
+    const message = resp.loadError ?? (resp.status === 401 ? 'Sign in required' : NOT_PERMITTED);
     showNotPermitted({ el, daTitle, message });
     return;
   }
