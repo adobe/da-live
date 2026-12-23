@@ -553,6 +553,38 @@ describe('sheet-load-status event', () => {
   });
 });
 
+describe('Helix 6 sheet permissions', () => {
+  const HELIX_DETAILS = { org: 'viewsheet', site: 'helix', path: '/file.json' };
+  const SHEET_JSON = '{ "total": 1, "limit": 1, "offset": 0, "data": [{ "Value": "A" }], ":type": "sheet" }';
+  let savedFetch;
+
+  beforeEach(() => { savedFetch = window.fetch; });
+  afterEach(() => { window.fetch = savedFetch; });
+
+  function stubFetch(status) {
+    window.fetch = async (url) => {
+      const href = String(url);
+      if (href.includes('/ping/')) return new Response('', { headers: { 'x-api-upgrade-available': 'true' } });
+      return href.includes('/status/') ? status() : new Response(SHEET_JSON);
+    };
+  }
+
+  it('takes the permissions of a sheet and its versions from the status', async () => {
+    stubFetch(() => Response.json({ preview: { permissions: ['list', 'read'] } }));
+    await sh.getData(HELIX_DETAILS);
+    expect(sh.getPermissions()).to.deep.equal(['list', 'read']);
+    await sh.getData({ ...HELIX_DETAILS, versionId: 'v1' });
+    expect(sh.getPermissions()).to.deep.equal(['list', 'read']);
+  });
+
+  it('shows the reason when the permissions cannot be read', async () => {
+    stubFetch(() => new Response('', { status: 429 }));
+    const events = await captureLoadEvents(() => sh.getData(HELIX_DETAILS));
+    expect(events).to.deep.equal([{ errMsg: 'Could not load the document (429)' }]);
+    expect(sh.getPermissions()).to.deep.equal(['read']);
+  });
+});
+
 describe('da-sheet-tabs on load errors', () => {
   let el;
   let daTitle;

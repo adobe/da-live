@@ -1,5 +1,5 @@
 import { expect } from '@esm-bundle/chai';
-import { setNx } from '../../../../../scripts/utils.js';
+import { getNx, setNx } from '../../../../../scripts/utils.js';
 
 setNx('/test/fixtures/nx', { hostname: 'example.com' });
 
@@ -39,6 +39,28 @@ describe('resolveEditorDocSession', () => {
       expect(calls, 'the store was asked before the sign-in check').to.have.length(0);
     } finally {
       restore();
+    }
+  });
+
+  it('opens a Helix 6 document with the permissions of its status', async () => {
+    const { setImsResult } = await import(`${getNx()}/utils/ims.js`);
+    setImsResult({ accessToken: { token: 'test-token' } });
+    window.localStorage.setItem('nx-ims', 'true');
+    const { calls, restore } = stubFetch((href) => {
+      if (href.includes('/ping/')) return new Response('', { headers: { 'x-api-upgrade-available': 'true' } });
+      if (href.includes('/status/')) return Response.json({ preview: { permissions: ['list', 'read'] } });
+      return new Response('', { headers: { 'x-doc-id': '01KJDB' } });
+    });
+    try {
+      const session = await resolveEditorDocSession({ org: 'viewerorg', repo: 'viewersite', path: '/viewerorg/viewersite/docs/page' });
+
+      expect(session.ok).to.equal(true);
+      expect(session.permissions).to.deep.equal(['list', 'read']);
+      expect(session.docId).to.equal('01kjdb');
+      expect(calls.map(({ url }) => url)).to.include('https://api.aem.live/viewerorg/sites/viewersite/status/docs/page');
+    } finally {
+      restore();
+      setImsResult(undefined);
     }
   });
 
