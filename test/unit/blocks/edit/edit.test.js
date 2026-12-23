@@ -67,7 +67,7 @@ describe('edit permissions on Helix 6', () => {
     sinon.stub(window, 'fetch').callsFake(async (url) => {
       const path = String(url);
       if (path.includes('/ping/')) return new Response('', { headers: { 'x-api-upgrade-available': 'true' } });
-      return path.includes('/status/') ? status() : new Response('');
+      return path.includes('/status/') ? status() : new Response('{}');
     });
     const resp = Object.assign(new Response('<main></main>'), { permissions: ['read', 'write'] });
     sinon.stub(source, 'get').resolves(resp);

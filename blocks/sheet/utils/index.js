@@ -1,6 +1,7 @@
 import { getNx, getNx2Api } from '../../../scripts/utils.js';
 import { handleSave, staleCheck } from './utils.js';
 import { NOT_PERMITTED } from '../../shared/empty-list.js';
+import { readWithPermissions } from '../../shared/source-access.js';
 import makeKeyboardAccessible, { releaseKeyboard } from './keyboard.js';
 import { isRichTextOn } from './config.js';
 import { addRichText } from './rich-text-menu.js';
@@ -121,7 +122,7 @@ export function getPermissions() {
 function sheetErrorFromResponse(resp) {
   if (resp.status === 401) return 'Sign in required';
   if (resp.status === 403) return NOT_PERMITTED;
-  return undefined;
+  return resp.loadError;
 }
 
 function emitLoadStatus(errMsg) {
@@ -142,11 +143,17 @@ export async function getData(input) {
   let isVersion = false;
   if (versionId) {
     isVersion = true;
-    resp = await versions.get({ org, site, path, versionId });
+    resp = await readWithPermissions(
+      { org, site, path },
+      () => versions.get({ org, site, path, versionId }),
+    );
   } else if (view === 'config') {
     resp = await config.get({ org, site, cachebust: true });
   } else {
-    resp = await source.get({ org, site, path, cachebust: true });
+    resp = await readWithPermissions(
+      { org, site, path },
+      () => source.get({ org, site, path, cachebust: true }),
+    );
   }
 
   // Set permissions even if the file is a 404

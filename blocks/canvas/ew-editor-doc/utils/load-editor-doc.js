@@ -1,4 +1,5 @@
-import { buildSourceUrl, checkDoc } from './source.js';
+import { buildSourceUrl, checkDoc, normalizeSourcePath } from './source.js';
+import { readWithPermissions } from '../../../shared/source-access.js';
 import { initIms } from '../../../shared/utils.js';
 import { NOT_PERMITTED } from '../../../shared/empty-list.js';
 
@@ -6,6 +7,7 @@ export function sessionErrorFromResponse(resp) {
   const status = resp?.status;
   if (typeof status !== 'number') return { ok: false, error: 'Could not reach the content store' };
   if (resp.ok) return null;
+  if (resp.loadError) return { ok: false, error: resp.loadError };
   // A missing document is not an error: the caller prompts the author to create it.
   if (status === 404) return { ok: false, notFound: true };
   if (status === 401) return { ok: false, error: 'Sign in required' };
@@ -41,7 +43,11 @@ export async function resolveEditorDocSession(ctx) {
   }
   if (!sourceUrl) return { ok: false, error: 'Could not reach the content store' };
 
-  const resp = await checkDoc(sourceUrl);
+  const [org, site, ...parts] = normalizeSourcePath(ctx.path).split('/');
+  const resp = await readWithPermissions(
+    { org, site, path: `/${parts.join('/')}.html` },
+    () => checkDoc(sourceUrl),
+  );
   const failure = sessionErrorFromResponse(resp);
   if (failure) {
     // Thread the token and sourceUrl through so a create-on-not-found flow

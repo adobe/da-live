@@ -3,6 +3,7 @@ import getPathDetails from '../shared/pathDetails.js';
 import { addRecentFile } from '../shared/recent-files.js';
 import { contentLogin, livePreviewLogin } from '../shared/utils.js';
 import { getNx, getNx2, getNx2Api, getNxEWFlags, setPageTitle } from '../../scripts/utils.js';
+import { readWithPermissions } from '../shared/source-access.js';
 import { renderEmptyList, EMPTY_LIST_CSS, NOT_PERMITTED } from '../shared/empty-list.js';
 
 import './da-title/da-title.js';
@@ -22,9 +23,9 @@ const DOMPARSER = new DOMParser();
 let prose;
 let prosePromise;
 
-async function getDoc(path) {
+async function getDoc({ org, site, path, fullpath }) {
   const { source } = await getNx2Api();
-  return source.get(path);
+  return readWithPermissions({ org, site, path }, () => source.get(fullpath));
 }
 
 async function createDoc(path) {
@@ -80,7 +81,7 @@ async function setUI(el) {
   // resolves from cache instead of gating the WebSocket on a network round-trip.
   getNx2Api().then(({ isHlx6 }) => isHlx6(details.org, details.site)).catch(() => {});
 
-  const docPromise = getDoc(details.fullpath);
+  const docPromise = getDoc(details);
   prosePromise ??= import('./prose/index.js');
 
   // Start WebSocket as soon as prose module loads (don't wait for logins/doc)
@@ -104,10 +105,11 @@ async function setUI(el) {
 
   const resp = await docPromise;
 
-  if (resp.status === 401 || resp.status === 403) {
+  if (resp.status === 401 || resp.status === 403 || resp.loadError) {
     wsPromise.then(({ wsProvider }) => wsProvider.disconnect()).catch(() => {});
     daTitle.permissions = resp.permissions;
-    const message = resp.status === 401 ? 'Sign in required' : NOT_PERMITTED;
+    const message = resp.loadError
+      ?? (resp.status === 401 ? 'Sign in required' : NOT_PERMITTED);
     showNotPermitted({ el, daTitle, message });
     return;
   }
