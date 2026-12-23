@@ -47,6 +47,14 @@ describe('readWithPermissions', () => {
     expect((await readWithPermissions(helix, source())).permissions).to.deep.equal(['read']);
   });
 
+  it('grants no write on a path whose status is about another document', async () => {
+    stubFetch(() => Response.json({ preview: { permissions: ['list', 'read', 'write'] } }));
+    const resp = await readWithPermissions({ ...helix, path: '/docs/page.md.html' }, source());
+    expect(resp.permissions).to.deep.equal(['read']);
+    expect(await resp.text()).to.equal('stored');
+    expect(calls).to.deep.equal([]);
+  });
+
   it('reports a status it cannot read instead of a permission', async () => {
     const failures = [
       [() => new Response('', { status: 429 }), 'Could not load the document (429)'],
