@@ -1,5 +1,6 @@
 import { LitElement, html, nothing } from 'da-lit';
 import { getNx2Api } from '../../../scripts/utils.js';
+import { canEditSource } from '../../shared/source-access.js';
 import { saveSource } from '../api.js';
 import { firstSheetName, getRows, setRows } from '../sheets.js';
 import { renderAlert, renderField } from '../editors/fields.js';
@@ -39,6 +40,9 @@ export async function runImport({
 }) {
   const { source } = await getNx2Api();
   const folder = docFolder(listPath);
+  const targets = [listPath, ...blocks.map((block) => `${folder}${block.name}.html`)];
+  const allowed = await Promise.all(targets.map((path) => canEditSource(org, site, path)));
+  if (allowed.some((writable) => !writable)) throw new Error(IMPORT.noWriteAccess);
   const rows = [];
   const failed = [];
   for (let i = 0; i < blocks.length; i += 1) {

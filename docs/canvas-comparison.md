@@ -1,6 +1,6 @@
 # Native canvas comparison
 
-The canvas comparison is a read-only, non-modal surface over the editor mount. The current editor stays mounted (temporarily inert), and the right-hand panel remains visible and interactive. `ew-comparison` owns the comparison renderer; version history imports it. Both use the shared HTML diff builder. The existing version-history modal is unchanged unless `embedded` is explicitly set.
+The canvas comparison is a read-only, non-modal surface over the editor mount. The current editor stays mounted (temporarily inert), and the right-hand panel remains visible and interactive. The comparison renderer, `ew-canvas-compare`, lives in `blocks/shared/version/`; `ew-comparison` and version history both import it. Both use the shared HTML diff builder. The existing version-history modal is unchanged unless `embedded` is explicitly set.
 
 ## Inputs
 
@@ -20,7 +20,8 @@ The canvas comparison is a read-only, non-modal surface over the editor mount. T
 
 ## Display and lifecycle
 
-- **Side by side** separates the baseline and candidate into two columns, labeled with their named modes or full source paths. Turning it off shows removals and additions together in one unified diff. Red indicates removed baseline content; green indicates added candidate content.
+- **Side by side** puts the baseline on the left and the candidate on the right, labeled with their named modes or full source paths. Turning it off shows removals and additions together in one unified diff. Red indicates removed baseline content; green indicates added candidate content.
+- Version-history comparisons follow the same baseline-to-current direction: the selected earlier version (including the last-previewed version) is labeled on the left, and Current is on the right. Removed content is red on the left; additions to the current document are green on the right. Opening or closing a version-history comparison does not change either version; Restore remains an explicit action.
 - Close restores the editor's previous inert state and returns focus when focus was in the comparison.
 - Close, page changes and replacement comparisons invalidate outstanding work. After awaiting save, the comparison re-checks its generation and current page context before serializing or loading content.
 - Document changes mark a document comparison stale. Refresh rebuilds it.

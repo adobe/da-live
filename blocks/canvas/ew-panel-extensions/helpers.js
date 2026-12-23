@@ -1,16 +1,17 @@
 /* eslint-disable import/no-unresolved -- importmap */
 import { DOMParser as PMDOMParser, DOMSerializer, NodeSelection, Slice, TextSelection } from 'da-y-wrapper';
-import { slug } from '../../../deps/github-slugger/dist/index.js';
 import { getNx, getNx2Api, sanitizeName } from '../../../scripts/utils.js';
 import { daFetch, getAuthToken } from '../../shared/utils.js';
 import { fetchLibrarySource } from '../../shared/library-source.js';
 import { CON_ORIGIN } from '../../shared/constants.js';
+import createHeadingSlugger from '../../shared/heading-ids.js';
 import { getPreviewProxyDetails, ensurePreviewProxySession, toPreviewProxyUrl } from '../../shared/preview-proxy.js';
 import { getPreviewOrigin } from '../editor-utils/editor-utils.js';
 import { getCanvasBranch } from '../utils/branch.js';
 import { htmlToProse } from '../../edit/utils/helpers.js';
 import { getExtensionsBridge } from '../editor-utils/extensions-bridge.js';
 import { getBlockPositions } from '../editor-utils/blocks.js';
+import { createVersionHistoryView } from '../../shared/version/version-history-view.js';
 import {
   getCommentsBridge,
   formatCommentsViewLabel,
@@ -43,24 +44,12 @@ function isHeading(el) {
 }
 
 function addHeadingIds(doc) {
-  // Match helix-html-pipeline's add-heading-ids and IDSlugger. Every missing
-  // heading ID participates, even when the heading does not label a variant.
-  // https://github.com/adobe/helix-html-pipeline/blob/main/src/utils/id-slugger.js
-  const occurrences = new Map();
+  // Every missing heading ID participates, even when the heading does not label a variant.
+  const headingId = createHeadingSlugger();
   doc.querySelectorAll('h1, h2, h3, h4, h5, h6').forEach((heading) => {
     if (heading.id) return;
-    const text = heading.textContent.trim();
-    if (!text) return;
-
-    const original = slug(text).replace(/^\d+-+/, '');
-    let id = original;
-    while (occurrences.has(id)) {
-      const count = occurrences.get(original) + 1;
-      occurrences.set(original, count);
-      id = `${original}-${count}`;
-    }
-    occurrences.set(id, 0);
-    heading.id = id;
+    const id = headingId(heading.textContent);
+    if (id) heading.id = id;
   });
 }
 
@@ -618,6 +607,15 @@ function loadLibrarySheet(org, site, sheet) {
 export const loadBlockOptions = (org, site) => loadLibrarySheet(org, site, 'options');
 export const loadBlockEditor = (org, site) => loadLibrarySheet(org, site, 'editor');
 
+export async function getBlockEditor(org, site, blockName) {
+  const normalize = (name) => (name || '').toLowerCase().replace(/[\s_-]+/g, ' ').trim();
+  const rows = await loadBlockEditor(org, site);
+  return rows
+    .filter((row) => normalize(row.block) === normalize(blockName))
+    .map((row) => row.property?.match(/^\s*editor\s*=\s*(.+?)\s*$/i)?.[1].trim())
+    .find(Boolean) || null;
+}
+
 export function resetBlockOptionsCache() {
   librarySheetCache.clear();
 }
@@ -889,17 +887,9 @@ function createFileExplorerView() {
   };
 }
 
-function createVersioningView() {
-  return {
-    id: 'versions',
-    label: 'Versions',
-    section: 'Editor',
-    firstParty: true,
-    load: async () => {
-      await import('../ew-canvas-versions/ew-canvas-versions.js');
-      return document.createElement('ew-canvas-versions');
-    },
-  };
+async function loadCanvasVersionAdapter() {
+  const { canvasVersionAdapter } = await import('../ew-canvas-versions/canvas-version-adapter.js');
+  return canvasVersionAdapter;
 }
 
 export function createPreflightView() {
@@ -1058,7 +1048,7 @@ export async function getCanvasToolPanelViews({ org, site }) {
     createOutlineView(),
     createMetadataView(),
     createFileExplorerView(),
-    createVersioningView(),
+    createVersionHistoryView({ loadAdapter: loadCanvasVersionAdapter }),
     createCommentsView(),
     createPreflightView(),
     ...library.map((ext) => extensionToPanelView(ext, 'Library')),

@@ -3,6 +3,7 @@ import { getNx } from '../../scripts/utils.js';
 import inlinesvg from '../shared/inlinesvg.js';
 import { handleSave } from './utils/utils.js';
 import makeKeyboardAccessible, { releaseKeyboard } from './utils/keyboard.js';
+import { addRichText, hasRichText } from './utils/rich-text-menu.js';
 
 const { loadStyle } = await import(`${getNx()}/utils/utils.js`);
 
@@ -98,6 +99,7 @@ class DaSheetTabs extends LitElement {
       handleSave(this.jexcel, this.tabContainer.details.view);
     };
     makeKeyboardAccessible(newSheet);
+    if (this.jexcel.some(hasRichText)) addRichText(newSheet);
     // Keep keys in the name input until the user moves into the new grid
     releaseKeyboard();
 

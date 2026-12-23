@@ -1,3 +1,84 @@
+# [1.56.0](https://github.com/adobe/da-live/compare/v1.55.0...v1.56.0) (2026-12-22)
+
+
+### Features
+
+* **config:** add editor config folder mappings ([#1829](https://github.com/adobe/da-live/issues/1829)) ([60db315](https://github.com/adobe/da-live/commit/60db3151792ac61dece230f09ae2c4b5e0bff74d))
+
+# [1.55.0](https://github.com/adobe/da-live/compare/v1.54.0...v1.55.0) (2026-12-22)
+
+
+### Features
+
+* pass the user's IMS org to plugins in the SDK init payload ([#1877](https://github.com/adobe/da-live/issues/1877)) ([72d9597](https://github.com/adobe/da-live/commit/72d959775faaa271ba5cbcffe4e08397657f8ead)), closes [#1850](https://github.com/adobe/da-live/issues/1850)
+
+# [1.54.0](https://github.com/adobe/da-live/compare/v1.53.0...v1.54.0) (2026-12-21)
+
+
+### Bug Fixes
+
+* **ew:** copy current row layout when adding new rows & allow new rows via tab from single cell rows ([#1495](https://github.com/adobe/da-live/issues/1495)) ([38ed070](https://github.com/adobe/da-live/commit/38ed070106e70410d8629939eaed06b2b0e25638))
+
+
+### Features
+
+* **sheet:** add opt-in rich text editing for cells ([#1879](https://github.com/adobe/da-live/issues/1879)) ([27422c8](https://github.com/adobe/da-live/commit/27422c8a276475bcf3b0972cc687b29d5cc3b948))
+
+# [1.53.0](https://github.com/adobe/da-live/compare/v1.52.1...v1.53.0) (2026-12-18)
+
+
+### Features
+
+* browse the content tree from the EW link dialog ([#1882](https://github.com/adobe/da-live/issues/1882)) ([b211cce](https://github.com/adobe/da-live/commit/b211cce0ebf58aba9e4d58d4dde9e0c965cdbc0b))
+
+## [1.52.1](https://github.com/adobe/da-live/compare/v1.52.0...v1.52.1) (2026-12-18)
+
+
+### Bug Fixes
+
+* correct comparison order ([#1796](https://github.com/adobe/da-live/issues/1796)) ([83776f5](https://github.com/adobe/da-live/commit/83776f5e854bd37b8d42f67d0094f002b3b724da))
+
+# [1.52.0](https://github.com/adobe/da-live/compare/v1.51.1...v1.52.0) (2026-12-18)
+
+
+### Bug Fixes
+
+* remove edit block toolbar action and unused modal ([#1648](https://github.com/adobe/da-live/issues/1648)) ([2e9757f](https://github.com/adobe/da-live/commit/2e9757f7180a5e7eb0f2cd35c13e7df3b2b7b056))
+
+
+### Features
+
+* **canvas:** load quick edit from the canvas da-nx branch ([#1907](https://github.com/adobe/da-live/issues/1907)) ([e07cefd](https://github.com/adobe/da-live/commit/e07cefd0d911b4d58c48ff76368be520ca4dabf8))
+* open configured block editor extensions from toolbar ([#1838](https://github.com/adobe/da-live/issues/1838)) ([df35654](https://github.com/adobe/da-live/commit/df3565487db7a50784193eb9c709e2c53ce311e2))
+
+## [1.51.1](https://github.com/adobe/da-live/compare/v1.51.0...v1.51.1) (2026-12-17)
+
+
+### Bug Fixes
+
+* share the version history panel across editors and show its error toasts ([#1869](https://github.com/adobe/da-live/issues/1869)) ([4c1ea29](https://github.com/adobe/da-live/commit/4c1ea2903274c1893a3ec7dd347d18c34dd92838))
+
+# [1.51.0](https://github.com/adobe/da-live/compare/v1.50.2...v1.51.0) (2026-12-17)
+
+
+### Features
+
+* **canvas:** add device viewport switching ([#1836](https://github.com/adobe/da-live/issues/1836)) ([d787132](https://github.com/adobe/da-live/commit/d787132094a7b968a9ab84e7d34f7d74132498e6)), closes [#1129](https://github.com/adobe/da-live/issues/1129)
+
+## [1.50.2](https://github.com/adobe/da-live/compare/v1.50.1...v1.50.2) (2026-12-17)
+
+
+### Bug Fixes
+
+* **canvas:** match editor and live list items ([#1902](https://github.com/adobe/da-live/issues/1902)) ([727cbc5](https://github.com/adobe/da-live/commit/727cbc5ef89977a7f24733b47d82b2a656707d6a))
+
+## [1.50.1](https://github.com/adobe/da-live/compare/v1.50.0...v1.50.1) (2026-12-17)
+
+
+### Bug Fixes
+
+* open configuration and permissions apps in read-only or edit mode based on user access ([#1904](https://github.com/adobe/da-live/issues/1904)) ([faf22cd](https://github.com/adobe/da-live/commit/faf22cdf6908f7957fde589e7ab9d5333bc2bab2))
+
 # [1.50.0](https://github.com/adobe/da-live/compare/v1.49.2...v1.50.0) (2026-12-16)
 
 
