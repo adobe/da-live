@@ -50,54 +50,18 @@ async function loadScope(org, site) {
   });
 }
 
-async function loadProfile(org, site) {
-  return shareRequest(`profile/${org}/${site}`, async () => {
+async function loadPermissions(org, site) {
+  return shareRequest(`status/${org}/${site}`, async () => {
     const api = await getNx2Api();
-    const query = new URLSearchParams({ org, site });
     const response = checkResponse(await api.daFetch({
-      url: `${AEM_API}/profile?${query}`,
+      url: `${AEM_API}/${org}/sites/${site}/status/`,
       opts: { cache: 'no-store' },
     }));
-    if (!response.ok) return null;
-    const { profile } = await response.json();
-    if (!isObject(profile)) throw new TypeError('Invalid API user profile');
-    if (profile.imsGroups !== undefined && !Array.isArray(profile.imsGroups)) {
-      throw new TypeError('Invalid API user groups');
-    }
-    if (profile.roles !== undefined && (!Array.isArray(profile.roles)
-      || profile.roles.some((role) => typeof role !== 'string'))) {
-      throw new TypeError('Invalid API profile roles');
-    }
-    return profile;
+    if (!response.ok) return [];
+    const { config } = await response.json();
+    if (!Array.isArray(config?.permissions)) throw new TypeError('Invalid configuration permissions');
+    return config.permissions;
   });
-}
-
-function hasRole(policy, profile, allowedRoles) {
-  if (!profile) return false;
-  if (profile.roles?.some((role) => allowedRoles.includes(role))) return true;
-  if (!policy) return false;
-  const identities = [
-    profile.email, profile.user_id, profile.preferred_username, ...profile.imsGroups || [],
-  ].filter((value) => typeof value === 'string' && value).map((value) => value.toLowerCase());
-  if (!identities.length) throw new TypeError('API user profile has no identities');
-  if (policy.role !== undefined && !isObject(policy.role)) {
-    throw new TypeError('Invalid administrative role mapping');
-  }
-  const roles = policy.role || {};
-  const list = (value) => (Array.isArray(value) ? value : [value]);
-
-  // Content ACLs grant no config permissions, but their presence disables default roles.
-  if (!Object.keys(roles).length && !Object.keys(policy.acl || {}).length) {
-    const defaults = list(policy.defaultRole ?? profile.defaultRole);
-    return defaults.some((role) => allowedRoles.includes(role));
-  }
-  return allowedRoles.some((role) => list(roles[role]).some((member) => {
-    if (typeof member !== 'string' || member.endsWith('.json')) return false;
-    const principal = member.toLowerCase();
-    return principal === '*' || identities.some((identity) => (
-      principal === identity || (identity.includes('@') && principal === `*@${identity.split('@')[1]}`)
-    ));
-  }));
 }
 
 async function checkAccess(org, site, resource, action) {
@@ -113,9 +77,7 @@ async function checkAccess(org, site, resource, action) {
     if (!access.read) return false;
     if (action === 'read' && (resource !== 'policy' || !access.hlx6 || access.policy)) return true;
     if (!access.hlx6) return access.write;
-    const profile = await loadProfile(org, site);
-    return hasRole(access.policy, profile, action === 'administer'
-      ? ['admin', 'ops'] : ['admin', 'config_admin', 'ops']);
+    return (await loadPermissions(org, site)).includes('write');
   } catch (error) {
     // eslint-disable-next-line no-console
     console.warn(`Could not check ${resource} configuration ${action} access`, error);
@@ -126,8 +88,8 @@ async function checkAccess(org, site, resource, action) {
 /**
  * Positive access checks, not server-side authorization. Unconfirmed edit access is false.
  * Org config always means DA org CONFIG; site checks select DA or Helix 6 automatically.
- * Helix 6 reads may be redacted. Edits require an administrative role in the policy
- * or authenticated API profile; reading config or an empty policy grants no write access.
+ * Helix 6 reads may be redacted. Edits require the config write permission in the site status,
+ * which includes roles from the org and groups; reading config grants no write access.
  */
 export const canReadOrgConfig = (org) => checkAccess(org, undefined, 'org', 'read');
 export const canEditOrgConfig = (org) => checkAccess(org, undefined, 'org', 'write');
@@ -154,6 +116,3 @@ export const canReadAccessPolicy = (org, site) => checkAccess(org, site, 'policy
 
 /** Allows ordinary policy edits, not protected Admin grants or API-key management on Helix 6. */
 export const canEditAccessPolicy = (org, site) => checkAccess(org, site, 'policy', 'write');
-
-/** Separates protected Admin-policy changes from the ordinary edits allowed to Config Admin. */
-export const canAdministerAccessPolicy = (org, site) => checkAccess(org, site, 'policy', 'administer');
