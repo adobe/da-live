@@ -47,6 +47,31 @@ export function getTableInfo(state, pos) {
   };
 }
 
+function firstLinkHref(node) {
+  let href = null;
+  node.descendants((child) => {
+    href ??= child.marks?.find((mark) => mark.type.name === 'link')?.attrs.href ?? null;
+    return !href;
+  });
+  return href;
+}
+
+export function getFragmentHref(node) {
+  if (node?.type.name === 'table') {
+    if (getTableBlockName(node) !== 'fragment') return null;
+    return firstLinkHref(node) || node.maybeChild(1)?.textContent.trim() || null;
+  }
+  if (node?.type.name !== 'paragraph') return null;
+  const href = firstLinkHref(node);
+  if (!href?.includes('/fragments/')) return null;
+  let linkOnly = true;
+  node.forEach((child) => {
+    if (child.isText && !child.text.trim()) return;
+    linkOnly &&= child.marks.some((mark) => mark.type.name === 'link' && mark.attrs.href === href);
+  });
+  return linkOnly ? href : null;
+}
+
 /** The variant descriptor inside the block header's parentheses, or '' if none. */
 export function getTableBlockVariant(tableNode) {
   const firstRow = tableNode?.firstChild;

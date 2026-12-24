@@ -1,6 +1,7 @@
 import { expect } from '@esm-bundle/chai';
-import { TextSelection } from 'da-y-wrapper';
+import { NodeSelection, TextSelection } from 'da-y-wrapper';
 import { createCommentsController } from '../../../../../blocks/canvas/comments/helpers/controller.js';
+import { decodeAnchor } from '../../../../../blocks/canvas/comments/helpers/anchor.js';
 import commentPlugin, { commentPluginKey } from '../../../../../blocks/canvas/comments/comment-plugin.js';
 import { createTestEditor, destroyEditor } from '../../edit/prose/test-helpers.js';
 
@@ -122,6 +123,34 @@ describe('comments helpers/controller', () => {
     c.openPanel({ pendingAnchor: { anchorType: 'text' } });
     expect(c.panelOpen).to.be.true;
     expect(c.pendingAnchor.anchorType).to.equal('text');
+    destroyEditor(editor);
+    c.destroy();
+  });
+
+  it('requestCompose anchors a selected fragment paragraph to its text', async () => {
+    const { controller: c, editor } = await createControllerWithPlugin();
+    const { view } = editor;
+    const { schema } = view.state;
+    const link = schema.marks.link.create({ href: '/fragments/promo' });
+    const para = schema.nodes.paragraph.create(null, schema.text('promo', [link]));
+    view.dispatch(view.state.tr.insert(0, para));
+    view.dispatch(view.state.tr.setSelection(NodeSelection.create(view.state.doc, 0)));
+    c.requestCompose();
+    expect(c.pendingAnchor.anchorType).to.equal('text');
+    expect(c.pendingAnchor.anchorText).to.equal('promo');
+    const range = decodeAnchor({ anchor: c.pendingAnchor, state: view.state });
+    expect(range).to.deep.equal({ from: 1, to: 6 });
+    destroyEditor(editor);
+    c.destroy();
+  });
+
+  it('requestCompose has no anchor for a selected empty paragraph', async () => {
+    const { controller: c, editor } = await createControllerWithPlugin();
+    const { view } = editor;
+    view.dispatch(view.state.tr.insert(0, view.state.schema.nodes.paragraph.create()));
+    view.dispatch(view.state.tr.setSelection(NodeSelection.create(view.state.doc, 0)));
+    c.requestCompose();
+    expect(c.pendingAnchor).to.equal(null);
     destroyEditor(editor);
     c.destroy();
   });
