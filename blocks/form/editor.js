@@ -5,12 +5,12 @@ import { getNx2 } from '../../scripts/utils.js';
 import { loadAssetSetup } from './assets/setup.js';
 import { loadFormContext } from './utils/context.js';
 import { checkHelix6 } from './utils/da-api.js';
-import { syncDeliveryUrlMetas } from './utils/delivery-metas.js';
+import { applyOpenUrls, syncDeliveryUrlMetas } from './utils/delivery-metas.js';
 import { attachPersistence, htmlSerializer, serializeJson } from './utils/persistence.js';
 import { loadPreviewOrigin } from './utils/preview.js';
 import { detailsFromContext } from './utils/source.js';
 import { addRecentFile } from '../shared/recent-files.js';
-import { isJsonPreviewEnabled } from './utils/config.js';
+import { getOpenUrls, isJsonPreviewEnabled } from './utils/config.js';
 import { NAV_ORIGIN, formEvents } from './events.js';
 
 import './views/editor.js';
@@ -224,6 +224,23 @@ class Form extends LitElement {
         : htmlSerializer(() => this._writerConfig),
     });
     this._navigation = { pointer: DATA_POINTER, origin: null, seq: 0 };
+    this._loadOpenUrls(json?.metadata?.schemaName);
+  }
+
+  /**
+   * Points the Send button at the site's page for the document, when the site config names
+   * one. Without it, the button keeps opening the record's JSON.
+   * @param {string} [schema] The schema name of the document.
+   * @returns {Promise<void>} Settles once the URLs are applied, or skipped for a stale load.
+   */
+  async _loadOpenUrls(schema = '') {
+    const version = this._loadVersion;
+    const { owner, repo, fullpath, extension, name } = this._details ?? {};
+    if (!owner || !fullpath) return;
+    const path = fullpath.slice(`/${owner}/${repo}`.length, -extension.length);
+    const values = { path, slug: name, schema };
+    const urls = await getOpenUrls({ org: owner, site: repo, values });
+    if (version === this._loadVersion) applyOpenUrls(urls);
   }
 
   /**
