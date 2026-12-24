@@ -410,6 +410,61 @@ describe('DaNew', () => {
     });
   });
 
+  describe('_handleLinkSubmit', () => {
+    let el;
+    let savedFetch;
+    let items;
+    let respond;
+
+    beforeEach(async () => {
+      el = new DaNew();
+      el.fullpath = '/org/repo';
+      items = [];
+      el.addEventListener('newitem', ({ detail }) => items.push(detail.item));
+      savedFetch = window.fetch;
+      window.fetch = async (url) => {
+        if (String(url).includes('/ping/')) return new Response('', { status: 200 });
+        return respond();
+      };
+      document.body.append(el);
+      el._linkDialogOpen = true;
+      await el.updateComplete;
+    });
+
+    afterEach(() => {
+      el.remove();
+      window.fetch = savedFetch;
+    });
+
+    const submit = async () => {
+      await el._handleLinkSubmit({ detail: { href: 'https://example.com', text: 'My Link' } });
+      await el.updateComplete;
+    };
+
+    it('adds the item and closes the dialog when the link is saved', async () => {
+      respond = () => new Response(null, { status: 201 });
+      await submit();
+      expect(items).to.deep.equal([{ name: 'my-link', path: '/org/repo/my-link.link', ext: 'link' }]);
+      expect(el._linkDialogOpen).to.be.false;
+      expect(el.shadowRoot.querySelector('[role="alert"]')).to.be.null;
+    });
+
+    it('shows an error and adds no item when the server refuses the link', async () => {
+      respond = () => new Response(null, { status: 415 });
+      await submit();
+      expect(items).to.deep.equal([]);
+      expect(el._linkDialogOpen).to.be.false;
+      expect(el.shadowRoot.querySelector('[role="alert"]').textContent).to.contain('415');
+    });
+
+    it('shows an error and adds no item when the request fails', async () => {
+      respond = () => { throw new TypeError('Failed to fetch'); };
+      await submit();
+      expect(items).to.deep.equal([]);
+      expect(el.shadowRoot.querySelector('[role="alert"]').textContent).to.contain('Failed to fetch');
+    });
+  });
+
   describe('create dialog labels', () => {
     it('titles the document dialog "New page"', () => {
       const el = new DaNew();
@@ -454,16 +509,13 @@ describe('DaNew', () => {
   describe('render', () => {
     const menuIds = (el) => el.shadowRoot.querySelector('nx-menu').items.map(({ id }) => id);
 
-    describe('structured content option', () => {
+    describe('options that depend on the site type', () => {
       let savedFetch;
-      let pings;
       let el;
 
       beforeEach(() => {
         savedFetch = window.fetch;
-        pings = [];
         window.fetch = async (url) => {
-          if (String(url).includes('/ping/')) pings.push(String(url));
           const headers = String(url).endsWith('/hlx6') ? { 'x-api-upgrade-available': 'true' } : {};
           return new Response('', { headers });
         };
@@ -482,24 +534,42 @@ describe('DaNew', () => {
         el.editor = editor;
         document.body.append(el);
         await el.updateComplete;
-        await el._syncStructuredContentOption();
+        await el._syncSiteType();
         await el.updateComplete;
       };
 
-      it('is not offered outside a form editor folder, without a site check', async () => {
+      it('does not offer structured content outside a form editor folder', async () => {
         await mount({ fullpath: '/sc-org/hlx6/forms', editor: '/edit#' });
         expect(menuIds(el)).to.not.include('structured-content');
-        expect(pings).to.have.lengthOf(0);
       });
 
-      it('is offered in a form editor folder on Helix 6', async () => {
+      it('offers structured content in a form editor folder on Helix 6', async () => {
         await mount({ fullpath: '/sc-org/hlx6/forms', editor: '/form#' });
         expect(menuIds(el)).to.include('structured-content');
       });
 
-      it('is not offered in a form editor folder on Helix 5', async () => {
+      it('does not offer structured content in a form editor folder on Helix 5', async () => {
         await mount({ fullpath: '/sc-org/hlx5/forms', editor: '/form#' });
         expect(menuIds(el)).to.not.include('structured-content');
+      });
+
+      it('does not offer Link on Helix 6', async () => {
+        await mount({ fullpath: '/sc-org/hlx6/docs', editor: '/edit#' });
+        expect(menuIds(el)).to.not.include('link');
+      });
+
+      it('offers Link on Helix 5', async () => {
+        await mount({ fullpath: '/sc-org/hlx5/docs', editor: '/edit#' });
+        expect(menuIds(el)).to.include('link');
+      });
+
+      it('offers Link again after moving from a Helix 6 site to a Helix 5 site', async () => {
+        await mount({ fullpath: '/sc-org/hlx6/docs', editor: '/edit#' });
+        el.fullpath = '/sc-org/hlx5/docs';
+        await el.updateComplete;
+        await el._syncSiteType();
+        await el.updateComplete;
+        expect(menuIds(el)).to.include('link');
       });
     });
 
