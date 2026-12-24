@@ -3,6 +3,7 @@ import getPathDetails from '../shared/pathDetails.js';
 import { addRecentFile } from '../shared/recent-files.js';
 import { contentLogin, livePreviewLogin } from '../shared/utils.js';
 import { getNx, getNx2, getNx2Api, getNxEWFlags, setPageTitle } from '../../scripts/utils.js';
+import { readWithPermissions } from '../shared/source-permissions.js';
 import { renderEmptyList, EMPTY_LIST_CSS, NOT_PERMITTED } from '../shared/empty-list.js';
 
 import './da-title/da-title.js';
@@ -23,8 +24,8 @@ let prose;
 let prosePromise;
 
 async function getDoc(path) {
-  const { source } = await getNx2Api();
-  return source.get(path);
+  const { source, fromPath } = await getNx2Api();
+  return readWithPermissions(fromPath(path), () => source.get(path));
 }
 
 async function createDoc(path) {
@@ -104,10 +105,10 @@ async function setUI(el) {
 
   const resp = await docPromise;
 
-  if (resp.status === 401 || resp.status === 403) {
+  if (resp.status === 401 || resp.status === 403 || resp.loadError) {
     wsPromise.then(({ wsProvider }) => wsProvider.disconnect()).catch(() => {});
     daTitle.permissions = resp.permissions;
-    const message = resp.status === 401 ? 'Sign in required' : NOT_PERMITTED;
+    const message = resp.loadError ?? (resp.status === 401 ? 'Sign in required' : NOT_PERMITTED);
     showNotPermitted({ el, daTitle, message });
     return;
   }

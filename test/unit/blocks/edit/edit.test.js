@@ -50,6 +50,76 @@ describe('edit entry point', () => {
   });
 });
 
+describe('edit permissions on Helix 6', () => {
+  let statusPath;
+
+  async function open(site, status, page = 'page') {
+    const { href } = window.location;
+    const { title } = document;
+    const savedSocket = window.WebSocket;
+    document.querySelectorAll('da-title, da-content').forEach((area) => area.remove());
+    const el = document.createElement('div');
+    document.body.append(el);
+    window.WebSocket = function FakeWebSocket() {
+      this.readyState = 0;
+      this.send = () => {};
+      this.close = () => {};
+    };
+    const clock = sinon.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    sinon.stub(window, 'fetch').callsFake(async (url) => {
+      const path = String(url);
+      if (path.includes('/ping/')) return new Response('', { headers: { 'x-api-upgrade-available': 'true' } });
+      if (!path.includes('/status/')) return new Response('{}');
+      [, statusPath] = path.split('/status');
+      return status();
+    });
+    const resp = Object.assign(new Response('<main></main>'), { permissions: ['read', 'write'] });
+    sinon.stub(source, 'get').resolves(resp);
+    setImsResult({ accessToken: { token: 'test-token' } });
+    const addListener = sinon.spy(window, 'addEventListener');
+    try {
+      window.history.replaceState(null, '', `/edit#/org/${site}/docs/${page}`);
+      await init(el);
+      const opened = () => el.querySelector('da-title')?.permissions;
+      for (let i = 0; i < 100 && !opened(); i += 1) {
+        // eslint-disable-next-line no-await-in-loop
+        await new Promise((resolve) => { setTimeout(resolve, 20); });
+      }
+      return {
+        permissions: opened(),
+        content: el.querySelector('da-content')?.permissions,
+        message: el.querySelector('.da-edit-not-permitted h3')?.textContent,
+      };
+    } finally {
+      el.remove();
+      addListener.getCalls().forEach(({ args }) => window.removeEventListener(...args));
+      clock.uninstall();
+      sinon.restore();
+      setImsResult(undefined);
+      window.WebSocket = savedSocket;
+      window.history.replaceState(null, '', href);
+      document.title = title;
+    }
+  }
+
+  it('opens the document read-only for a user without write', async () => {
+    const { permissions, content, message } = await open('viewedit', () => Response.json({ preview: { permissions: ['list', 'read'] } }));
+    expect(permissions).to.deep.equal(['list', 'read']);
+    expect(content).to.deep.equal(['list', 'read']);
+    expect(message).to.equal(undefined);
+  });
+
+  it('asks for the web path of an index document', async () => {
+    await open('viewindex', () => Response.json({ preview: { permissions: ['read'] } }), 'index');
+    expect(statusPath).to.equal('/docs/');
+  });
+
+  it('shows the reason when the permissions cannot be read', async () => {
+    const { message } = await open('limitedit', () => new Response('', { status: 429 }));
+    expect(message).to.equal('Could not load the document (429)');
+  });
+});
+
 describe('edit not permitted message', () => {
   let el;
   let daTitle;

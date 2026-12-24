@@ -57,6 +57,14 @@ describe('sessionErrorFromResponse', () => {
     });
   });
 
+  it('names the reason when the permissions could not be read', () => {
+    const resp = Object.assign(respond(503), { loadError: 'Could not load the document (429)' });
+    expect(sessionErrorFromResponse(resp)).to.deep.equal({
+      ok: false,
+      error: 'Could not load the document (429)',
+    });
+  });
+
   it('says so when the store was never reached', () => {
     // nx2 daFetch answers {} when it has no token to send, which carries no status.
     expect(sessionErrorFromResponse({})).to.deep.equal({
