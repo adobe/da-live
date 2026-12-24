@@ -5,8 +5,7 @@ import {
   getNx,
   getNx2,
   getNx2Api,
-  getPacedRetry,
-  getPathLimiter,
+  getPathPause,
   sanitizePathParts,
 } from '../../../../scripts/utils.js';
 import {
@@ -17,14 +16,11 @@ import {
   initIms,
 } from '../../../shared/utils.js';
 import { renderEmptyList, NOT_PERMITTED } from '../../../shared/empty-list.js';
-import { isBusy } from '../shared/search.js';
 import { createVersion } from '../../../shared/version/version-actions.js';
 
 export const MAX_DELETE_COUNT = 1000;
 export const DELETE_CONFIRM_THRESHOLD = 10;
 export const MAX_PREFLIGHT_COUNT = 200;
-const BUSY_MS = 60000;
-const BUSY_TRIES = 3;
 
 const COPY_ICON_SRC = '/img/icons/s2-icon-paste-20-n.svg';
 const CHECKMARK_ICON_SRC = '/img/icons/s2-icon-checkmark-20-n.svg';
@@ -122,7 +118,6 @@ export default class DaListBase extends LitElement {
   disconnectedCallback() {
     if (this._observer) this._observer.disconnect();
     if (this._autoCheckTimer) clearTimeout(this._autoCheckTimer);
-    clearTimeout(this._busyTimer);
     this._pageController?.abort();
     this._timers?.forEach(clearTimeout);
     this._timers?.clear();
@@ -198,33 +193,33 @@ export default class DaListBase extends LitElement {
   }
 
   async getList() {
-    clearTimeout(this._busyTimer);
     this._pageController?.abort();
+    const controller = new AbortController();
+    this._pageController = controller;
     const path = this.fullpath;
-    let limit;
+    let stopWatching;
     try {
       this._directoryError = undefined;
       this._continuationToken = null;
       const { source, isHlx6 } = await getNx2Api();
       const [org, site] = sanitizePathParts(path);
-      this._isHlx6 = site ? await isHlx6(org, site) : false;
-      limit = this._isHlx6 ? await getPathLimiter(path) : undefined;
-      if (this._busy?.path !== path) this._busy = undefined;
-      if (limit?.pausedFor()) return this.showBusy({ limit, path, tried: false });
-      const list = await source.list(path);
+      const hlx6 = site ? await isHlx6(org, site) : false;
+      if (controller.signal.aborted) return [];
+      this._isHlx6 = hlx6;
+      const pause = hlx6 ? await getPathPause(path) : undefined;
+      stopWatching = pause && this.watchPause({ pause, path });
+      const opts = hlx6 ? { signal: controller.signal } : undefined;
+      const list = await source.list(path, { opts });
+      if (controller.signal.aborted) return [];
       const { ok, items, continuationToken, permissions, status } = list;
       if (!ok) {
-        if (limit && status === 429) {
-          limit.pause(BUSY_MS);
-          return this.showBusy({ limit, path });
-        }
+        if (this._isHlx6 && status === 429) return this.showBusy(path);
         this._directoryError = 'Not permitted to list filenames';
         this._emptyMessage = NOT_PERMITTED;
         this.resetListItemPaths([]);
         return [];
       }
       if (permissions) this.handlePermissions(permissions);
-      this._busy = undefined;
       this._continuationToken = continuationToken;
       this._allPagesLoaded = !continuationToken;
       this._emptyMessage = 'Empty';
@@ -236,51 +231,42 @@ export default class DaListBase extends LitElement {
       this.scheduleAutoCheck();
       return ordered;
     } catch (error) {
-      // A 429 on the preflight of a Helix 6 call reaches fetch as a TypeError.
-      if (limit && error instanceof TypeError) {
-        limit.pause(BUSY_MS);
-        return this.showBusy({ limit, path });
-      }
+      if (controller.signal.aborted || path !== this.fullpath) return [];
       this._directoryError = `Directory listing failed: ${error.message}`;
       this._emptyMessage = NOT_PERMITTED;
       this.resetListItemPaths([]);
       return [];
+    } finally {
+      stopWatching?.();
     }
   }
 
-  showBusy({ limit, path, tried = true }) {
-    if (path !== this.fullpath) return [];
-    const tries = (this._busy?.tries ?? 0) + (tried ? 1 : 0);
-    this._busy = { path, tries };
-    this._directoryError = 'Site busy';
-    this.resetListItemPaths([]);
-    if (tries >= BUSY_TRIES) {
-      this._emptyMessage = 'Site busy, try again later';
-    } else {
-      this.tickPause(limit, path);
-    }
-    return [];
-  }
-
-  tickPause(limit, path) {
-    if (path !== this.fullpath) return;
-    const pausedFor = limit.pausedFor();
-    if (pausedFor > 0) {
+  // Shows the seconds left while the site's calls wait out a 429.
+  watchPause({ pause, path }) {
+    let timer;
+    const tick = () => {
+      clearTimeout(timer);
+      const pausedFor = pause.pausedFor();
+      if (path !== this.fullpath || !pausedFor) return;
+      this._listItems = [];
+      this.resetListItemPaths([]);
       this._emptyMessage = `Site busy, trying again in ${Math.ceil(pausedFor / 1000)} s`;
-      this._busyTimer = setTimeout(() => this.tickPause(limit, path), Math.min(1000, pausedFor));
-      return;
-    }
-    this._busyTimer = undefined;
-    this.reloadList(path);
+      timer = setTimeout(tick, Math.min(1000, pausedFor));
+    };
+    const stop = pause.onPause(tick);
+    tick();
+    return () => {
+      stop();
+      clearTimeout(timer);
+    };
   }
 
-  async reloadList(path) {
-    const items = await this.getList();
-    if (path !== this.fullpath) return;
-    this._listItems = items;
-    if (this.sort && this.sortPreference) {
-      await this.setSort(this.sortPreference.property, this.sortPreference.direction);
-    }
+  showBusy(path) {
+    if (path !== this.fullpath) return [];
+    this._directoryError = 'Site busy';
+    this._emptyMessage = 'Site busy, try again later';
+    this.resetListItemPaths([]);
+    return [];
   }
 
   async updateDeletePermission() {
@@ -326,13 +312,12 @@ export default class DaListBase extends LitElement {
     const controller = new AbortController();
     this._pageController = controller;
     this._isLoadingMore = true;
-    let limit;
     try {
       const { source } = await getNx2Api();
-      limit = this._isHlx6 ? await getPathLimiter(path) : undefined;
-      const list = () => source.list(path, { continuationToken: requestToken });
-      const retry = limit && await getPacedRetry({ limit });
-      const page = retry ? await retry(list, { signal: controller.signal, cost: 2 }) : await list();
+      const page = await source.list(path, {
+        continuationToken: requestToken,
+        ...(this._isHlx6 && { opts: { signal: controller.signal } }),
+      });
       if (controller.signal.aborted) return { added: 0, token: null };
       const {
         ok,
@@ -342,7 +327,7 @@ export default class DaListBase extends LitElement {
         status,
       } = page;
       if (!ok) {
-        if (limit && status === 429) return { added: 0, token: requestToken };
+        if (this._isHlx6 && status === 429) return { added: 0, token: requestToken };
         this._emptyMessage = NOT_PERMITTED;
         return { added: 0, token: null };
       }
@@ -373,8 +358,7 @@ export default class DaListBase extends LitElement {
 
       if (!this._bulkLoading && !this._allPagesLoaded) this.scheduleAutoCheck();
       return { added: uniqueAdded, token: this._continuationToken };
-    } catch (error) {
-      if (limit && error instanceof TypeError) return { added: 0, token: requestToken };
+    } catch {
       // ignore load-more errors for now
     } finally {
       this._isLoadingMore = false;
@@ -663,17 +647,18 @@ export default class DaListBase extends LitElement {
       this._deleteCount = files.length;
     } else {
       this._deleteCountLoading = true;
+      let stopWatching;
       try {
-        const [{ crawl }, limit] = await Promise.all([
+        const [{ crawl }, pause] = await Promise.all([
           import(`${getNx()}/public/utils/tree.js`),
-          getPathLimiter(this.fullpath),
+          getPathPause(this.fullpath),
         ]);
-        const onPause = () => { this._deleteCountBusy = true; };
+        stopWatching = pause?.onPause(() => { this._deleteCountBusy = true; });
+        if (pause?.pausedFor()) this._deleteCountBusy = true;
         const crawlInstance = crawl({
           path: folders.map((folder) => folder.path),
           files,
           concurrent: 5,
-          limit: limit && await getPacedRetry({ limit, onPause }),
         });
         this._deleteCrawl = crawlInstance;
         const allFiles = await crawlInstance.results;
@@ -681,8 +666,10 @@ export default class DaListBase extends LitElement {
         if (this._confirm?.type !== 'delete' || this._deleteCrawl !== crawlInstance) return;
         this._deleteCount = allFiles.length;
         const listErrors = crawlInstance.getListErrors?.() ?? [];
-        this._deleteCountIncomplete = Boolean(limit && listErrors.some(isBusy));
+        this._deleteCountIncomplete = Boolean(pause
+          && listErrors.some(({ status }) => status === 429));
       } finally {
+        stopWatching?.();
         if (this._confirm?.type === 'delete') {
           this._deleteCountLoading = false;
         }
