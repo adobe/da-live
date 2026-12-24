@@ -43,6 +43,8 @@ describe('config sections', () => {
     expect(sectionById('sheet-editor')).to.include({ label: 'Sheet editor' });
     expect(sectionById('sheet-editor').store).to.deep.equal({ type: 'config', sheet: 'data', inherit: true });
     expect(sectionById('sheet-editor').scopes).to.deep.equal([ORG, SITE]);
+    expect(sectionById('form-links').store).to.deep.equal({ type: 'config', sheet: 'data', inherit: true });
+    expect(sectionById('form-links').scopes).to.deep.equal([ORG, SITE]);
     expect(sectionById('plugins').store.sheet).to.equal('library');
     expect(sectionById('apps').store.inherit).to.equal(false);
   });
@@ -66,7 +68,7 @@ describe('config sections', () => {
       const tabs = tabsForScope(ORG);
       expect(ids(tabs)).to.deep.equal(['extensions', 'workspace', 'integrations']);
       expect(ids(tabs[0].sections)).to.deep.equal(['plugins', 'prepare']);
-      expect(ids(tabs[1].sections)).to.deep.equal(['experience-workspace', 'sheet-editor', 'editor-config']);
+      expect(ids(tabs[1].sections)).to.deep.equal(['experience-workspace', 'sheet-editor', 'editor-config', 'form-links']);
       expect(tabs[1].sections[2].label).to.equal('Editor Config');
       expect(ids(tabs[2].sections)).to.deep.equal(['aem-assets']);
     });
@@ -74,7 +76,7 @@ describe('config sections', () => {
     it('drops org-only tabs and keeps shared sections at site scope', () => {
       const tabs = tabsForScope(SITE);
       expect(ids(tabs)).to.deep.equal(['library', 'extensions', 'workspace', 'integrations']);
-      expect(ids(tabs[2].sections)).to.deep.equal(['experience-workspace', 'sheet-editor']);
+      expect(ids(tabs[2].sections)).to.deep.equal(['experience-workspace', 'sheet-editor', 'form-links']);
       expect(ids(tabs[3].sections)).to.deep.equal(['aem-assets', 'translation']);
     });
 

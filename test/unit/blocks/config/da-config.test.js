@@ -818,7 +818,7 @@ describe('da-config', () => {
 
     q('.config-tabs-primary').dispatchEvent(new CustomEvent('change', { detail: { value: 'workspace' } }));
     await el.updateComplete;
-    expect(values('.config-tabs-secondary')).to.deep.equal(['experience-workspace', 'sheet-editor', 'editor-config']);
+    expect(values('.config-tabs-secondary')).to.deep.equal(['experience-workspace', 'sheet-editor', 'editor-config', 'form-links']);
 
     q('.config-tabs-primary').dispatchEvent(new CustomEvent('change', { detail: { value: 'integrations' } }));
     await el.updateComplete;
@@ -836,7 +836,7 @@ describe('da-config', () => {
     await el.updateComplete;
     q('.config-tabs-primary').dispatchEvent(new CustomEvent('change', { detail: { value: 'workspace' } }));
     await el.updateComplete;
-    expect(values('.config-tabs-secondary')).to.deep.equal(['experience-workspace', 'sheet-editor']);
+    expect(values('.config-tabs-secondary')).to.deep.equal(['experience-workspace', 'sheet-editor', 'form-links']);
     expect(q('.config-panel').getAttribute('aria-label')).to.equal('Experience Workspace');
   });
 

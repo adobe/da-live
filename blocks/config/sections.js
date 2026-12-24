@@ -15,6 +15,7 @@ import { blocks, templates, icons, placeholders } from './panels/library.js';
 import plugins from './panels/plugins.js';
 import prepare from './panels/prepare.js';
 import editorConfig from './panels/editor-config.js';
+import formLinks from './panels/form-links.js';
 import sheetEditor from './panels/sheet-editor.js';
 import translation from './panels/translation.js';
 
@@ -118,6 +119,14 @@ export const TABS = [
         store: config(SHEETS.data),
         docs: 'https://www.aem.live/docs/ew/administering/structured-content',
         panel: editorConfig,
+      },
+      {
+        id: 'form-links',
+        label: 'Form links',
+        scopes: BOTH,
+        store: config(SHEETS.data),
+        docs: 'https://www.aem.live/docs/ew/administering/structured-content',
+        panel: formLinks,
       },
     ],
   },

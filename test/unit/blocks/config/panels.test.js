@@ -14,6 +14,7 @@ import { validateRow as validateApp } from '../../../../blocks/config/panels/app
 import translation, { validateOption, validateLanguage } from '../../../../blocks/config/panels/translation.js';
 import experienceWorkspace from '../../../../blocks/config/panels/experience-workspace.js';
 import sheetEditor from '../../../../blocks/config/panels/sheet-editor.js';
+import formLinks, { validateOpenUrl } from '../../../../blocks/config/panels/form-links.js';
 
 const multi = (name, rows) => ({ [name]: { data: rows }, ':names': [name], ':type': 'multi-sheet' });
 const ok = (fn, values) => values.forEach((v) => expect(fn(v), v).to.equal(null));
@@ -214,7 +215,7 @@ describe('translation panel', () => {
     const url = (key, value) => validateOption({ key, value }).value ?? null;
     expect(url('translation.service.prod.origin', 'https://translate.da.live/google')).to.equal(null);
     // eslint-disable-next-line no-script-url
-    expect(url('translation.service.prod.link', 'javascript:alert(1)')).to.include('https://');
+    expect(url('translation.service.prod.link', 'data:text/html,x')).to.include('https://');
     expect(url('translation.service.stage.authEndpoint', 'http://api.example.com')).to.include('https://');
     expect(url('translation.service.prod.clientId', 'anything')).to.equal(null);
     const [, value] = listColumns(options);
@@ -254,5 +255,21 @@ describe('translation panel', () => {
     expect(rowErrors(rules, rows, { index: null, row: { block: 'metadata', rule: 'dnt col 2' } })).to.deep.equal({});
     expect(rowErrors(rules, rows, { index: null, row: { block: 'metadata', rule: 'dnt col 1' } }).block).to.include('already listed');
     expect(rowErrors(rules, rows, { index: null, row: { block: 'metadata' } }).rule).to.include('rule');
+  });
+});
+
+describe('form-links panel', () => {
+  it('edits the preview and published page keys the form reads', () => {
+    expect(formLinks.fields.map((f) => f.key)).to.deep.equal([
+      'editor.structuredContent.previewUrl',
+      'editor.structuredContent.liveUrl',
+    ]);
+  });
+
+  it('accepts https:// URLs with placeholders, and nothing else', () => {
+    // eslint-disable-next-line no-template-curly-in-string
+    ok(validateOpenUrl, ['https://app.example.com/${schema}/${slug}', 'https://a.b/?cf=${path}']);
+    // eslint-disable-next-line no-template-curly-in-string
+    bad(validateOpenUrl, ['http://app.example.com/', '/hotels/${slug}', 'data:text/html,x', 'https://a b.com']);
   });
 });
