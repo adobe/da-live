@@ -1,3 +1,10 @@
+# [1.57.0](https://github.com/adobe/da-live/compare/v1.56.0...v1.57.0) (2026-12-24)
+
+
+### Features
+
+* **ew:** select fragments in layout and open them in a new tab ([#1901](https://github.com/adobe/da-live/issues/1901)) ([4fa55f8](https://github.com/adobe/da-live/commit/4fa55f8990dded607f6384d43e0ebab53321ce60))
+
 # [1.56.0](https://github.com/adobe/da-live/compare/v1.55.0...v1.56.0) (2026-12-22)
 
 
