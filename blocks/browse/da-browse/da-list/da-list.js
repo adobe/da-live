@@ -1,4 +1,6 @@
-import { html, repeat, nothing } from 'da-lit';
+import {
+  html, repeat, nothing, virtualize, virtualizerRef, grid,
+} from 'da-lit';
 import { getTypeLabel, iconPathForExt } from '../../../shared/icons.js';
 import { getConfiguredEditor } from '../../../shared/da-file-item/edit-path.js';
 import { getNx, getNx2 } from '../../../../scripts/utils.js';
@@ -16,6 +18,8 @@ const [FORM, BUTTONS, EMPTY_LIST, STYLE] = await Promise.all([
   loadStyle(EMPTY_LIST_CSS),
   loadStyle(import.meta.url),
 ]);
+
+const VIRTUAL_LIST_THRESHOLD = 200;
 
 function pluralizeTypeLabel(label, count) {
   return count === 1 ? label : `${label}s`;
@@ -43,6 +47,7 @@ export default class DaList extends DaListBase {
     sortPreference: { attribute: false },
     groupByType: { type: Boolean },
     view: { type: String },
+    size: { type: String },
     showFolder: { type: Boolean },
     canAskCoworker: { type: Boolean },
     editorConfs: { attribute: false },
@@ -57,6 +62,28 @@ export default class DaList extends DaListBase {
     super();
     this._collapsedTypes = new Set();
     this._hiddenTypes = new Set();
+    this._attachedVirtualizers = new WeakSet();
+  }
+
+  connectedCallback() {
+    super.connectedCallback();
+    this._layoutObserver = new ResizeObserver(([entry]) => {
+      if (entry.contentRect.width === this._layoutWidth) return;
+      this._layoutWidth = entry.contentRect.width;
+      cancelAnimationFrame(this._layoutFrame);
+      this._layoutFrame = requestAnimationFrame(() => this.requestUpdate());
+    });
+    this._layoutObserver.observe(this);
+    this.requestUpdate();
+  }
+
+  disconnectedCallback() {
+    this._layoutObserver?.disconnect();
+    cancelAnimationFrame(this._layoutFrame);
+    this._attachedVirtualizers = new WeakSet();
+    this._sortLoading = null;
+    this._sorting = false;
+    super.disconnectedCallback();
   }
 
   async loadDialog() {
@@ -104,7 +131,22 @@ export default class DaList extends DaListBase {
 
   afterListChange() {
     const { property, direction } = this.sortState;
-    if (property) this.handleSort(direction, property);
+    if (property) {
+      const lastChecked = this._listItems[this._lastCheckedIndex];
+      this.handleSort(direction, property);
+      if (lastChecked) this._lastCheckedIndex = this._listItems.indexOf(lastChecked);
+    }
+  }
+
+  connectAttachedVirtualizers() {
+    this.shadowRoot.querySelectorAll('.da-virtual-list').forEach((host) => {
+      const virtualizer = host[virtualizerRef];
+      if (!host.isConnected || !virtualizer || this._attachedVirtualizers.has(virtualizer)) return;
+      // The directive first connects in a detached template, before scroll ancestors exist.
+      virtualizer.disconnected();
+      virtualizer.connected();
+      this._attachedVirtualizers.add(virtualizer);
+    });
   }
 
   updated(changedProps) {
@@ -128,6 +170,8 @@ export default class DaList extends DaListBase {
 
     if (props.has('fullpath') && this.fullpath) {
       const path = this.fullpath;
+      this._sortLoading = null;
+      this._sorting = false;
       this._sort = undefined;
       this.notifySortState();
       this._allPagesLoaded = false;
@@ -138,6 +182,7 @@ export default class DaList extends DaListBase {
       const [items] = await this._directoryReady;
       if (path !== this.fullpath) {
         super.update(props);
+        this.connectAttachedVirtualizers();
         return;
       }
       this._listItems = items;
@@ -152,6 +197,7 @@ export default class DaList extends DaListBase {
     }
 
     super.update(props);
+    this.connectAttachedVirtualizers();
   }
 
   get items() {
@@ -219,19 +265,29 @@ export default class DaList extends DaListBase {
   }
 
   async setSort(property, direction) {
-    if (this._sorting || this._bulkLoading) return;
-    const path = this.fullpath;
+    if (this._bulkLoading) return;
+    this.handleSort(direction, property);
+    if (this._sortLoading || !this._continuationToken || this._allPagesLoaded) return;
+    const task = { path: this.fullpath };
+    this._sortLoading = task;
     this._sorting = true;
+    task.promise = this.loadRemainingSortedPages(task);
+  }
+
+  async loadRemainingSortedPages(task) {
+    const isCurrent = () => this._sortLoading === task && task.path === this.fullpath;
     try {
-      await this.ensureAllPagesLoadedForSort();
-      if (path !== this.fullpath) return;
-      if (this._continuationToken && !this._allPagesLoaded) {
-        this.setStatus('Could not sort all files', 'Loading the remaining files did not complete. Please try again.', 'error');
-        return;
+      await this.loadAllPages(isCurrent);
+      if (isCurrent() && this._continuationToken && !this._allPagesLoaded) {
+        this.setStatus('Could not load all files', 'Only loaded files are sorted. Please try sorting again to load the remaining files.', 'error');
       }
-      this.handleSort(direction, property);
+    } catch (error) {
+      if (isCurrent()) this.setStatus('Could not load all files', error.message, 'error');
     } finally {
-      this._sorting = false;
+      if (this._sortLoading === task) {
+        this._sortLoading = null;
+        this._sorting = false;
+      }
     }
   }
 
@@ -264,9 +320,10 @@ export default class DaList extends DaListBase {
   renderSortButton(property) {
     const label = property === 'lastModified' ? 'Modified' : 'Name';
     if (this.sort === false) return label;
+    const loading = this._sorting || this._bulkLoading;
     return html`
       <button
-        class="da-browse-header-name ${this.sortDirectionFor(property)} ${this._bulkLoading ? 'loading' : ''}"
+        class="da-browse-header-name ${this.sortDirectionFor(property)} ${loading ? 'loading' : ''}"
         @click=${() => this.toggleSort(property)}
         ?disabled=${this._bulkLoading}
         aria-disabled=${this._bulkLoading ? 'true' : 'false'}>
@@ -363,9 +420,58 @@ export default class DaList extends DaListBase {
     this.handleSelectionState();
   }
 
-  renderGroupItems(items, indexByPath) {
+  renderGroupItems(items, indexByPath, label = null) {
+    if (this._listItems.length > VIRTUAL_LIST_THRESHOLD) {
+      const card = this.view === 'card';
+      const sizes = { s: [151, 200], m: [226, 300], l: [301, 400] };
+      const [width, height] = sizes[this.getAttribute('size')] ?? sizes.m;
+      const style = card && getComputedStyle(this);
+      const gap = card ? parseFloat(style.getPropertyValue('--s2-spacing-200')) || 16 : 0;
+      const selectWidth = card ? parseFloat(style.getPropertyValue('--da-list-select-width')) || 56 : 0;
+      const padding = card ? parseFloat(style.getPropertyValue('--da-list-pad-inline')) || 16 : 0;
+      const availableWidth = (this._layoutWidth || width + selectWidth + padding)
+        - selectWidth - padding;
+      const itemWidth = Math.max(1, Math.min(width, availableWidth));
+      const rowHeight = { s: 40, m: 56, l: 72 }[this.getAttribute('size')] ?? 56;
+      return html`
+        <div class="da-virtual-list ${card ? 'da-card-grid' : ''}" data-group=${label ?? ''} role="presentation" part=${card ? 'grid' : nothing}
+          style=${card ? `--da-card-width: ${itemWidth}px` : nothing}>
+          ${virtualize({
+    items,
+    keyFunction: (item) => item.path,
+    renderItem: (item) => this.renderGroupRow(item, indexByPath),
+    layout: grid({
+      itemSize: {
+        width: `${card ? itemWidth : this._layoutWidth || this.clientWidth || 1}px`,
+        height: `${card ? height : rowHeight}px`,
+      },
+      gap: `${gap}px`,
+      padding: `${gap}px ${padding}px ${gap}px ${selectWidth}px`,
+      justify: 'start',
+    }),
+  })}
+        </div>`;
+    }
     const rows = this.renderGroupRows(items, indexByPath);
     return this.view === 'card' ? html`<div class="da-card-grid" part="grid" role="presentation">${rows}</div>` : rows;
+  }
+
+  async revealItem(index) {
+    if ([...this.shadowRoot.querySelectorAll('da-file-item')].some((row) => row.idx === index)) return;
+    const item = this._listItems[index];
+    if (!item) return;
+    const group = this.groupedItems.find(({ items }) => items.includes(item));
+    if (!group || this._collapsedTypes.has(group.label)) return;
+    const host = [...this.shadowRoot.querySelectorAll('.da-virtual-list')]
+      .find((element) => element.dataset.group === (group.label ?? ''));
+    const virtualizer = host?.[virtualizerRef];
+    if (!virtualizer) return;
+    virtualizer.element(group.items.indexOf(item))?.scrollIntoView({ block: 'nearest' });
+    for (let frame = 0; frame < 60 && this.isConnected; frame += 1) {
+      if ([...host.querySelectorAll('da-file-item')].some((row) => row.idx === index)) return;
+      // eslint-disable-next-line no-await-in-loop
+      await new Promise(requestAnimationFrame);
+    }
   }
 
   _onFavoriteChange(event, item) {
@@ -382,10 +488,13 @@ export default class DaList extends DaListBase {
   }
 
   renderGroupRows(items, indexByPath) {
-    return repeat(items, (item) => item.path, (item) => {
-      const idx = indexByPath.get(item.path);
-      const folder = this.showFolder ? item.path.slice(0, item.path.lastIndexOf('/')) : undefined;
-      return html`
+    return repeat(items, (item) => item.path, (item) => this.renderGroupRow(item, indexByPath));
+  }
+
+  renderGroupRow(item, indexByPath) {
+    const idx = indexByPath.get(item.path);
+    const folder = this.showFolder ? item.path.slice(0, item.path.lastIndexOf('/')) : undefined;
+    return html`
         <da-file-item
           role="row"
           @checked=${(e) => this.handleItemChecked(e, item, idx)}
@@ -411,7 +520,6 @@ export default class DaList extends DaListBase {
   } : undefined}
           idx=${idx}>
         </da-file-item>`;
-    });
   }
 
   getDisplayTypeLabel(label, count = 1) {
@@ -465,7 +573,7 @@ export default class DaList extends DaListBase {
         ? this.renderGroupItems(items, indexByPath)
         : groups.map(({ label, items: groupItems }) => html`
             ${this.renderGroupHeader(label, groupItems)}
-            ${!this._collapsedTypes.has(label) ? this.renderGroupItems(groupItems, indexByPath) : nothing}
+            ${!this._collapsedTypes.has(label) ? this.renderGroupItems(groupItems, indexByPath, label) : nothing}
           `)}
         ${showSentinel ? html`<div class="da-list-sentinel" aria-hidden="true"></div>` : nothing}
       </div>
@@ -510,6 +618,11 @@ export default class DaList extends DaListBase {
         </div>
         <div class="da-browse-header-cell da-browse-header-cell-actions" data-column="actions" aria-hidden="true"></div>
       </div>
+      ${this._sort?.property && hasMorePages ? html`
+        <p class="da-list-loading" role="status">${this._sorting
+    ? 'Loading remaining files. Sorted order may change as files arrive.'
+    : 'Only loaded files are sorted. More files remain to be loaded.'}</p>
+      ` : nothing}
       <div class="da-browse-panel ${this.view === 'card' ? 'card-view' : ''}" role="rowgroup" aria-label="File list" @dragenter=${this.drag ? this.dragenter : nothing} @dragleave=${this.drag ? this.dragleave : nothing}>
         ${showList ? this.renderList(filteredItems) : this.renderEmpty()}
         ${this.drag ? this.renderDropArea() : nothing}

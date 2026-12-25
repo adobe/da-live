@@ -1,6 +1,7 @@
 /* eslint-disable no-underscore-dangle */
 import { expect } from '@esm-bundle/chai';
 import { spy } from 'sinon';
+import { setViewport, executeServerCommand } from '@web/test-runner-commands';
 
 const { setNx } = await import('../../../../../../scripts/utils.js');
 setNx('/test/fixtures/nx', { hostname: 'example.com' });
@@ -21,6 +22,7 @@ async function updateList(el, change) {
 
 describe('da-list render', () => {
   let el;
+  let scrollContainer;
   let savedFetch;
   let storageDescriptor;
   let initialFavorites;
@@ -40,16 +42,18 @@ describe('da-list render', () => {
     window.fetch = savedFetch;
     if (el && el.parentElement) el.remove();
     el = null;
+    scrollContainer?.remove();
+    scrollContainer = null;
     localStorage.removeItem('da-browse-settings');
     if (initialFavorites === null) localStorage.removeItem('da-favorites');
     else localStorage.setItem('da-favorites', initialFavorites);
     Object.defineProperty(window, 'localStorage', storageDescriptor);
   });
 
-  async function fixture(props = {}) {
+  async function fixture(props = {}, parent = document.body) {
     el = document.createElement('da-list');
     Object.assign(el, props);
-    await updateList(el, () => document.body.appendChild(el));
+    await updateList(el, () => parent.appendChild(el));
     return el;
   }
 
@@ -137,6 +141,271 @@ describe('da-list render', () => {
     await fixture({ fullpath: '/o/r', sort: true });
     await el.updateComplete;
     expect(el.sortState.direction).to.equal('none');
+  });
+
+  [375, 768, 1200].forEach((width) => ['list', 'card'].forEach((view) => {
+    it(`renders sorted ${view} rows at ${width}px while the final GET is pending`, async () => {
+      await setViewport({ width, height: 800 });
+      el = document.createElement('da-list');
+      el.view = view;
+      el.sort = true;
+      el.select = true;
+      el.sortPreference = { property: 'name', direction: 'ascending' };
+      el.fullpath = '/org/site/large';
+      el.updateDeletePermission = async () => {};
+      let respond;
+      let start;
+      const started = new Promise((resolve) => { start = resolve; });
+      window.fetch = (url, opts = {}) => {
+        if (url.includes('/ping/')) return Promise.resolve(new Response(''));
+        if (!opts.headers?.['da-continuation-token']) {
+          return Promise.resolve(new Response(JSON.stringify([
+            { path: `${el.fullpath}/z.html`, name: 'z', ext: 'html' },
+            { path: `${el.fullpath}/b.html`, name: 'b', ext: 'html' },
+          ]), { status: 200, headers: { 'da-continuation-token': 'next' } }));
+        }
+        return new Promise((resolve) => {
+          respond = resolve;
+          start();
+        });
+      };
+      await updateList(el, () => document.body.append(el));
+      await started;
+      const pending = el._sortLoading.promise;
+      const rows = () => [...el.shadowRoot.querySelectorAll('da-file-item')].map((row) => row.name);
+      expect(rows()).to.deep.equal(['b', 'z']);
+      expect(el.shadowRoot.querySelector('.da-list-loading').textContent).to.include('Sorted order may change');
+      expect(el.shadowRoot.querySelector('#select-all').disabled).to.be.false;
+      respond(new Response(JSON.stringify([
+        { path: `${el.fullpath}/a.html`, name: 'a', ext: 'html' },
+      ]), { status: 200 }));
+      await pending;
+      await el.updateComplete;
+      expect(rows()).to.deep.equal(['a', 'b', 'z']);
+      expect(el.shadowRoot.querySelector('.da-list-loading')).to.be.null;
+      expect(el.sortState.loading).to.be.false;
+      await setViewport({ width: 1200, height: 800 });
+    });
+  }));
+
+  it('does not let an old background GET change a new folder or its loading state', async () => {
+    el = document.createElement('da-list');
+    el.sort = true;
+    el.sortPreference = { property: 'name', direction: 'ascending' };
+    el.fullpath = '/org/site/one';
+    el.updateDeletePermission = async () => {};
+    const responses = [];
+    const starts = [];
+    const started = [0, 1].map(() => new Promise((resolve) => { starts.push(resolve); }));
+    window.fetch = (url, opts = {}) => {
+      if (url.includes('/ping/')) return Promise.resolve(new Response(''));
+      if (!opts.headers?.['da-continuation-token']) {
+        return Promise.resolve(new Response(JSON.stringify([
+          { path: `${el.fullpath}/b.html`, name: 'b', ext: 'html' },
+        ]), { status: 200, headers: { 'da-continuation-token': 'next' } }));
+      }
+      return new Promise((resolve) => {
+        responses.push(resolve);
+        starts[responses.length - 1]();
+      });
+    };
+    await updateList(el, () => document.body.append(el));
+    await started[0];
+    const oldLoading = el._sortLoading.promise;
+    await updateList(el, () => { el.fullpath = '/org/site/two'; });
+    await started[1];
+    const newLoading = el._sortLoading.promise;
+    expect(responses).to.have.length(2);
+    responses[0](new Response(JSON.stringify([
+      { path: '/org/site/one/a.html', name: 'a', ext: 'html' },
+    ]), { status: 200 }));
+    await oldLoading;
+    expect(el._listItems.map((item) => item.path)).to.deep.equal(['/org/site/two/b.html']);
+    expect(el._sorting).to.be.true;
+    expect(el._isLoadingMore).to.be.true;
+    responses[1](new Response(JSON.stringify([
+      { path: '/org/site/two/c.html', name: 'c', ext: 'html' },
+    ]), { status: 200 }));
+    await newLoading;
+    await el.updateComplete;
+    expect(el._listItems.map((item) => item.name)).to.deep.equal(['b', 'c']);
+    expect(el._sorting).to.be.false;
+  });
+
+  [
+    ['list', 375, 's'], ['list', 768, 'm'], ['list', 1200, 'l'],
+    ['card', 375, 's'], ['card', 768, 'm'], ['card', 1200, 'l'],
+    ['grouped', 1200, 'm'],
+  ].forEach(([view, width, size]) => {
+    it(`windows 10,000 ${view} items at ${width}px when sorting and selecting`, async function test() {
+      this.timeout(20000);
+      // Chrome suspends the virtualizer's animation frames in background test tabs.
+      await executeServerCommand('focus-page');
+      scrollContainer = document.createElement('main');
+      scrollContainer.style.cssText = 'height: 600px; overflow: auto;';
+      document.body.append(scrollContainer);
+      await fixture({
+        style: `display: block; width: ${width - 16}px;`,
+        select: true,
+        sort: true,
+        view: view === 'card' ? 'card' : 'list',
+        groupByType: view === 'grouped',
+        listItems: Array.from({ length: 10000 }, (_, index) => ({
+          path: `/org/site/${index}.html`,
+          name: String(index).padStart(5, '0'),
+          ext: view === 'grouped' && index >= 5000 ? 'json' : 'html',
+          lastModified: 1704067200000 + index * 60000,
+        })),
+      }, scrollContainer);
+      const rows = () => [...el.shadowRoot.querySelectorAll('da-file-item')];
+      const settle = async (name) => {
+        for (let frame = 0; frame < 100; frame += 1) {
+          if (rows().some((row) => row.name === name)) return;
+          // eslint-disable-next-line no-await-in-loop
+          await new Promise(requestAnimationFrame);
+        }
+        expect(rows().map((row) => row.name)).to.include(name);
+      };
+      const sheet = new CSSStyleSheet();
+      const css = await (await savedFetch('/blocks/browse/da-browse/da-list/da-list.css')).text();
+      sheet.replaceSync(`${css}
+        .da-virtual-list da-file-item {
+          display: block; min-height: var(--da-list-min-height); margin: 0;
+        }`);
+      el.setAttribute('size', size);
+      el.shadowRoot.adoptedStyleSheets = [...el.shadowRoot.adoptedStyleSheets, sheet];
+      el.requestUpdate();
+      await el.updateComplete;
+      await new Promise((resolve) => {
+        requestAnimationFrame(() => requestAnimationFrame(resolve));
+      });
+      await settle('00000');
+      expect(rows().length).to.be.greaterThan(0).and.lessThan(200);
+      scrollContainer.scrollTop = scrollContainer.scrollHeight;
+      await settle('09999');
+      expect(rows().length).to.be.lessThan(200);
+      scrollContainer.scrollTop = 0;
+      await settle('00000');
+      await el.toggleSort('name');
+      const firstDescending = view === 'grouped' ? '04999' : '09999';
+      await settle(firstDescending);
+      expect(rows().length).to.be.lessThan(200);
+      expect(rows()[0].name).to.equal(firstDescending);
+      await el.toggleSort('name');
+      await settle('00000');
+      expect(rows()[0].name).to.equal('00000');
+      el.toggleAllTypesVisibility();
+      await el.updateComplete;
+      expect(rows()).to.have.length(0);
+      el.toggleAllTypesVisibility();
+      await settle('00000');
+      if (view === 'grouped') {
+        el.toggleTypeGroup('Page');
+        el.toggleTypeGroup('Sheet');
+        await el.updateComplete;
+        expect(rows()).to.have.length(0);
+        el.toggleTypeGroup('Page');
+        el.toggleTypeGroup('Sheet');
+        await settle('00000');
+      }
+      const first = el._listItems[0];
+      el.handleItemChecked({ detail: { checked: true } }, first, 0);
+      await el.revealItem(9999);
+      expect(rows().some((row) => row.path === el._listItems[9999].path)).to.be.true;
+      expect(rows().length).to.be.lessThan(200);
+      await el.handleRename();
+      const renamedRow = rows().find((row) => row.idx === 0);
+      expect(renamedRow).to.exist;
+      await renamedRow.updateComplete;
+      expect(renamedRow.rename).to.be.true;
+      first.rename = false;
+      el.requestUpdate();
+      await el.updateComplete;
+      await el.revealItem(9999);
+      const selection = { detail: { checked: true, shiftKey: true } };
+      el.handleItemChecked(selection, el._listItems[9999], 9999);
+      expect(el._selectedItems).to.have.length(10000);
+      const selectedRow = rows().find((row) => row.idx === 9999);
+      await selectedRow.updateComplete;
+      const card = selectedRow.shadowRoot.querySelector('nx-card');
+      const focus = card && spy(card, 'focus');
+      try {
+        await el.handleClearSelection();
+        expect(el._selectedItems).to.have.length(0);
+        const last = rows().find((row) => row.idx === 9999);
+        expect(last).to.exist;
+        if (card) expect(focus.calledOnce).to.be.true;
+        else expect(last.shadowRoot.activeElement).to.exist;
+      } finally {
+        focus?.restore();
+      }
+    });
+  });
+
+  ['list', 'card'].forEach((view) => {
+    it(`follows nested scrolling after navigating into a large folder in ${view} view`, async function test() {
+      this.timeout(20000);
+      await executeServerCommand('focus-page');
+      scrollContainer = document.createElement('main');
+      scrollContainer.style.cssText = 'height: 600px; overflow: auto;';
+      document.body.append(scrollContainer);
+      window.fetch = () => Promise.resolve(new Response(JSON.stringify([
+        { path: '/org/site/large', name: 'large' },
+      ]), { status: 200 }));
+      await fixture({
+        style: 'display: block; width: 1000px;',
+        fullpath: '/org/site',
+        view,
+        updateDeletePermission: async () => {},
+      }, scrollContainer);
+      const sheet = new CSSStyleSheet();
+      sheet.replaceSync(await (await savedFetch('/blocks/browse/da-browse/da-list/da-list.css')).text());
+      el.shadowRoot.adoptedStyleSheets = [...el.shadowRoot.adoptedStyleSheets, sheet];
+      await new Promise((resolve) => {
+        requestAnimationFrame(() => requestAnimationFrame(resolve));
+      });
+      await el.updateComplete;
+
+      let respond;
+      let start;
+      const started = new Promise((resolve) => { start = resolve; });
+      window.fetch = (url) => {
+        if (url.includes('/ping/')) return Promise.resolve(new Response(''));
+        return new Promise((resolve) => {
+          respond = resolve;
+          start();
+        });
+      };
+      const navigation = updateList(el, () => { el.fullpath = '/org/site/large'; });
+      await started;
+      await el.updateComplete;
+      respond(new Response(JSON.stringify(Array.from({ length: 260 }, (_, index) => ({
+        path: `/org/site/large/${index}.html`,
+        name: String(index).padStart(3, '0'),
+        ext: 'html',
+      }))), { status: 200 }));
+      await navigation;
+
+      const rows = () => [...el.shadowRoot.querySelectorAll('da-file-item')];
+      const settle = async (name) => {
+        for (let frame = 0; frame < 100; frame += 1) {
+          if (rows().some((row) => row.name === name)) return;
+          // eslint-disable-next-line no-await-in-loop
+          await new Promise(requestAnimationFrame);
+        }
+        expect(rows().map((row) => row.name)).to.include(name);
+      };
+      await settle('000');
+      await new Promise((resolve) => {
+        requestAnimationFrame(() => requestAnimationFrame(resolve));
+      });
+      expect(rows().length).to.be.lessThan(200);
+      scrollContainer.scrollTop = scrollContainer.scrollHeight;
+      await settle('259');
+      expect(rows().length).to.be.lessThan(200);
+      scrollContainer.scrollTop = 0;
+      await settle('000');
+    });
   });
 
   it('Renders an empty list message when no items', async () => {
