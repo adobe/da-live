@@ -87,6 +87,32 @@ describe('da-list render', () => {
     });
   });
 
+  it('hides Rename and Cut for a Helix 6 site in the org list', async () => {
+    window.fetch = async (url) => {
+      const upgraded = String(url).includes('/ping/render-org/hlx6-site');
+      return new Response('[]', { status: 200, headers: upgraded ? { 'x-api-upgrade-available': 'true' } : {} });
+    };
+    await fixture({
+      select: true,
+      listItems: [
+        { path: '/render-org/hlx6-site', name: 'hlx6-site' },
+        { path: '/render-org/legacy-site', name: 'legacy-site' },
+      ],
+    });
+    el._permissions = ['read', 'write'];
+    const hidden = async (index) => {
+      el._listItems.forEach((item, i) => { item.isChecked = i === index; });
+      el.handleSelectionState();
+      await el.checkSelectedSites();
+      await rerender();
+      await el.actionBar.updateComplete;
+      return ['Rename', 'Cut'].map((title) => el.actionBar.shadowRoot
+        .querySelector(`button[title="${title}"]`).classList.contains('hide'));
+    };
+    expect(await hidden(0)).to.deep.equal([true, true]);
+    expect(await hidden(1)).to.deep.equal([false, false]);
+  });
+
   it('persists favorite changes without changing order or selection', async () => {
     const savedFavorites = localStorage.getItem('da-favorites');
     try {

@@ -533,7 +533,7 @@ export default class DaList extends DaListBase {
         .enforcePreflight=${this.enforcePreflight ?? false}
         .preflightEnabled=${this.preflightEnabled ?? false}
         currentPath="${this.fullpath}"
-        .isHlx6=${this._isHlx6 ?? false}
+        .isHlx6=${this._isHlx6 || this._hlx6SiteSelected || false}
         role="row"
         data-visible="${this._selectedItems?.length > 0}"></da-actionbar>
       ${this._status ? this.renderStatus() : nothing}
