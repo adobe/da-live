@@ -1,6 +1,8 @@
 // Content side of the blocks import: find blocks and examples in pages, and build block docs.
 // Ported from config-console.
 
+import { getPreviewProxyDetails } from '../../shared/preview-proxy.js';
+
 // Block tables that aren't library blocks.
 const NOT_BLOCKS = new Set(['header', 'footer', 'fragment', 'metadata', 'section-metadata']);
 
@@ -111,12 +113,18 @@ export function blockDoc(name, { examples = [], analysis = null } = {}) {
 export const displayName = (name) => name.split('-')
   .map((word) => word.charAt(0).toUpperCase() + word.slice(1)).join(' ');
 
+// The document behind a row: content.da.live and AEM URLs of the same document are equal.
+function rowDocument(path) {
+  const { org, site, pathname } = getPreviewProxyDetails(path ?? '');
+  return org ? `/${org}/${site}${pathname}`.replace(/\.html$/, '').toLowerCase() : path;
+}
+
 // Adds imported { name, path } rows to a blocks list: a row with the same path or name is
 // updated in place (keeping its other columns), others are appended.
 export function mergeBlockRows(rows, imported) {
   const next = rows.map((row) => ({ ...row }));
   imported.forEach((row) => {
-    const same = next.find((r) => r.path === row.path
+    const same = next.find((r) => rowDocument(r.path) === rowDocument(row.path)
       || r.name?.toLowerCase() === row.name.toLowerCase());
     if (same) Object.assign(same, row);
     else next.push(row);

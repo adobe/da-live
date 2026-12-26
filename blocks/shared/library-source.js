@@ -25,9 +25,12 @@ function getLibrarySourceUrl(input, context = {}) {
   return {
     url: `${DA_ORIGIN}/source/${details.org}/${details.site}${path}${url.search}`,
     contentUrl: `${contentOrigin}/${details.org}/${details.site}${path}${url.search}`,
-    org: details.org,
-    site: details.site,
-    path,
+    // DA Admin lowercases the whole path. The Helix 6 API doesn't.
+    hlx6: {
+      org: details.org.toLowerCase(),
+      site: details.site.toLowerCase(),
+      path: path.toLowerCase(),
+    },
     isDaUrl: /(?:^|-)(?:admin|content)\.da\.live$/.test(url.hostname),
   };
 }
@@ -45,10 +48,8 @@ async function isHlx6Site({ org, site }) {
 export async function fetchLibrarySource(input, { context, skipRewrite = false } = {}) {
   const source = getLibrarySourceUrl(input, context);
   // Items of an AEM-only index skip the source, except DA URLs of a Helix 6 site.
-  if (source && (!skipRewrite || source.isDaUrl) && await isHlx6Site(source)) {
-    const { org, site } = source;
-    // DA paths are lowercase, but the Helix 6 API doesn't lowercase folder names.
-    const path = source.path.toLowerCase();
+  if (source && (!skipRewrite || source.isDaUrl) && await isHlx6Site(source.hlx6)) {
+    const { org, site, path } = source.hlx6;
     const api = await getNx2Api();
     const resp = await api.source.get({ org, site, path });
     if (resp.status !== 404 || source.isDaUrl) {
