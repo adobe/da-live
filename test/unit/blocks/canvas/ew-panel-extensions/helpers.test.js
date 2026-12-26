@@ -8,6 +8,7 @@ import { setCommentsController } from '../../../../../blocks/canvas/editor-utils
 import { canvasBus } from '../../../../../blocks/canvas/utils/canvas-bus.js';
 import { setDaConfigs } from '../../../../fixtures/nx/utils/daConfig.js';
 import { makeRealView } from '../test-helpers.js';
+import checkLegacySites from '../../../helpers/legacy-site.js';
 
 setNx('/test/fixtures/nx', { hostname: 'example.com' });
 
@@ -802,6 +803,7 @@ describe('EW panel helpers transformBlock', () => {
 
 describe('DA Admin library sources and preview proxy routing', () => {
   let savedFetch;
+  before(() => checkLegacySites('proxyorg/proxysite', 'proxyorg/shared', 'other/shared'));
   beforeEach(() => { savedFetch = window.fetch; });
   afterEach(() => {
     window.fetch = savedFetch;
@@ -1107,6 +1109,50 @@ describe('DA Admin library sources and preview proxy routing', () => {
         'https://main--proxysite--proxyorg.aem.page/templates/t',
       ]);
       expect(calls.every((c) => c.opts.credentials === undefined)).to.be.true;
+    });
+
+    describe('from a Helix 6 library', () => {
+      const images = '<img src="./media_1.png#width=8"><img src="/assets/logo.png"><img src="https://example.com/a.png">';
+      const variantImages = async (path, context) => {
+        const [variant] = await getBlockVariants(path, context);
+        return [...variant.dom.querySelectorAll('img')].map((img) => img.getAttribute('src'));
+      };
+
+      beforeEach(() => {
+        respond = (url) => {
+          if (url.includes('/ping/')) {
+            return new Response('', { headers: { 'x-api-upgrade-available': 'true' } });
+          }
+          return new Response(`<body><main><div><div class="hero"><div><div>${images}</div></div></div></div></main></body>`);
+        };
+      });
+
+      [
+        'https://main--hlx6-images--proxyorg.aem.page/blocks/hero',
+        'https://content.da.live/proxyorg/hlx6-images/blocks/hero',
+        '/blocks/hero',
+      ].forEach((path) => {
+        it(`keeps same-site media bus paths and adds no content.da.live URL for ${path}`, async () => {
+          expect(await variantImages(path, { org: 'proxyorg', site: 'hlx6-images' })).to.deep.equal([
+            './media_1.png#width=8',
+            'https://main--hlx6-images--proxyorg.aem.page/assets/logo.png',
+            'https://example.com/a.png',
+          ]);
+          expect(calls.map((c) => c.url).filter((url) => !url.includes('/ping/'))).to.deep.equal([
+            'https://api.aem.live/proxyorg/sites/hlx6-images/source/blocks/hero.html',
+          ]);
+        });
+      });
+
+      [LIBRARY_CONTEXT, { org: 'other', site: 'shared' }].forEach((context) => {
+        it(`points images at the library site on a page of ${context.org}/${context.site}`, async () => {
+          expect(await variantImages('https://content.da.live/proxyorg/hlx6-images/blocks/hero', context)).to.deep.equal([
+            'https://main--hlx6-images--proxyorg.aem.page/media_1.png#width=8',
+            'https://main--hlx6-images--proxyorg.aem.page/assets/logo.png',
+            'https://example.com/a.png',
+          ]);
+        });
+      });
     });
 
     it('mints the preview cookie before handing back the preview iframe URL', async () => {

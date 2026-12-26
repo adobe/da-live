@@ -1,5 +1,6 @@
 import { expect } from '@esm-bundle/chai';
 import { setNx } from '../../../../../scripts/utils.js';
+import checkLegacySites from '../../../helpers/legacy-site.js';
 
 setNx('/test/fixtures/nx', { hostname: 'example.com' });
 
@@ -16,6 +17,8 @@ const {
   OOTB_PLUGINS,
   ref,
 } = await import('../../../../../blocks/edit/da-library/helpers/helpers.js');
+
+before(() => checkLegacySites('org/repo'));
 
 describe('da-library/helpers exports', () => {
   describe('OOTB_PLUGINS', () => {

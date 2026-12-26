@@ -6,10 +6,13 @@ import { getExtensionsBridge } from '../../../../../blocks/canvas/editor-utils/e
 import { makeView, makeRealView } from '../test-helpers.js';
 import { canvasBus } from '../../../../../blocks/canvas/utils/canvas-bus.js';
 import { setDaConfigs } from '../../../../fixtures/nx/utils/daConfig.js';
+import checkLegacySites from '../../../helpers/legacy-site.js';
 
 setNx('/test/fixtures/nx', { hostname: 'example.com' });
 
 await import('../../../../../blocks/canvas/ew-panel-extensions/ew-panel-library.js');
+
+before(() => checkLegacySites('org/site', 'other/shared'));
 
 describe('Ew panel library block insertion', () => {
   const paragraph = (text) => ({ type: 'paragraph', content: [{ type: 'text', text }] });

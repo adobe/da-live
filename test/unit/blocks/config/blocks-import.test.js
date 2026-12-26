@@ -310,6 +310,9 @@ describe('blocks import: run', () => {
     expect(result.imported).to.deep.equal(['Hero']);
     expect(checks.sort()).to.deep.equal(['/library/blocks.json', '/library/blocks/hero']);
     expect(saves.map((s) => s.path)).to.deep.equal(['/library/blocks/hero.html', '/library/blocks.json']);
+    expect(JSON.parse(saves[1].body).data).to.deep.equal([
+      { name: 'Hero', path: 'https://main--exact--heliximport.aem.page/library/blocks/hero' },
+    ]);
 
     saves.length = 0;
     let error;
