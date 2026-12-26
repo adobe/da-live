@@ -665,7 +665,7 @@ describe('SearchEngine', () => {
       globalThis.__crawlMock = previousCrawl;
     });
 
-    it('reads files through the nx2 source at two counted requests each and paces folder lists', async () => {
+    it('reads files through the nx2 source at cost 2 and paces folder lists', async () => {
       const files = ['page', 'other']
         .map((name) => ({ path: `/h6org/h6site/${name}.html`, name, ext: 'html' }));
       let crawlConf;
@@ -704,6 +704,20 @@ describe('SearchEngine', () => {
       expect(fetchStub.firstCall.args[0]).to.equal(`${AEM_API}/h6org/sites/h6site/source/.da/translate.json`);
       expect(fetchStub.callCount).to.equal(3);
       expect(error?.message).to.equal('Site busy, try again in a minute.');
+    });
+
+    it('reports a translation config that fails to fetch as a failed search, not a busy site', async () => {
+      searchEngine.getSearchScope.restore();
+      globalThis.__crawlMock = crawlFile;
+      fetchStub.callsFake(async () => { throw new TypeError('Failed to fetch'); });
+      let error;
+      try {
+        await searchEngine.getMatches('/h6org/h6site', 'old');
+      } catch (e) {
+        error = e;
+      }
+      expect(fetchStub.callCount).to.equal(1);
+      expect(error?.message).to.equal('Failed to fetch');
     });
 
     it('still searches the whole legacy site when its translation config gets a 429', async () => {
@@ -787,6 +801,17 @@ describe('SearchEngine', () => {
       expect(details.at(-1).unread).to.deep.equal({ files: 1, folders: 1, busy: true });
     });
 
+    it('reports files and folders that fail to fetch as unread, not busy', async () => {
+      globalThis.__crawlMock = (conf) => ({
+        results: conf.callback(file),
+        getListErrors: () => [{ path: '/org/site/offline', status: 0 }],
+      });
+      fetchStub.callsFake(async () => { throw new TypeError('Failed to fetch'); });
+      await searchEngine.getMatches('/org/site', 'old');
+      expect(fetchStub.callCount).to.equal(1);
+      expect(searchEngine.unread).to.deep.equal({ files: 1, folders: 1, busy: false });
+    });
+
     it('resumes with the files and folders it could not read', async () => {
       const deep = { path: '/org/site/busy/deep.html', name: 'deep', ext: 'html' };
       const crawled = [];
@@ -839,7 +864,7 @@ describe('SearchEngine', () => {
       expect(searchEngine.unread).to.deep.equal({ files: 1, folders: 0, busy: false });
     });
 
-    it('paces replace reads and writes at two counted requests each and waits out a 429', async () => {
+    it('paces replace reads and writes at cost 2 and waits out a 429', async () => {
       const url = `${AEM_API}/h6org/sites/h6site/source/page.html`;
       searchEngine._limit = limit;
       searchEngine._term = 'old';

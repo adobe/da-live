@@ -5,8 +5,6 @@ import {
   withRetry,
   isSearchable,
   getResultName,
-  SITE_BUSY,
-  isBusy,
 } from '../shared/search.js';
 
 const { crawl, Queue } = await import(`${getNx()}/public/utils/tree.js`);
@@ -16,7 +14,6 @@ const TICK = 1000;
 
 const isAbort = (error) => error?.name === 'AbortError';
 
-// A Helix 6 call goes straight to the API: preflight and call count as two requests.
 async function getPacedSource({ limit, signal, onPause }) {
   const [retry, { source }] = await Promise.all([
     getPacedRetry({ limit, onPause }),
@@ -127,7 +124,7 @@ export default class SearchEngine extends EventTarget {
       scope = await this.getSearchScope(startPath, this._limit && source);
     } catch (error) {
       if (isAbort(error)) return;
-      throw this._limit && error instanceof TypeError ? new Error(SITE_BUSY) : error;
+      throw error;
     }
     if (this._searchRun !== run) return;
     await this.scan({ run, source, ...scope });
@@ -163,7 +160,7 @@ export default class SearchEngine extends EventTarget {
         return undefined;
       } catch (error) {
         if (isAbort(error)) return undefined;
-        return { error: 'fetch error', busy: error instanceof TypeError };
+        return { error: 'fetch error' };
       }
     };
 
@@ -202,7 +199,7 @@ export default class SearchEngine extends EventTarget {
     if (this._searchRun !== run) return;
     (crawling.getListErrors?.() ?? []).forEach(({ path, status }) => {
       unread.folders.push(path);
-      if (limit && isBusy({ status })) unread.busy = true;
+      if (limit && status === 429) unread.busy = true;
     });
     if (unread.files.length || unread.folders.length) this._unread = unread;
     this.updateList();
