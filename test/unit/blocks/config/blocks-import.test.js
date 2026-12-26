@@ -152,6 +152,20 @@ describe('blocks import: content', () => {
     ]);
     expect(rows[0].path).to.equal('/old');
   });
+
+  it('updates a renamed row that points to the same document in the old form', () => {
+    const hero = { name: 'Hero', path: 'https://main--site--org.aem.page/library/blocks/hero' };
+    [
+      'https://content.da.live/org/site/library/blocks/hero',
+      'https://main--site--org.aem.live/library/blocks/hero.html',
+      'https://api.aem.live/org/sites/site/source/library/blocks/hero.html',
+      'https://api.aem.live/org/sites/site/source/library/blocks/hero',
+    ].forEach((path) => {
+      expect(mergeBlockRows([{ name: 'Big Hero', path }], [hero])).to.deep.equal([hero]);
+    });
+    const other = { name: 'Big Hero', path: 'https://content.da.live/org/other/library/blocks/hero' };
+    expect(mergeBlockRows([other], [hero])).to.deep.equal([other, hero]);
+  });
 });
 
 // Example content as DA stores it (scdemos/demo), and a page with everything an import must not
@@ -310,6 +324,9 @@ describe('blocks import: run', () => {
     expect(result.imported).to.deep.equal(['Hero']);
     expect(checks.sort()).to.deep.equal(['/library/blocks.json', '/library/blocks/hero']);
     expect(saves.map((s) => s.path)).to.deep.equal(['/library/blocks/hero.html', '/library/blocks.json']);
+    expect(JSON.parse(saves[1].body).data).to.deep.equal([
+      { name: 'Hero', path: 'https://main--exact--heliximport.aem.page/library/blocks/hero' },
+    ]);
 
     saves.length = 0;
     let error;

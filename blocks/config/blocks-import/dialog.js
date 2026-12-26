@@ -38,11 +38,13 @@ export async function readPages(org, site, pages, onProgress = () => {}) {
 export async function runImport({
   org, site, listPath, blocks, htmls = new Map(), github = null, onProgress = () => {},
 }) {
-  const { source } = await getNx2Api();
+  const { isHlx6, source } = await getNx2Api();
   const folder = docFolder(listPath);
   const targets = [listPath, ...blocks.map((block) => `${folder}${block.name}.html`)];
   const allowed = await Promise.all(targets.map((path) => canEditSource(org, site, path)));
   if (allowed.some((writable) => !writable)) throw new Error(IMPORT.noWriteAccess);
+  const siteUrl = await isHlx6(org, site)
+    ? `https://main--${site}--${org}.aem.page` : `https://content.da.live/${org}/${site}`;
   const rows = [];
   const failed = [];
   for (let i = 0; i < blocks.length; i += 1) {
@@ -61,7 +63,7 @@ export async function runImport({
     }
     /* eslint-enable no-await-in-loop */
     if (resp?.ok) {
-      rows.push({ name: displayName(block.name), path: `https://content.da.live/${org}/${site}${folder}${block.name}` });
+      rows.push({ name: displayName(block.name), path: `${siteUrl}${folder}${block.name}` });
     } else {
       failed.push(block.name);
     }

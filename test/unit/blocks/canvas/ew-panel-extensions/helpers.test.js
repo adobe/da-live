@@ -8,6 +8,7 @@ import { setCommentsController } from '../../../../../blocks/canvas/editor-utils
 import { canvasBus } from '../../../../../blocks/canvas/utils/canvas-bus.js';
 import { setDaConfigs } from '../../../../fixtures/nx/utils/daConfig.js';
 import { makeRealView } from '../test-helpers.js';
+import checkLegacySites from '../../../helpers/legacy-site.js';
 
 setNx('/test/fixtures/nx', { hostname: 'example.com' });
 
@@ -184,6 +185,7 @@ describe('library preview branch state', () => {
     'https://main--site--org.aem.live/blocks/hero',
     'https://main--site--org.preview.da.live/blocks/hero',
     'https://main--site--org.stage-preview.da.live/blocks/hero',
+    'https://api.aem.live/org/sites/site/source/blocks/hero.html',
     '/blocks/hero',
   ].forEach((path) => {
     it(`uses the configured canvas branch for ${path}`, () => {
@@ -802,6 +804,7 @@ describe('EW panel helpers transformBlock', () => {
 
 describe('DA Admin library sources and preview proxy routing', () => {
   let savedFetch;
+  before(() => checkLegacySites('proxyorg/proxysite', 'proxyorg/shared', 'other/shared'));
   beforeEach(() => { savedFetch = window.fetch; });
   afterEach(() => {
     window.fetch = savedFetch;
@@ -1107,6 +1110,92 @@ describe('DA Admin library sources and preview proxy routing', () => {
         'https://main--proxysite--proxyorg.aem.page/templates/t',
       ]);
       expect(calls.every((c) => c.opts.credentials === undefined)).to.be.true;
+    });
+
+    describe('from a Helix 6 library', () => {
+      const images = '<img src="./media_1.png#width=8"><img src="/assets/logo.png"><img src="https://example.com/a.png">';
+      const variantImages = async (path, context) => {
+        const [variant] = await getBlockVariants(path, context);
+        return [...variant.dom.querySelectorAll('img')].map((img) => img.getAttribute('src'));
+      };
+
+      beforeEach(() => {
+        respond = (url) => {
+          if (url.includes('/ping/')) {
+            return new Response('', { headers: { 'x-api-upgrade-available': 'true' } });
+          }
+          return new Response(`<body><main><div><div class="hero"><div><div>${images}</div></div></div></div></main></body>`);
+        };
+      });
+
+      [
+        'https://main--hlx6-images--proxyorg.aem.page/blocks/hero',
+        'https://content.da.live/proxyorg/hlx6-images/blocks/hero',
+        'https://api.aem.live/proxyorg/sites/hlx6-images/source/blocks/hero.html',
+        'https://api.aem.live/proxyorg/sites/hlx6-images/source/blocks/hero',
+        '/blocks/hero',
+      ].forEach((path) => {
+        it(`keeps same-site media bus paths and adds no content.da.live URL for ${path}`, async () => {
+          expect(await variantImages(path, { org: 'proxyorg', site: 'hlx6-images' })).to.deep.equal([
+            './media_1.png#width=8',
+            'https://main--hlx6-images--proxyorg.aem.page/assets/logo.png',
+            'https://example.com/a.png',
+          ]);
+          expect(calls.map((c) => c.url).filter((url) => !url.includes('/ping/'))).to.deep.equal([
+            'https://api.aem.live/proxyorg/sites/hlx6-images/source/blocks/hero.html',
+          ]);
+        });
+      });
+
+      [
+        'https://content.da.live/proxyorg/hlx6-images/templates/t',
+        'https://api.aem.live/proxyorg/sites/hlx6-images/source/templates/t.html',
+      ].forEach((path) => {
+        it(`inserts a template with images of the library site for ${path}`, async () => {
+          respond = (url) => (url.includes('/ping/')
+            ? new Response('', { headers: { 'x-api-upgrade-available': 'true' } })
+            : new Response(`<body><main><div><p>${images}</p></div></main></body>`));
+          const view = makeRealView({ type: 'doc', content: [{ type: 'paragraph' }] });
+          await insertTemplate(view, path, LIBRARY_CONTEXT);
+          const srcs = [];
+          view.state.doc.descendants((node) => { if (node.type.name === 'image') srcs.push(node.attrs.src); });
+          expect(srcs).to.deep.equal([
+            'https://main--hlx6-images--proxyorg.aem.page/media_1.png#width=8',
+            'https://main--hlx6-images--proxyorg.aem.page/assets/logo.png',
+            'https://example.com/a.png',
+          ]);
+          view.destroy();
+        });
+      });
+
+      [LIBRARY_CONTEXT, { org: 'other', site: 'shared' }].forEach((context) => {
+        [
+          'https://content.da.live/proxyorg/hlx6-images/blocks/hero',
+          'https://api.aem.live/proxyorg/sites/hlx6-images/source/blocks/hero.html',
+        ].forEach((path) => {
+          it(`points images of ${path} at the library site on a page of ${context.org}/${context.site}`, async () => {
+            expect(await variantImages(path, context)).to.deep.equal([
+              'https://main--hlx6-images--proxyorg.aem.page/media_1.png#width=8',
+              'https://main--hlx6-images--proxyorg.aem.page/assets/logo.png',
+              'https://example.com/a.png',
+            ]);
+          });
+        });
+      });
+
+      it('loads icons in the Helix 6 API through the preview proxy, with one cookie', async () => {
+        signIn();
+        const base = 'https://api.aem.live/proxyorg/sites/proxysite/source/icons';
+        const content = 'https://content.da.live/proxyorg/proxysite/icons/c.svg';
+        const icons = [`${base}/a.svg`, `${base}/b.svg`, content, 'https://api.aem.live/other/sites/shared/source/icons/d.svg'];
+        respond = (url) => new Response(url.endsWith('.json') ? JSON.stringify({ data: icons.map((icon) => ({ key: 'icon', icon })) }) : '');
+        const items = await fetchItems([`${base}.json`], '', LIBRARY_CONTEXT);
+        expect(items[0].icon).to.match(PROXY_HOST);
+        expect(items.map(({ icon }) => icon.split('/icons/')[1])).to.deep.equal(['a.svg', 'b.svg', 'c.svg', 'd.svg']);
+        expect(items[2].icon).to.equal(content);
+        expect(items[3].icon).to.equal('https://main--shared--other.aem.page/icons/d.svg');
+        expect(calls.filter((c) => c.url.endsWith('/gimme_cookie'))).to.have.lengthOf(1);
+      });
     });
 
     it('mints the preview cookie before handing back the preview iframe URL', async () => {
