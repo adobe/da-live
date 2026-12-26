@@ -1,5 +1,6 @@
 import { getNx2 } from '../../../scripts/utils.js';
 import { PAYLOAD_KIND } from './payload.js';
+import { getFragmentHref } from '../editor-utils/blocks.js';
 
 const { getImageDocumentVersion, resolveImagePosition } = await import(
   `${getNx2()}/public/utils/quick-edit-images.js`
@@ -24,7 +25,7 @@ function boundaryPosition({ doc, anchor, side }) {
   const position = anchor.index - (anchor.kind === 'image' ? 0 : 1);
   if (position < 0 || position >= doc.content.size) return null;
   const node = doc.nodeAt(position);
-  if (!node || (anchor.kind === 'block' && node.type.name !== 'table')
+  if (!node || (anchor.kind === 'block' && node.type.name !== 'table' && !getFragmentHref(node))
     || (anchor.kind === 'image' && node.type.name !== 'image')) return null;
   let boundary = null;
   doc.forEach((child, offset) => {
