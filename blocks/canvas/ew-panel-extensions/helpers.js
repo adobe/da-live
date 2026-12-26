@@ -5,7 +5,7 @@ import { daFetch, getAuthToken } from '../../shared/utils.js';
 import { fetchLibrarySource } from '../../shared/library-source.js';
 import { CON_ORIGIN } from '../../shared/constants.js';
 import createHeadingSlugger from '../../shared/heading-ids.js';
-import { getPreviewProxyDetails, ensurePreviewProxySession, toPreviewProxyUrl } from '../../shared/preview-proxy.js';
+import { getPreviewProxyDetails, ensurePreviewProxySession, proxyApiIcons, toPreviewProxyUrl } from '../../shared/preview-proxy.js';
 import { getPreviewOrigin } from '../editor-utils/editor-utils.js';
 import { getCanvasBranch } from '../utils/branch.js';
 import { htmlToProse } from '../../edit/utils/helpers.js';
@@ -633,7 +633,8 @@ export async function fetchItems(sources, format, context) {
       if (resp.ok) {
         const json = await resp.json();
         const data = getFirstSheet(json) ?? (Array.isArray(json) ? json : []);
-        data.forEach((row) => {
+        const rows = await proxyApiIcons(data, libraryProxyOptions(context));
+        rows.forEach((row) => {
           const key = row.key ?? row.name;
           if (!key && !row.value) return;
           const text = format ? format.replace(REPLACE_CONTENT, key ?? '') : (key ?? '');

@@ -13,10 +13,15 @@ section metadata survives template insertion. JSON sheet paths retain `.json`.
 Source content is independent of the code branch.
 
 A source 404 falls back to the original URL for AEM-only libraries, except for DA
-Admin and DA Content URLs of a Helix 6 site, which have no other store. Other errors,
-including 401/403, do not fall back. Unrecognized external hosts are fetched
+Admin and DA Content URLs of a Helix 6 site, which have no other store. Helix 6 source
+URLs (`/{org}/sites/{site}/source/{path}` on the API host), with or without `.html`, are
+read without a site check and never fall back. Other errors, including 401/403, do not
+fall back. Unrecognized external hosts are fetched
 directly. DA bearer tokens are only attached to allowlisted origins; library data
 does not require a preview cookie or credentialed cross-origin AEM requests.
+
+Icons of an icons sheet that are Helix 6 source URLs load through the DA preview proxy,
+because an `<img>` can't send the token.
 
 Item preview iframes use the resolved canvas branch. Same-org previews use the DA
 proxy; cross-org item previews retain the pre-proxy behavior of opening a rendered

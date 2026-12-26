@@ -1,7 +1,7 @@
 import { DA_ORIGIN, CON_ORIGIN } from './constants.js';
 import { daFetch } from './utils.js';
 import { getNx2Api } from '../../scripts/utils.js';
-import { getPreviewProxyDetails } from './preview-proxy.js';
+import { getPreviewProxyDetails, parseApiSourceUrl } from './preview-proxy.js';
 
 function getLibrarySourceUrl(input, context = {}) {
   let url;
@@ -16,7 +16,8 @@ function getLibrarySourceUrl(input, context = {}) {
     url.hostname = url.hostname.replace('.hlx.', '.aem.');
   }
   if (/(?:^|-)admin\.da\.live$/.test(url.hostname) && !url.pathname.startsWith('/source/')) return null;
-  const details = getPreviewProxyDetails(url.href, context);
+  const apiSource = parseApiSourceUrl(url);
+  const details = apiSource ?? getPreviewProxyDetails(url.href, context);
   if (!details.org || !details.site) return null;
   let path = details.pathname.replace(/\.plain\.html$/i, '.html');
   if (!/\.[^/]+$/.test(path)) path += '.html';
@@ -32,6 +33,7 @@ function getLibrarySourceUrl(input, context = {}) {
       path: path.toLowerCase(),
     },
     isDaUrl: /(?:^|-)(?:admin|content)\.da\.live$/.test(url.hostname),
+    isApiUrl: Boolean(apiSource),
   };
 }
 
@@ -45,15 +47,23 @@ async function isHlx6Site({ org, site }) {
   }
 }
 
+const getHlx6ContentUrl = ({ org, site, path }) => `https://main--${site}--${org}.aem.page${path}`;
+
 export async function fetchLibrarySource(input, { context, skipRewrite = false } = {}) {
   const source = getLibrarySourceUrl(input, context);
+  // A Helix 6 source URL needs no site check and has no other store to fall back to.
+  if (source?.isApiUrl) {
+    const { org, site, path } = source.hlx6;
+    const resp = await daFetch(`https://api.aem.live/${org}/sites/${site}/source${path}`, { noRedirect: true });
+    return { resp, usedFallback: false, contentUrl: getHlx6ContentUrl(source.hlx6) };
+  }
   // Items of an AEM-only index skip the source, except DA URLs of a Helix 6 site.
   if (source && (!skipRewrite || source.isDaUrl) && await isHlx6Site(source.hlx6)) {
     const { org, site, path } = source.hlx6;
     const api = await getNx2Api();
     const resp = await api.source.get({ org, site, path });
     if (resp.status !== 404 || source.isDaUrl) {
-      return { resp, usedFallback: false, contentUrl: `https://main--${site}--${org}.aem.page${path}` };
+      return { resp, usedFallback: false, contentUrl: getHlx6ContentUrl(source.hlx6) };
     }
   } else if (source && !skipRewrite) {
     const resp = await daFetch(source.url, { noRedirect: true });

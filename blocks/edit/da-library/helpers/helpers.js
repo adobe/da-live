@@ -4,7 +4,7 @@ import getPathDetails from '../../../shared/pathDetails.js';
 import { fetchDaConfigs, getFirstSheet, getSheetByName } from '../../../shared/utils.js';
 import { fetchLibrarySource } from '../../../shared/library-source.js';
 import { CON_ORIGIN } from '../../../shared/constants.js';
-import { getPreviewProxyDetails, toPreviewProxyUrl } from '../../../shared/preview-proxy.js';
+import { getPreviewProxyDetails, parseApiSourceUrl, proxyApiIcons, toPreviewProxyUrl } from '../../../shared/preview-proxy.js';
 import { openAssets } from '../../da-assets/da-assets.js';
 import { fetchKeyAutocompleteData } from '../../prose/plugins/slashMenu/keyAutocomplete.js';
 import { getNx2Api, sanitizeName } from '../../../../scripts/utils.js';
@@ -165,7 +165,8 @@ async function fetchLibraryConfig(org, site) {
       }
 
       if (name === 'icons') {
-        plugin.loadItems = getItems(plugin.sources, row.format || ':<content>:');
+        plugin.loadItems = getItems(plugin.sources, row.format || ':<content>:')
+          .then((items) => proxyApiIcons(items, proxyOpts));
         plugin.icon = '#S2_Icon_CallCenter';
       }
 
@@ -278,6 +279,11 @@ export function getItemDetails(item) {
   if (hostname.includes('content.da.live')) {
     const [org, site, ...rest] = pathname.slice(1).split('/');
     return { org, site, pathname: `/${rest.join('/')}` };
+  }
+  // Helix 6 API Flavor
+  if (parseApiSourceUrl(url)) {
+    const details = getPreviewProxyDetails(url.href);
+    return { org: details.org, site: details.site, pathname: details.pathname };
   }
   // DA Admin Flavor
   const [, org, site, ...rest] = pathname.slice(1).split('/');
