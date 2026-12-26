@@ -8,7 +8,6 @@ export {
   canEditSiteConfig,
   canReadAccessPolicy,
   canEditAccessPolicy,
-  canAdministerAccessPolicy,
 } from './config-access.js';
 
 const DA_ORIGINS = ['https://da.live', 'https://da.page', 'https://admin.da.live', 'https://admin.da.page', 'https://stage-admin.da.live', 'https://content.da.live', 'http://localhost:8787'];

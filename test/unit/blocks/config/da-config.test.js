@@ -566,8 +566,8 @@ describe('da-config', () => {
           return new Response('', { headers: { 'x-api-upgrade-available': 'true' } });
         }
         if (href.includes('/list/')) return toResponse([]);
-        if (href.includes('/profile?')) {
-          return toResponse({ profile: { email: 'user@example.com', roles: [writable ? 'config_admin' : 'config'] } });
+        if (href.endsWith('/status/')) {
+          return toResponse({ config: { permissions: writable ? ['read', 'read-redacted', 'write'] : ['read-redacted'] } });
         }
         if (href.includes('/config/editor/da.json')) {
           if (opts.method === 'POST') {
