@@ -43,6 +43,14 @@ describe('da-name-dialog', () => {
     expect(el.shadowRoot.querySelector('nx-dialog').getAttribute('title')).to.equal('New page in a');
   });
 
+  it('fills in and selects the given value', async () => {
+    await mount({ open: true, value: 'my-page' });
+    const input = el.shadowRoot.querySelector('.nx-input');
+    expect(input.value).to.equal('my-page');
+    input.dispatchEvent(new Event('focus'));
+    expect([input.selectionStart, input.selectionEnd]).to.deep.equal([0, 7]);
+  });
+
   it('sanitizes the name as the user types', async () => {
     await mount({ open: true });
     const input = el.shadowRoot.querySelector('.nx-input');
@@ -126,6 +134,7 @@ describe('da-name-dialog', () => {
     await mount({ open: true, error: 'Could not create the page. Try a different name.' });
     expect(el.shadowRoot.querySelector('.nx-input-error-msg').textContent.trim())
       .to.equal('Could not create the page. Try a different name.');
+    expect(el.shadowRoot.querySelector('.nx-form-field').classList.contains('nx-field-error')).to.be.true;
   });
 
   it('disables the Create button while saving', async () => {

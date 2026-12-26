@@ -4,8 +4,10 @@ import { getConfiguredEditor } from '../../../shared/da-file-item/edit-path.js';
 import { getNx, getNx2 } from '../../../../scripts/utils.js';
 import DaListBase from '../da-list-base/da-list-base.js';
 import { EMPTY_LIST_CSS } from '../../../shared/empty-list.js';
+import { sanitizeName } from '../../../shared/utils.js';
 
 import '../../../shared/da-file-item/da-file-item.js';
+import '../../../shared/da-name-dialog/da-name-dialog.js';
 
 await import(`${getNx()}/blocks/shared/popover/popover.js`);
 
@@ -89,6 +91,20 @@ export default class DaList extends DaListBase {
     `;
   }
 
+  renderPasteDialog() {
+    return html`
+      <da-name-dialog
+        open
+        dialog-title="Paste as"
+        saveLabel="Paste"
+        .value=${sanitizeName(this._paste.item.name)}
+        .error=${this._paste.error}
+        @da-name-submit=${this.handlePasteName}
+        @close=${this.handlePasteClose}>
+      </da-name-dialog>
+    `;
+  }
+
   renderUnpublishToggle() {
     return html`
       <label class="nx-checkbox">
@@ -128,6 +144,7 @@ export default class DaList extends DaListBase {
 
     if (props.has('fullpath') && this.fullpath) {
       const path = this.fullpath;
+      this._paste = null;
       this._sort = undefined;
       this.notifySortState();
       this._allPagesLoaded = false;
@@ -539,6 +556,7 @@ export default class DaList extends DaListBase {
       ${this._status ? this.renderStatus() : nothing}
       ${this._aemActionState?.results ? this.renderAemResults() : nothing}
       ${this.renderConfirmDialog()}
+      ${this._paste ? this.renderPasteDialog() : nothing}
       ${this._preflight ? this.renderPreflight() : nothing}
       ${this._dropConflicts?.length ? this.renderDropConfirm() : nothing}
       ${!this._confirm && this._itemErrors.length ? this.renderErrors() : nothing}
