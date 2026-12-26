@@ -3,6 +3,7 @@ import { DOMParser as proseDOMParser, DOMSerializer, Slice, TextSelection } from
 import { htmlToProse } from '../utils/helpers.js';
 import { getNx, sanitizePathParts } from '../../../scripts/utils.js';
 import { getPostMessageTargetOrigin, isValidHref, replyToGetSelection } from '../../shared/utils.js';
+import { loadContentImage } from '../../shared/content-login.js';
 import { ensurePreviewProxySession, toPreviewProxyUrl } from '../../shared/preview-proxy.js';
 import getSheet from '../../shared/sheet.js';
 import { getImsOrg } from '../../shared/ims-org.js';
@@ -50,6 +51,7 @@ class DaLibrary extends LitElement {
   connectedCallback() {
     super.connectedCallback();
     this.shadowRoot.adoptedStyleSheets = [sheet, buttons];
+    this.shadowRoot.addEventListener('error', loadContentImage, true);
     inlinesvg({ parent: this.shadowRoot, paths: ICONS });
 
     window.addEventListener('keydown', this.handleKeydown);

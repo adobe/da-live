@@ -1,5 +1,6 @@
 import { LitElement, html, nothing } from 'da-lit';
 import { fetchDaConfigs, getPostMessageTargetOrigin } from '../../shared/utils.js';
+import { loadContentImage } from '../../shared/content-login.js';
 import { ensurePreviewProxySession, toPreviewProxyUrl } from '../../shared/preview-proxy.js';
 import { getNx2, sanitizeName } from '../../../scripts/utils.js';
 import getSheet from '../../shared/sheet.js';
@@ -61,6 +62,7 @@ export default class DaPrepare extends LitElement {
   connectedCallback() {
     super.connectedCallback();
     this.shadowRoot.adoptedStyleSheets = [sheet];
+    this.shadowRoot.addEventListener('error', loadContentImage, true);
     document.addEventListener(PREFLIGHT_EVENT.RUN, this.handlePreflightRun);
     document.addEventListener(PREFLIGHT_EVENT.STATUS, this.handlePreflightStatus);
   }

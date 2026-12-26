@@ -2,6 +2,7 @@ import { TextSelection } from 'da-y-wrapper';
 import prose2aem from '../../shared/prose2aem.js';
 import { wrapTablesInWrappers } from '../../shared/version/compare.js';
 import { getNx, getNx2 } from '../../../scripts/utils.js';
+import { needsContentLogin } from '../../shared/content-login.js';
 import { daFetch } from '../../shared/utils.js';
 import { getPreviewOrigin, fetchWysiwygBranch } from '../../shared/preview-url.js';
 import { toolbarController } from './toolbar-controller.js';
@@ -618,6 +619,8 @@ export async function fetchWysiwygCookie({ org, repo, token, branch = 'main' }) 
   if (!previewResp.ok) {
     throw new Error(`gimme_cookie preview failed: status ${previewResp.status}`);
   }
+
+  if (!(await needsContentLogin(org, repo))) return;
 
   try {
     const contentResp = await fetch(contentUrl, { method: 'GET', credentials: 'include', redirect: 'error', headers: { Authorization: `Bearer ${token}` } });

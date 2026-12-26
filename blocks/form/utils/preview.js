@@ -1,21 +1,6 @@
-import { getNx2Api } from '../../../scripts/utils.js';
+import { needsContentLogin } from '../../shared/content-login.js';
 import { getPreviewOrigin } from '../../shared/preview-url.js';
 import { contentLogin, getAuthToken, livePreviewLogin } from '../../shared/utils.js';
-
-/**
- * Checks whether legacy DA content login is still needed for the site.
- * @param {string} owner The DA org.
- * @param {string} repo The DA site.
- * @returns {Promise<boolean>} Whether the site still uses legacy DA content.
- */
-async function needsContentLogin(owner, repo) {
-  try {
-    const { isHlx6 } = await getNx2Api();
-    return !(await isHlx6(owner, repo));
-  } catch {
-    return true;
-  }
-}
 
 /**
  * Signs in to the hosts that serve uploaded images and returns the origin that

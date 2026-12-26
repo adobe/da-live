@@ -1,6 +1,7 @@
 import { DOMParser as proseDOMParser } from 'da-y-wrapper';
 import { LitElement, html, nothing } from 'da-lit';
 import getSheet from '../../shared/sheet.js';
+import { loadContentImage } from '../../shared/content-login.js';
 import { initIms } from '../../shared/utils.js';
 import { getNx2Api } from '../../../scripts/utils.js';
 import { setDaMetadata, htmlToProse } from '../utils/helpers.js';
@@ -40,6 +41,7 @@ export default class DaEditor extends LitElement {
   connectedCallback() {
     super.connectedCallback();
     this.shadowRoot.adoptedStyleSheets = [sheet];
+    this.shadowRoot.addEventListener('error', loadContentImage, true);
     this.shadowRoot.createRange = () => document.createRange();
     initIms().then(() => { this._imsLoaded = true; });
   }

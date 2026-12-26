@@ -1,6 +1,7 @@
 import { render } from 'da-lit';
 import getPathDetails from '../shared/pathDetails.js';
 import { addRecentFile } from '../shared/recent-files.js';
+import { needsContentLogin } from '../shared/content-login.js';
 import { contentLogin, livePreviewLogin } from '../shared/utils.js';
 import { getNx, getNx2, getNx2Api, getNxEWFlags, setPageTitle } from '../../scripts/utils.js';
 import { renderEmptyList, EMPTY_LIST_CSS, NOT_PERMITTED } from '../shared/empty-list.js';
@@ -91,7 +92,8 @@ async function setUI(el) {
   setPageTitle(`Edit ${details.name}`);
 
   const { owner, repo } = details;
-  const contentCookiePromise = contentLogin(owner, repo);
+  const contentCookiePromise = needsContentLogin(owner, repo)
+    .then((needed) => (needed ? contentLogin(owner, repo) : undefined));
 
   const daTitle = initArea('da-title', details, el);
 

@@ -1,4 +1,5 @@
 import { getLivePreviewUrl } from './constants.js';
+import { loginForContentUrl } from './content-login.js';
 import { livePreviewLogin } from './utils.js';
 
 const AEM_HOST = /\.aem\.(page|live)$/;
@@ -114,6 +115,10 @@ export function toPreviewProxyUrl(input, fallback) {
 /** Return whether a proxy session was established; callers must not cache a refusal. */
 export async function ensurePreviewProxySession(url, fallback = {}) {
   const { org, site, branch } = getPreviewProxyDetails(url, fallback);
-  if (!org || !site) return false;
+  if (!org || !site) {
+    // Another org's DA content url stays as it is
+    await loginForContentUrl(url);
+    return false;
+  }
   return livePreviewLogin(org, site, branch, fallback.getUrl);
 }

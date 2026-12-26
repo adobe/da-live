@@ -1,6 +1,7 @@
 import { LitElement, html, nothing } from 'da-lit';
 import { getNx, getNx2 } from '../../../scripts/utils.js';
 import getSheet from '../../shared/sheet.js';
+import { loadContentImage } from '../../shared/content-login.js';
 import {
   fetchBlocks,
   fetchItems,
@@ -56,6 +57,7 @@ class EwPanelLibrary extends LitElement {
   connectedCallback() {
     super.connectedCallback();
     this.shadowRoot.adoptedStyleSheets = [buttonsStyle, formStyle, style];
+    this.shadowRoot.addEventListener('error', loadContentImage, true);
     this._unsubHash = hashChange.subscribe((state) => { this._hashState = state; });
     this._canWrite = !!getExtensionsBridge().view?.editable;
     this._unsubHtml = canvasBus.editorHtmlState.subscribe(() => {
@@ -417,6 +419,7 @@ class EwPanelLibrary extends LitElement {
                   <button class="ext-item-title" ?disabled=${!this._canWrite} @click=${() => this._insertText(item)}>
                     ${iconSrc ? html`
                       <img class="ext-item-icon" src=${iconSrc} alt=""
+                        @load=${(e) => { e.target.style.display = ''; }}
                         @error=${(e) => { e.target.style.display = 'none'; }} />` : nothing}
                     <span class="ext-item-name">${item.key || item.name || item.value}</span>
                     ${item.value && item.value !== item.key

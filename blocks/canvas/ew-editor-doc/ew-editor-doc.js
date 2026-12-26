@@ -24,6 +24,7 @@ import {
   wireQuickEditControllerPort,
 } from './utils/quick-edit-host.js';
 import { initIms as loadIms, fetchConfigBusOptions } from '../../shared/utils.js';
+import { loadContentImage } from '../../shared/content-login.js';
 import { forceSave } from '../../shared/forcesave.js';
 import initProse from './prose.js';
 import { createTrackingPlugin } from '../editor-utils/prose-diff.js';
@@ -520,6 +521,7 @@ export class EwEditorDoc extends LitElement {
       .subscribe(() => this._focusWysiwygEditor());
     this._onCanvasHighlight = (e) => this._applyHighlight(e.detail);
     document.addEventListener(CHAT_EVENT.HIGHLIGHT_SELECTION, this._onCanvasHighlight);
+    this.shadowRoot.addEventListener('error', loadContentImage, true);
   }
 
   _applyHighlight(detail) {

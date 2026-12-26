@@ -1,6 +1,7 @@
 import { LitElement, html, nothing, repeat } from 'da-lit';
 import { getNx, getNx2 } from '../../../scripts/utils.js';
 import { TOOL_PANEL_TAG } from './tool-panel-section.js';
+import { loadContentImage } from '../content-login.js';
 import DragHandler from '../drag-handler.js';
 import drawDragPreview from '../drag-preview.js';
 
@@ -78,6 +79,7 @@ class DaToolPanel extends LitElement {
   connectedCallback() {
     super.connectedCallback();
     this.shadowRoot.adoptedStyleSheets = [buttons, spinner, style];
+    this.shadowRoot.addEventListener('error', loadContentImage, true);
 
     if (this.hasUpdated) {
       this._bindViewLabels();

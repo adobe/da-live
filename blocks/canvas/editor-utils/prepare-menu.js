@@ -1,6 +1,7 @@
 import { LitElement, html, nothing } from 'da-lit';
 import { getNx } from '../../../scripts/utils.js';
 import { fetchDaConfigs, getPostMessageTargetOrigin } from '../../shared/utils.js';
+import { loadContentImage } from '../../shared/content-login.js';
 import { ensurePreviewProxySession, toPreviewProxyUrl } from '../../shared/preview-proxy.js';
 import { getPreviewOrigin } from './editor-utils.js';
 import { canvasBus } from '../utils/canvas-bus.js';
@@ -62,6 +63,7 @@ export default class PrepareMenu extends LitElement {
   connectedCallback() {
     super.connectedCallback();
     this.shadowRoot.adoptedStyleSheets = [style];
+    this.shadowRoot.addEventListener('error', loadContentImage, true);
     this._unsubBranch = canvasBus.branchState.subscribe(() => {
       if (this.details) this.loadMenu();
     });
