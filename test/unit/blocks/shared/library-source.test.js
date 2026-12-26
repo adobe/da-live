@@ -108,6 +108,8 @@ describe('library source fetching', () => {
       'https://content.da.live/org/hlx6-library/library/page',
       'https://admin.da.live/source/org/hlx6-library/library/page.html',
       'https://main--hlx6-library--org.aem.page/Library/Page?sheet=blocks',
+      'https://content.da.live/Org/Hlx6-Library/library/page',
+      'https://stage-content.da.live/org/hlx6-library/library/page',
     ].forEach((input) => {
       it(`loads the source from the Helix 6 API for ${input}`, async () => {
         const { resp, usedFallback, contentUrl } = await fetchLibrarySource(input);
@@ -145,6 +147,7 @@ describe('library source fetching', () => {
 
     [
       'https://content.da.live/org/hlx6-library/library/page',
+      'https://stage-content.da.live/org/hlx6-library/library/page',
       'https://admin.da.live/source/org/hlx6-library/library/page.html',
     ].forEach((input) => {
       it(`reports a missing document without going back to ${input}`, async () => {

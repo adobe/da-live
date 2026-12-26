@@ -1144,6 +1144,22 @@ describe('DA Admin library sources and preview proxy routing', () => {
         });
       });
 
+      it('inserts a template with images of the library site', async () => {
+        respond = (url) => (url.includes('/ping/')
+          ? new Response('', { headers: { 'x-api-upgrade-available': 'true' } })
+          : new Response(`<body><main><div><p>${images}</p></div></main></body>`));
+        const view = makeRealView({ type: 'doc', content: [{ type: 'paragraph' }] });
+        await insertTemplate(view, 'https://content.da.live/proxyorg/hlx6-images/templates/t', LIBRARY_CONTEXT);
+        const srcs = [];
+        view.state.doc.descendants((node) => { if (node.type.name === 'image') srcs.push(node.attrs.src); });
+        expect(srcs).to.deep.equal([
+          'https://main--hlx6-images--proxyorg.aem.page/media_1.png#width=8',
+          'https://main--hlx6-images--proxyorg.aem.page/assets/logo.png',
+          'https://example.com/a.png',
+        ]);
+        view.destroy();
+      });
+
       [LIBRARY_CONTEXT, { org: 'other', site: 'shared' }].forEach((context) => {
         it(`points images at the library site on a page of ${context.org}/${context.site}`, async () => {
           expect(await variantImages('https://content.da.live/proxyorg/hlx6-images/blocks/hero', context)).to.deep.equal([

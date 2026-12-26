@@ -152,6 +152,15 @@ describe('blocks import: content', () => {
     ]);
     expect(rows[0].path).to.equal('/old');
   });
+
+  it('updates a renamed row that points to the same document in the old form', () => {
+    const hero = { name: 'Hero', path: 'https://main--site--org.aem.page/library/blocks/hero' };
+    ['https://content.da.live/org/site/library/blocks/hero', 'https://main--site--org.aem.live/library/blocks/hero.html'].forEach((path) => {
+      expect(mergeBlockRows([{ name: 'Big Hero', path }], [hero])).to.deep.equal([hero]);
+    });
+    const other = { name: 'Big Hero', path: 'https://content.da.live/org/other/library/blocks/hero' };
+    expect(mergeBlockRows([other], [hero])).to.deep.equal([other, hero]);
+  });
 });
 
 // Example content as DA stores it (scdemos/demo), and a page with everything an import must not
