@@ -335,6 +335,28 @@ export const source = {
   }) => source.delete({
     org, site, path: `${path}/`, continuationToken,
   })),
+
+  copyFolder: withArgs(async ({
+    org, site, path, destination, collision, continuationToken, fetch,
+  }) => {
+    const hlx6 = await isHlx6(org, site, { fetch });
+    if (hlx6) {
+      const folderPath = path.endsWith('/') ? path : `${path}/`;
+      const folderDestination = destination.endsWith('/') ? destination : `${destination}/`;
+      const url = new URL(await getDaApiPath(SOURCE, org, site, folderDestination, { fetch }));
+      url.searchParams.set('source', folderPath);
+      if (collision) url.searchParams.set('collision', collision);
+      return daFetch({ url: url.toString(), opts: { method: 'PUT' }, fetch });
+    }
+    const formData = new FormData();
+    formData.append('destination', destination);
+    if (continuationToken) formData.append('continuation-token', continuationToken);
+    return daFetch({
+      url: `${DA_ADMIN}/copy/${org}/${site}${path}`,
+      opts: { method: 'POST', body: formData },
+      fetch,
+    });
+  }),
 };
 
 // status: single-path only. H6 has no bulk status endpoint.

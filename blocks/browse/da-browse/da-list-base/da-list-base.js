@@ -535,12 +535,26 @@ export default class DaListBase extends LitElement {
     });
   }
 
+  // Whether the item and its destination are in the same Helix 6 site.
+  async isHlx6SiteCopy({ path, destination }) {
+    const [, org, site] = path.split('/');
+    if (!destination.startsWith(`/${org}/${site}/`)) return false;
+    const { isHlx6 } = await getNx2Api();
+    return isHlx6(org, site).catch(() => false);
+  }
+
   async handleItemAction({ item, type = 'copy' }) {
     const { source } = await getNx2Api();
 
     const useDeleteFolder = type === 'delete' && !item.ext;
     const deleteFn = useDeleteFolder ? source.deleteFolder : source.delete;
-    const type2fn = { copy: source.copy, delete: deleteFn, move: source.move };
+    const useCopyFolder = type === 'copy' && !item.ext && await this.isHlx6SiteCopy(item);
+    const copyFn = useCopyFolder ? source.copyFolder : source.copy;
+    // On Helix 6, copyFolder takes the destination without org and site.
+    const destination = useCopyFolder
+      ? `/${item.destination.split('/').slice(3).join('/')}`
+      : item.destination;
+    const type2fn = { copy: copyFn, delete: deleteFn, move: source.move };
     const fn = type2fn[type];
 
     // If source and dest are in the trash it's a proper move within the trash.
@@ -552,7 +566,7 @@ export default class DaListBase extends LitElement {
       do {
         const args = type === 'delete'
           ? { continuationToken }
-          : { destination: item.destination, continuationToken };
+          : { destination, continuationToken };
         const resp = await fn(item.path, args);
         const { ok, status } = resp;
         if (!ok) {
