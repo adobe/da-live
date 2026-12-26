@@ -201,12 +201,22 @@ class DaLibrary extends LitElement {
   }
 
   async handleTemplateClick(item) {
-    const { resp } = await daFetchLibrary(item.value, { skipRewrite: item.usedFallback });
+    const { resp, contentUrl, usedFallback } = await daFetchLibrary(
+      item.value,
+      { skipRewrite: item.usedFallback },
+    );
     if (!resp.ok) return;
     let text = await resp.text();
 
     // Convert template-metadata to metadata block so it can be copied
     text = text.replace('class="template-metadata"', 'class="metadata"');
+
+    // The media images of a Helix 6 template belong to the library's site.
+    const [org, site] = sanitizePathParts(window.location.hash.slice(1));
+    const { origin, hostname } = new URL(contentUrl, window.location.href);
+    if (!usedFallback && hostname.endsWith('.aem.page') && hostname !== `main--${site}--${org}.aem.page`) {
+      text = text.replaceAll('"./media_', `"${origin}/media_`);
+    }
 
     const { dom } = htmlToProse(text);
 

@@ -1,3 +1,4 @@
+import { parseApiSourceUrl } from '../shared/preview-proxy.js';
 import { getRows, SHEETS } from './sheets.js';
 
 // Where Set up looks for a library list, in order: the first file that exists is registered,
@@ -15,9 +16,9 @@ export function libraryRegistration(siteConfig, title) {
 const AEM_HOST = /^(.+?)--(.+?)--(.+?)\.aem\.(live|page)$/i;
 
 // The DA source path (/library/templates.json) behind a registered library path, when it's a
-// file of this site: a site path, a content.da.live URL or an aem.live/page URL. Only the first
-// of comma-separated sources is used. Null for anything else (another site, an external URL, or
-// a file that isn't a sheet).
+// file of this site: a site path, a content.da.live URL, a Helix 6 source URL or an aem.live/page
+// URL. Only the first of comma-separated sources is used. Null for anything else (another site,
+// an external URL, or a file that isn't a sheet).
 export function librarySourcePath(registered, org, site) {
   const first = (registered ?? '').split(',')[0].trim();
   const same = (o, s) => o?.toLowerCase() === org.toLowerCase()
@@ -32,9 +33,12 @@ export function librarySourcePath(registered, org, site) {
     } catch {
       return null;
     }
+    const apiSource = parseApiSourceUrl(url);
     if (url.hostname === 'content.da.live') {
       const [, o, s, ...rest] = url.pathname.split('/');
       if (same(o, s)) path = `/${rest.join('/')}`;
+    } else if (apiSource) {
+      if (same(apiSource.org, apiSource.site)) path = apiSource.pathname;
     } else {
       const host = url.hostname.match(AEM_HOST);
       if (host && same(host[3], host[2])) path = url.pathname;
@@ -49,5 +53,5 @@ export function librarySourcePath(registered, org, site) {
 
 // Sources served from aem.live/page (incl. site paths) only change for authors once published.
 export function needsPublish(registered) {
-  return !(registered ?? '').trim().startsWith('https://content.da.live/');
+  return !/^https:\/\/(content\.da\.live|api\.aem\.live)\//.test((registered ?? '').trim());
 }

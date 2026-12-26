@@ -47,4 +47,32 @@ describe('da-library/helpers getLibraryList', () => {
       'https://evil-example-x--refsite--reforg.preview.da.live/tools/plugin.html',
     ]);
   });
+
+  it('Loads icons in the Helix 6 API through the preview proxy', async () => {
+    const icons = 'https://api.aem.live/reforg/sites/iconsite/source/icons';
+    window.location.hash = '#/reforg/iconsite/index';
+    window.fetch = async (url) => {
+      if (String(url).includes('/config/reforg/iconsite')) {
+        return new Response(JSON.stringify({
+          ':type': 'multi-sheet',
+          ':names': ['library'],
+          library: { data: [{ title: 'Icons', path: `${icons}.json`, ref: 'feat' }] },
+        }));
+      }
+      if (String(url) === `${icons}.json`) {
+        return new Response(JSON.stringify([
+          { icon: `${icons}/a.svg` }, { icon: 'https://content.da.live/reforg/iconsite/icons/b.svg' }, { name: 'c' },
+        ]));
+      }
+      return new Response(JSON.stringify({}));
+    };
+
+    const [plugin] = await getLibraryList();
+    const items = await plugin.loadItems;
+    expect(items.map((item) => item.icon)).to.deep.equal([
+      'https://feat--iconsite--reforg.preview.da.live/icons/a.svg',
+      'https://content.da.live/reforg/iconsite/icons/b.svg',
+      undefined,
+    ]);
+  });
 });

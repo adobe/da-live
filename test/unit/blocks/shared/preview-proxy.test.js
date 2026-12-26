@@ -1,5 +1,5 @@
 import { expect } from '@esm-bundle/chai';
-import { ensurePreviewProxySession, getPreviewProxyDetails, toPreviewProxyUrl } from '../../../../blocks/shared/preview-proxy.js';
+import { ensurePreviewProxySession, getPreviewProxyDetails, proxyApiIcons, toPreviewProxyUrl } from '../../../../blocks/shared/preview-proxy.js';
 
 describe('getPreviewProxyDetails', () => {
   it('rewrites a relative path using fallback org/site/branch', () => {
@@ -100,6 +100,39 @@ describe('getPreviewProxyDetails', () => {
     expect(details.url).to.equal('https://main--site--org.custom-domain.test/path?a=1');
   });
 
+  it('rewrites a Helix 6 source URL to its page, without the .html of the source', () => {
+    const details = getPreviewProxyDetails('https://api.aem.live/org/sites/site/source/path/to/page.html?a=1#frag', { branch: 'feat' });
+    expect(details).to.deep.equal({
+      url: 'https://feat--site--org.preview.da.live/path/to/page?a=1#frag',
+      org: 'org',
+      site: 'site',
+      branch: 'feat',
+      pathname: '/path/to/page',
+    });
+  });
+
+  it('keeps other extensions of a Helix 6 source URL', () => {
+    const details = getPreviewProxyDetails('https://api.aem.live/org/sites/site/source/icons/logo.svg');
+    expect(details.url).to.equal('https://main--site--org.preview.da.live/icons/logo.svg');
+  });
+
+  it('lowercases a Helix 6 source URL, because DA stored its paths in lowercase', () => {
+    const details = getPreviewProxyDetails('https://api.aem.live/Org/sites/Site/source/Library/Hero.html');
+    expect(details.url).to.equal('https://main--site--org.preview.da.live/library/hero');
+    expect(details.pathname).to.equal('/library/hero');
+  });
+
+  [
+    'https://api.aem.live/org/sites/site/config/editor/da.json',
+    'https://api.aem.live/org/sites/site/media/image.png',
+    'https://api.aem.live/org/source/site/page.html',
+    'https://api.aem.live.attacker.example/org/sites/site/source/page.html',
+  ].forEach((input) => {
+    it(`does not rewrite ${input}`, () => {
+      expect(getPreviewProxyDetails(input)).to.deep.equal({ url: input });
+    });
+  });
+
   it('returns the raw input for a hash-only reference', () => {
     expect(getPreviewProxyDetails('#S2_Icon_Foo').url).to.equal('#S2_Icon_Foo');
   });
@@ -134,6 +167,15 @@ describe('getPreviewProxyDetails', () => {
     expect(getPreviewProxyDetails(input, { currentOrg: 'org' })).to.deep.equal({ url: input });
     const content = 'https://content.da.live/other/site/p';
     expect(getPreviewProxyDetails(content, { currentOrg: 'org' })).to.deep.equal({ url: content });
+  });
+
+  it('returns the preview of a cross-org Helix 6 source URL when currentOrg is set', () => {
+    const page = 'https://api.aem.live/other/sites/site/source/library/p.html?a=1#frag';
+    expect(getPreviewProxyDetails(page, { currentOrg: 'org' }))
+      .to.deep.equal({ url: 'https://main--site--other.aem.page/library/p?a=1#frag' });
+    const icon = 'https://api.aem.live/other/sites/site/source/icons/logo.svg';
+    expect(getPreviewProxyDetails(icon, { currentOrg: 'org' }))
+      .to.deep.equal({ url: 'https://main--site--other.aem.page/icons/logo.svg' });
   });
 
   it('always proxies relative paths against the fallback org', () => {
@@ -267,5 +309,32 @@ describe('ensurePreviewProxySession', () => {
     await ensurePreviewProxySession('https://feat--site--org.aem.live/path', { getUrl });
 
     expect(calls).to.deep.equal(['https://feat--site--org.stage-preview.da.live/gimme_cookie']);
+  });
+
+  it('gets one cookie per site before it returns icons on the proxy', async () => {
+    window.localStorage.setItem('nx-ims', 'true');
+    window.adobeIMS = { getAccessToken: () => ({ token: 'T1' }) };
+    const calls = [];
+    window.fetch = async (url) => {
+      await new Promise((resolve) => { setTimeout(resolve, 0); });
+      calls.push(url);
+      return new Response('', { status: 200 });
+    };
+    const icons = ['a/sites/lib/source/1.svg', 'a/sites/lib/source/2.svg', 'b/sites/lib/source/3.svg']
+      .map((path) => ({ icon: `https://api.aem.live/${path}` }));
+
+    const rows = await proxyApiIcons([...icons, { icon: 5 }, { key: 'none' }]);
+
+    expect(calls.sort()).to.deep.equal([
+      'https://main--lib--a.preview.da.live/gimme_cookie',
+      'https://main--lib--b.preview.da.live/gimme_cookie',
+    ]);
+    expect(rows).to.deep.equal([
+      { icon: 'https://main--lib--a.preview.da.live/1.svg' },
+      { icon: 'https://main--lib--a.preview.da.live/2.svg' },
+      { icon: 'https://main--lib--b.preview.da.live/3.svg' },
+      { icon: 5 },
+      { key: 'none' },
+    ]);
   });
 });

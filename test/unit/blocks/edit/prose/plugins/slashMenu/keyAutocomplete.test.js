@@ -9,9 +9,11 @@ import {
   fetchKeyAutocompleteData,
   getKeyAutocomplete,
 } from '../../../../../../../blocks/edit/prose/plugins/slashMenu/keyAutocomplete.js';
+import checkLegacySites from '../../../../../helpers/legacy-site.js';
 
 describe('fetchKeyAutocompleteData', () => {
   it('loads the library options sheet from DA Admin', async () => {
+    await checkLegacySites('org/site');
     const savedFetch = window.fetch;
     const calls = [];
     window.fetch = async (url) => {
