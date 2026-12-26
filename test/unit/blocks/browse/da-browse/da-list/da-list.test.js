@@ -1160,6 +1160,83 @@ describe('DaList helpers', () => {
     });
   });
 
+  describe('Rename and Cut for sites', () => {
+    let origFetch;
+    beforeEach(() => {
+      origFetch = window.fetch;
+      window.fetch = async (url) => {
+        if (String(url).includes('/ping/sel-org/offline-site')) throw new TypeError('Failed to fetch');
+        const upgraded = String(url).includes('/ping/sel-org/hlx6-site');
+        return new Response('[]', { status: 200, headers: upgraded ? { 'x-api-upgrade-available': 'true' } : {} });
+      };
+    });
+    afterEach(() => { window.fetch = origFetch; });
+
+    it('Marks a selected Helix 6 site', async () => {
+      const el = makeList();
+      el._selectedItems = [{ name: 'hlx6-site', path: '/sel-org/hlx6-site' }];
+      await el.checkSelectedSites();
+      expect(el._hlx6SiteSelected).to.be.true;
+    });
+
+    it('Marks a selection that mixes Helix 6 and legacy sites', async () => {
+      const el = makeList();
+      el._selectedItems = [
+        { name: 'legacy-site', path: '/sel-org/legacy-site' },
+        { name: 'hlx6-site', path: '/sel-org/hlx6-site' },
+      ];
+      await el.checkSelectedSites();
+      expect(el._hlx6SiteSelected).to.be.true;
+    });
+
+    it('Marks a site until the Helix 6 check is done', async () => {
+      const el = makeList();
+      el._selectedItems = [{ name: 'legacy-site', path: '/sel-org/legacy-site' }];
+      const check = el.checkSelectedSites();
+      expect(el._hlx6SiteSelected).to.be.true;
+      await check;
+      expect(el._hlx6SiteSelected).to.be.false;
+    });
+
+    it('Keeps a site marked when the Helix 6 check fails', async () => {
+      const el = makeList();
+      el._selectedItems = [{ name: 'offline-site', path: '/sel-org/offline-site' }];
+      await el.checkSelectedSites();
+      expect(el._hlx6SiteSelected).to.be.true;
+    });
+
+    it('Ignores a check for an earlier selection', async () => {
+      const el = makeList();
+      el._selectedItems = [{ name: 'legacy-site', path: '/sel-org/legacy-site' }];
+      const check = el.checkSelectedSites();
+      el._selectedItems = [{ name: 'hlx6-site', path: '/sel-org/hlx6-site' }];
+      await Promise.all([check, el.checkSelectedSites()]);
+      expect(el._hlx6SiteSelected).to.be.true;
+    });
+
+    it('Refuses to move a Helix 6 site selected after Cut', async () => {
+      const el = makeList();
+      const pasted = [];
+      el.handleItemAction = async ({ item, type }) => { pasted.push([type, item.path]); };
+      el.fullpath = '/sel-org/legacy-site';
+      el._selectedItems = [{ name: 'hlx6-site', path: '/sel-org/hlx6-site' }];
+      await el.checkSelectedSites();
+      await el.handlePaste({ detail: { move: true } });
+      expect(pasted).to.deep.equal([]);
+      expect(el._status.type).to.equal('error');
+    });
+
+    it('Does not mark folders and files in a site', async () => {
+      const el = makeList();
+      el._selectedItems = [
+        { name: 'folder', path: '/sel-org/hlx6-site/folder' },
+        { name: 'page', ext: 'html', path: '/sel-org/hlx6-site/page.html' },
+      ];
+      await el.checkSelectedSites();
+      expect(el._hlx6SiteSelected).to.be.false;
+    });
+  });
+
   describe('handlePreview', () => {
     it('Sets _confirm to preview type', () => {
       const el = makeList();

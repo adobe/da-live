@@ -73,6 +73,7 @@ export default class DaListBase extends LitElement {
     _allPagesLoaded: { state: true },
     _aemActionState: { state: true },
     _isHlx6: { state: true },
+    _hlx6SiteSelected: { state: true },
     _canDelete: { state: true },
   };
 
@@ -479,6 +480,7 @@ export default class DaListBase extends LitElement {
     this.actionBar.isFavorite = this._selectedItems.length === 1
       ? !!this._selectedItems[0].isFavorited
       : false;
+    this.checkSelectedSites();
     this.requestUpdate();
 
     this.dispatchEvent(new CustomEvent('selectionchanged', {
@@ -486,6 +488,20 @@ export default class DaListBase extends LitElement {
       bubbles: true,
       composed: true,
     }));
+  }
+
+  // An org can list Helix 6 and legacy sites. Counts as Helix 6 until the check says otherwise.
+  async checkSelectedSites() {
+    const items = this._selectedItems;
+    const sites = items.filter((item) => !item.ext && sanitizePathParts(item.path).length === 2);
+    this._hlx6SiteSelected = sites.length > 0;
+    if (!sites.length) return;
+    const { isHlx6 } = await getNx2Api();
+    for (const { path } of sites) {
+      const hlx6 = await isHlx6(...sanitizePathParts(path)).catch(() => true);
+      if (hlx6 || items !== this._selectedItems) return;
+    }
+    this._hlx6SiteSelected = false;
   }
 
   handleFavorite() {
@@ -595,6 +611,13 @@ export default class DaListBase extends LitElement {
   }
 
   async handlePaste(e) {
+    // The selection can change after Cut.
+    if (e.detail?.move && this._hlx6SiteSelected) {
+      this.setStatus('Can\'t move site', 'Moving a Helix 6 site isn\'t supported.', 'error');
+      this.later(() => this.setStatus(), 5000);
+      return;
+    }
+
     // Format the destination items
     const itemsToPaste = this._selectedItems.map((item) => {
       const prefix = item.path.split('/').slice(0, -1).join('/');
