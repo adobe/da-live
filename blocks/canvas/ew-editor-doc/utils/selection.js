@@ -1,4 +1,5 @@
 import { NodeSelection, TextSelection, DOMSerializer } from 'da-y-wrapper';
+import { getFragmentHref } from '../../editor-utils/blocks.js';
 
 export const SEL_BLOCK = 'block';
 export const SEL_ITEM = 'item';
@@ -59,7 +60,7 @@ export function selectedNodePayload(view) {
   const sel = view?.state?.selection;
   if (!(sel instanceof NodeSelection)) return null;
   const name = sel.node?.type?.name;
-  if (name === 'table' && sel.$from.depth === 0) {
+  if ((name === 'table' || getFragmentHref(sel.node)) && sel.$from.depth === 0) {
     return { anchorType: 'table', proseIndex: sel.from + 1 };
   }
   if (name === 'image') {

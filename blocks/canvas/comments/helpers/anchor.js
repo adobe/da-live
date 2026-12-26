@@ -209,11 +209,15 @@ export function getSelectionData(state) {
   const { selection, doc } = state;
   if (!selection || selection.empty) return null;
   if (selection instanceof CellSelection) return null;
-  const { from, to } = selection;
-
-  if (selection instanceof NodeSelection) {
-    return nodeAnchorData(state, selection.node, from, to);
+  if (selection instanceof NodeSelection && !selection.node.isTextblock) {
+    return nodeAnchorData(state, selection.node, selection.from, selection.to);
   }
+
+  // A selected paragraph (a fragment link) is anchored to the text inside it.
+  const inset = selection instanceof NodeSelection ? 1 : 0;
+  const from = selection.from + inset;
+  const to = selection.to - inset;
+  if (from === to) return null;
 
   const node = doc.nodeAt(from);
   if (node && from + node.nodeSize === to) {
