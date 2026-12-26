@@ -1,5 +1,6 @@
 import { DA_ORIGIN, CON_ORIGIN } from './constants.js';
 import { daFetch } from './utils.js';
+import { getNx2Api } from '../../scripts/utils.js';
 import { getPreviewProxyDetails } from './preview-proxy.js';
 
 function getLibrarySourceUrl(input, context = {}) {
@@ -24,12 +25,36 @@ function getLibrarySourceUrl(input, context = {}) {
   return {
     url: `${DA_ORIGIN}/source/${details.org}/${details.site}${path}${url.search}`,
     contentUrl: `${contentOrigin}/${details.org}/${details.site}${path}${url.search}`,
+    org: details.org,
+    site: details.site,
+    path,
+    isDaUrl: /(?:^|-)(?:admin|content)\.da\.live$/.test(url.hostname),
   };
 }
 
+// A failed check counts as a legacy site.
+async function isHlx6Site({ org, site }) {
+  try {
+    const { isHlx6 } = await getNx2Api();
+    return await isHlx6(org, site);
+  } catch {
+    return false;
+  }
+}
+
 export async function fetchLibrarySource(input, { context, skipRewrite = false } = {}) {
-  const source = skipRewrite ? null : getLibrarySourceUrl(input, context);
-  if (source) {
+  const source = getLibrarySourceUrl(input, context);
+  // Items of an AEM-only index skip the source, except DA URLs of a Helix 6 site.
+  if (source && (!skipRewrite || source.isDaUrl) && await isHlx6Site(source)) {
+    const { org, site } = source;
+    // DA paths are lowercase, but the Helix 6 API doesn't lowercase folder names.
+    const path = source.path.toLowerCase();
+    const api = await getNx2Api();
+    const resp = await api.source.get({ org, site, path });
+    if (resp.status !== 404 || source.isDaUrl) {
+      return { resp, usedFallback: false, contentUrl: `https://main--${site}--${org}.aem.page${path}` };
+    }
+  } else if (source && !skipRewrite) {
     const resp = await daFetch(source.url, { noRedirect: true });
     if (resp.status !== 404 || source.url === input) {
       return { resp, usedFallback: false, contentUrl: source.contentUrl };

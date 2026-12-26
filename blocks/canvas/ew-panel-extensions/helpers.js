@@ -154,6 +154,8 @@ function resolveLibraryImages(element, path, context, { variant = false, direct 
   // Extensionless proxy pages are composed from DA source; .html/.plain.html use AEM.
   const aemHtml = !isContentSource && proxied && /\.html$/i.test(source.pathname);
   const isDaSource = (isContentSource || proxied) && !aemHtml;
+  // An AEM URL that isn't a fallback stands for a Helix 6 source.
+  const isHlx6Source = isAemSource && !direct && Boolean(details.org);
   let contentRoot;
   if (isDaSource && details.org) {
     const origin = isContentSource ? source.origin : CON_ORIGIN;
@@ -178,7 +180,7 @@ function resolveLibraryImages(element, path, context, { variant = false, direct 
         const prefix = `/${details.org}/${details.site}`;
         const imagePath = src.startsWith(`${prefix}/`) ? src : `${prefix}${src}`;
         img.setAttribute('src', new URL(imagePath, base.origin).href);
-      } else if (contentRoot && src.startsWith('./media_')) {
+      } else if ((contentRoot || isHlx6Source) && src.startsWith('./media_')) {
         // hlx6 media bus src is site-wide: keep it for same-site pastes, else use the source site
         const sameSite = context?.org?.toLowerCase() === details.org.toLowerCase()
           && context?.site?.toLowerCase() === details.site.toLowerCase();
