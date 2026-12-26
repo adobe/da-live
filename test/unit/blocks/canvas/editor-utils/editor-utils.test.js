@@ -123,23 +123,45 @@ describe('getPreviewOrigin', () => {
 describe('fetchWysiwygCookie', () => {
   let fetchStub;
 
+  const cookieCalls = () => fetchStub.args.filter(([url]) => url.includes('gimme_cookie'));
+
   beforeEach(() => {
     fetchStub = sinon.stub(window, 'fetch').resolves(new Response('', { status: 200 }));
   });
 
-  afterEach(() => sinon.restore());
+  afterEach(() => {
+    sinon.restore();
+    localStorage.removeItem('hlx6-upgrade');
+  });
 
   it('uses the selected preview service and matching content context', async () => {
     await fetchWysiwygCookie({ org: 'my-org', repo: 'my-site', branch: 'Feat/My_Branch', token: 'test-token' });
-    expect(fetchStub.args.map(([url]) => url)).to.deep.equal([
+    expect(cookieCalls().map(([url]) => url)).to.deep.equal([
       'https://feat-my-branch--my-site--my-org.stage-preview.da.live/gimme_cookie',
       'https://content.da.live/my-org/my-site/.gimme_cookie',
     ]);
-    fetchStub.args.forEach(([, opts]) => {
+    cookieCalls().forEach(([, opts]) => {
       expect(opts.headers.Authorization).to.equal('Bearer test-token');
       expect(opts.credentials).to.equal('include');
       expect(opts.redirect).to.equal('error');
     });
+  });
+
+  it('requests only the preview cookie on Helix 6', async () => {
+    fetchStub.resolves(new Response('', { status: 200, headers: { 'x-api-upgrade-available': 'true' } }));
+    await fetchWysiwygCookie({ org: 'my-org', repo: 'my-hlx6-site', token: 'test-token' });
+    expect(cookieCalls().map(([url]) => url)).to.deep.equal([
+      'https://main--my-hlx6-site--my-org.stage-preview.da.live/gimme_cookie',
+    ]);
+  });
+
+  it('requests the content cookie when the Helix 6 check fails', async () => {
+    fetchStub.withArgs(sinon.match('/ping/')).rejects(new Error('offline'));
+    await fetchWysiwygCookie({ org: 'my-org', repo: 'my-broken-site', token: 'test-token' });
+    expect(cookieCalls().map(([url]) => url)).to.deep.equal([
+      'https://main--my-broken-site--my-org.stage-preview.da.live/gimme_cookie',
+      'https://content.da.live/my-org/my-broken-site/.gimme_cookie',
+    ]);
   });
 
   it('does not request cookies for invalid contexts', async () => {

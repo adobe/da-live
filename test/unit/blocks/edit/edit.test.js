@@ -79,3 +79,68 @@ describe('edit not permitted message', () => {
     expect(daTitle.hideActions).to.be.false;
   });
 });
+
+describe('edit content cookie', () => {
+  let href;
+  let title;
+  let savedSocket;
+  let clock;
+  let addListener;
+  let closed;
+
+  beforeEach(() => {
+    href = window.location.href;
+    title = document.title;
+    savedSocket = window.WebSocket;
+    let socketClosed;
+    closed = new Promise((resolve) => { socketClosed = resolve; });
+    window.WebSocket = function FakeWebSocket() {
+      this.readyState = 0;
+      this.send = () => {};
+      this.close = socketClosed;
+    };
+    clock = sinon.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    sinon.stub(source, 'get').resolves({ status: 403, permissions: [] });
+    setImsResult({ accessToken: { token: 'test-token' } });
+    addListener = sinon.spy(window, 'addEventListener');
+  });
+
+  afterEach(() => {
+    addListener.getCalls().forEach(({ args }) => window.removeEventListener(...args));
+    clock.uninstall();
+    sinon.restore();
+    setImsResult(undefined);
+    localStorage.removeItem('hlx6-upgrade');
+    window.WebSocket = savedSocket;
+    window.history.replaceState(null, '', href);
+    document.title = title;
+  });
+
+  async function openPage(site, ping) {
+    const fetchStub = sinon.stub(window, 'fetch').resolves(new Response('', { status: 200 }));
+    ping(fetchStub.withArgs(sinon.match(`/ping/org/${site}`)));
+    window.history.replaceState(null, '', `/edit#/org/${site}/docs/page`);
+    await init(document.createElement('div'));
+    await new Promise((resolve) => { setTimeout(resolve, 50); });
+    return fetchStub.args.map(([url]) => String(url)).filter((url) => url.startsWith('https://content.da.live/'));
+  }
+
+  it('is requested on a legacy site', async () => {
+    const urls = await openPage('cookie-legacy', (stub) => stub.resolves(new Response('', { status: 200 })));
+    await closed;
+    expect(urls).to.deep.equal(['https://content.da.live/org/cookie-legacy/.gimme_cookie']);
+  });
+
+  it('is not requested on a Helix 6 site', async () => {
+    const urls = await openPage('cookie-hlx6', (stub) => stub.resolves(
+      new Response('', { status: 200, headers: { 'x-api-upgrade-available': 'true' } }),
+    ));
+    await closed;
+    expect(urls).to.deep.equal([]);
+  });
+
+  it('is requested when the Helix 6 check fails', async () => {
+    const urls = await openPage('cookie-broken', (stub) => stub.rejects(new Error('offline')));
+    expect(urls).to.deep.equal(['https://content.da.live/org/cookie-broken/.gimme_cookie']);
+  });
+});

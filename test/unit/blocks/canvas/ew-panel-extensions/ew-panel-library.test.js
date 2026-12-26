@@ -569,6 +569,15 @@ describe('Ew panel library icons: preview + search', () => {
 
     expect(img.style.display).to.equal('none');
   });
+
+  it('shows an icon image again once it loads', async () => {
+    const img = el.shadowRoot.querySelector('.ext-item-icon');
+    img.dispatchEvent(new Event('error'));
+    img.dispatchEvent(new Event('load'));
+    await el.updateComplete;
+
+    expect(img.style.display).to.equal('');
+  });
 });
 
 describe('Ew panel library blocks sidebar', () => {
