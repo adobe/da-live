@@ -135,6 +135,45 @@ describe('library source fetching', () => {
       expect(requests()).to.deep.equal([`${SOURCE}/library/page.html`]);
     });
 
+    describe('for Helix 6 source URLs', () => {
+      [
+        [`${SOURCE}/library/page.html`, '/library/page.html'],
+        [`${SOURCE}/library/page`, '/library/page.html'],
+        [`${SOURCE}/library/page.plain.html?a=1#b`, '/library/page.html'],
+        [`${SOURCE}/Library/v1.2.html`, '/library/v1.2.html'],
+        [`${SOURCE}/library/blocks.json`, '/library/blocks.json'],
+      ].forEach(([input, path]) => {
+        [false, true].forEach((skipRewrite) => {
+          it(`loads ${input} without a site check${skipRewrite ? ' when its index is AEM-only' : ''}`, async () => {
+            const opts = { context: { org: 'org', site: 'site' }, skipRewrite };
+            const { resp, usedFallback, contentUrl } = await fetchLibrarySource(input, opts);
+            expect(resp.ok).to.be.true;
+            expect(usedFallback).to.be.false;
+            expect(contentUrl).to.equal(`https://main--hlx6-library--org.aem.page${path}`);
+            expect(calls.map(({ url }) => url)).to.deep.equal([`${SOURCE}${path}`]);
+            expect(calls[0].opts.headers.Authorization).to.equal('Bearer library-token');
+            expect(calls[0].opts.noRedirect).to.be.true;
+          });
+        });
+      });
+
+      [401, 403, 404, 429, 500].forEach((status) => {
+        it(`reports a ${status} without another request`, async () => {
+          respond = () => new Response('', { status });
+          const { resp, usedFallback } = await fetchLibrarySource(`${SOURCE}/library/page.html`);
+          expect(resp.status).to.equal(status);
+          expect(usedFallback).to.be.false;
+          expect(calls.map(({ url }) => url)).to.deep.equal([`${SOURCE}/library/page.html`]);
+        });
+      });
+
+      it('loads other Helix 6 API URLs as they are', async () => {
+        const input = 'https://api.aem.live/org/sites/hlx6-library/config/editor/da.json';
+        await fetchLibrarySource(input);
+        expect(calls.map(({ url }) => url)).to.deep.equal([input]);
+      });
+    });
+
     it('falls back to an AEM-only index on 404', async () => {
       respond = (url) => new Response('', { status: url.startsWith(SOURCE) ? 404 : 200 });
       const input = 'https://main--hlx6-library--org.aem.live/library.json';

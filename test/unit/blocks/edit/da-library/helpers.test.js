@@ -1,4 +1,5 @@
 import { expect } from '@esm-bundle/chai';
+import { getSchema } from 'da-parser';
 import { setNx } from '../../../../../scripts/utils.js';
 import checkLegacySites from '../../../helpers/legacy-site.js';
 
@@ -171,6 +172,11 @@ describe('da-library/helpers exports', () => {
     it('Reads value when no path is provided (templates path)', () => {
       const result = getItemDetails({ value: 'https://main--repo--org.aem.live/page' });
       expect(result.org).to.equal('org');
+    });
+
+    it('Parses a Helix 6 source URL', () => {
+      const result = getItemDetails({ path: 'https://api.aem.live/org/sites/site/source/folder/page.html' });
+      expect(result).to.deep.equal({ org: 'org', site: 'site', pathname: '/folder/page' });
     });
   });
 
@@ -540,5 +546,25 @@ describe('da-library/helpers/index getBlockVariants', () => {
     const result = await getBlockVariants('https://main--repo--org.aem.live/page');
     expect(result).to.deep.equal([]);
     expect(calls).to.deep.equal(['https://admin.da.live/source/org/repo/page.html']);
+  });
+
+  it('Loads a Helix 6 source URL, with images of the library site', async () => {
+    const savedView = window.view;
+    window.view = { state: { schema: getSchema() } };
+    const calls = [];
+    window.fetch = (url) => {
+      calls.push(url);
+      return Promise.resolve(new Response('<body><main><div><div class="hero"><div><div><img src="./media_1.png"></div></div></div></div></main></body>'));
+    };
+    try {
+      const [variant] = await getBlockVariants('https://api.aem.live/org/sites/hlx6-library/source/library/page.html');
+      expect(variant.name).to.equal('hero');
+      const srcs = [];
+      variant.parsed.descendants((node) => { if (node.type.name === 'image') srcs.push(node.attrs.src); });
+      expect(srcs).to.deep.equal(['https://main--hlx6-library--org.aem.page/media_1.png']);
+      expect(calls).to.deep.equal(['https://api.aem.live/org/sites/hlx6-library/source/library/page.html']);
+    } finally {
+      window.view = savedView;
+    }
   });
 });

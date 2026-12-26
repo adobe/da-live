@@ -4,6 +4,7 @@ import sinon from 'sinon';
 import { TextSelection } from 'da-y-wrapper';
 import { setNx } from '../../../../../scripts/utils.js';
 import { makeView } from '../../canvas/test-helpers.js';
+import checkLegacySites from '../../../helpers/legacy-site.js';
 
 setNx('/test/fixtures/nx', { hostname: 'example.com' });
 
@@ -476,6 +477,18 @@ describe('da-library handleOpenPreview', () => {
     expect(el._preview.name).to.equal('k');
     expect(el._preview.ok).to.be.false;
   });
+
+  it('Previews an item with a Helix 6 source URL', async () => {
+    const calls = [];
+    window.fetch = (url) => {
+      calls.push(String(url));
+      return Promise.resolve(new Response(JSON.stringify({ preview: { status: 200 } })));
+    };
+    await fixture();
+    await el.handleOpenPreview({ key: 'k', value: 'https://api.aem.live/org/sites/repo/source/library/page.html' });
+    expect(el._preview.url).to.equal('https://main--repo--org.preview.da.live/library/page');
+    expect(calls.some((url) => /\/org\/(?:sites\/)?repo\/.*library\/page$/.test(url))).to.be.true;
+  });
 });
 
 describe('da-library toggleLibrary', () => {
@@ -518,6 +531,56 @@ describe('da-library toggleLibrary', () => {
     } finally {
       root.remove();
     }
+  });
+});
+
+describe('da-library template images', () => {
+  const HTML = '<body><main><div><p><img src="./media_1.png"></p><p><img src="https://example.com/a.png"></p></div></main></body>';
+  const IMAGES = ['./media_1.png', 'https://example.com/a.png'];
+  let priorFetch;
+  let priorView;
+
+  before(() => checkLegacySites('org/legacy-library'));
+
+  beforeEach(() => {
+    priorFetch = window.fetch;
+    priorView = window.view;
+    window.location.hash = '#/org/repo/page';
+  });
+
+  afterEach(() => {
+    window.fetch = priorFetch;
+    window.view = priorView;
+    window.location.hash = savedHash;
+  });
+
+  async function insertedImages(value) {
+    window.fetch = async (url) => (String(url).includes('/ping/')
+      ? new Response('', { headers: { 'x-api-upgrade-available': 'true' } }) : new Response(HTML));
+    window.view = makeView({ type: 'doc', content: [{ type: 'paragraph' }] });
+    await document.createElement('da-library').handleTemplateClick({ value });
+    const srcs = [];
+    window.view.state.doc.descendants((node) => { if (node.type.name === 'image') srcs.push(node.attrs.src); });
+    return srcs;
+  }
+
+  [
+    'https://api.aem.live/org/sites/hlx6-library/source/t.html',
+    'https://main--hlx6-library--org.aem.page/t',
+  ].forEach((value) => {
+    it(`Points media images of ${value} at the library site`, async () => {
+      expect(await insertedImages(value)).to.deep.equal([
+        'https://main--hlx6-library--org.aem.page/media_1.png', 'https://example.com/a.png',
+      ]);
+    });
+  });
+
+  it('Keeps media images of a template on the open Helix 6 site', async () => {
+    expect(await insertedImages('https://api.aem.live/org/sites/repo/source/t.html')).to.deep.equal(IMAGES);
+  });
+
+  it('Keeps media images of a legacy template', async () => {
+    expect(await insertedImages('https://content.da.live/org/legacy-library/t')).to.deep.equal(IMAGES);
   });
 });
 

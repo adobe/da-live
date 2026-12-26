@@ -19,6 +19,8 @@ describe('config library paths', () => {
       expect(map('https://content.da.live/o/s/library/icons.json')).to.equal('/library/icons.json');
       expect(map('https://main--s--o.aem.live/placeholders.json')).to.equal('/placeholders.json');
       expect(map('https://main--da-live--o.aem.page/x.json')).to.equal(null);
+      expect(map('https://api.aem.live/o/sites/s/source/library/blocks.json')).to.equal('/library/blocks.json');
+      expect(map('https://api.aem.live/o/sites/s/source/Library/Blocks.json')).to.equal('/library/blocks.json');
       expect(map('/a.json, /b.json')).to.equal('/a.json');
     });
 
@@ -26,6 +28,8 @@ describe('config library paths', () => {
       const map = (path) => librarySourcePath(path, 'o', 's');
       expect(map('https://content.da.live/o/other/library/icons.json')).to.equal(null);
       expect(map('https://main--other--o.aem.live/x.json')).to.equal(null);
+      expect(map('https://api.aem.live/o/sites/other/source/x.json')).to.equal(null);
+      expect(map('https://api.aem.live/o/sites/s/config/editor/da.json')).to.equal(null);
       expect(map('https://example.com/x.json')).to.equal(null);
       expect(map('')).to.equal(null);
       expect(map(null)).to.equal(null);
@@ -37,12 +41,14 @@ describe('config library paths', () => {
       expect(map('/v1.2/library/blocks')).to.equal('/v1.2/library/blocks.json');
       expect(map('/library/blocks.json.bak')).to.equal(null);
       expect(map('/library/blocks.html')).to.equal(null);
+      expect(map('https://api.aem.live/o/sites/s/source/library/blocks.html')).to.equal(null);
     });
 
     it('knows which sources need publishing', () => {
       expect(needsPublish('/library/blocks.json')).to.equal(true);
       expect(needsPublish('https://main--s--o.aem.live/x.json')).to.equal(true);
       expect(needsPublish('https://content.da.live/o/s/x.json')).to.equal(false);
+      expect(needsPublish('https://api.aem.live/o/sites/s/source/x.json')).to.equal(false);
     });
   });
 });
