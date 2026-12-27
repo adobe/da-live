@@ -115,6 +115,106 @@ describe('DaToolPanel — modal experience', () => {
   });
 });
 
+describe('DaToolPanel window experience', () => {
+  let openStub;
+  let warnStub;
+
+  beforeEach(() => {
+    openStub = sinon.stub(window, 'open');
+    warnStub = sinon.stub(console, 'warn');
+  });
+
+  afterEach(() => {
+    openStub.restore();
+    warnStub.restore();
+  });
+
+  [
+    {
+      label: 'an https URL',
+      source: 'https://example.com/tools/plugin',
+      expected: 'https://example.com/tools/plugin',
+    },
+    {
+      label: 'a localhost http URL',
+      source: 'http://localhost:3000/tools/plugin',
+      expected: 'http://localhost:3000/tools/plugin',
+    },
+    {
+      label: 'a 127.0.0.1 http URL',
+      source: 'http://127.0.0.1:3000/tools/plugin',
+      expected: 'http://127.0.0.1:3000/tools/plugin',
+    },
+    {
+      label: 'an IPv6 loopback http URL',
+      source: 'http://[::1]:3000/tools/plugin',
+      expected: 'http://[::1]:3000/tools/plugin',
+    },
+    {
+      label: 'a relative path',
+      source: '/tools/plugin?mode=edit',
+      expected: '/tools/plugin?mode=edit',
+    },
+  ].forEach(({ label, source, expected }) => {
+    it(`opens ${label} in a new tab and does not activate the view`, async () => {
+      const panel = createPanel([
+        { id: 'external', label: 'External', experience: 'window', sources: [source] },
+      ]);
+
+      await panel.showPanel('external');
+
+      expect(openStub.calledOnceWithExactly(expected, '_blank', 'noopener,noreferrer')).to.be.true;
+      expect(warnStub.called).to.be.false;
+      expect(panel.activeId).to.be.undefined;
+    });
+  });
+
+  [
+    // eslint-disable-next-line no-script-url
+    { label: 'a javascript URL', sources: ['javascript:alert(1)'] },
+    { label: 'a data URL', sources: ['data:text/html,<script>alert(1)</script>'] },
+    { label: 'a remote http URL', sources: ['http://example.com/tools/plugin'] },
+    { label: 'a spoofed localhost http URL', sources: ['http://localhost.evil.com/tools/plugin'] },
+    { label: 'a URL with two leading slashes', sources: ['//evil.example.com/tools/plugin'] },
+    { label: 'a URL with a leading backslash', sources: ['/\\evil.example.com/tools/plugin'] },
+    { label: 'a URL with a tab after the leading slash', sources: ['/\t/evil.example.com/tools/plugin'] },
+    { label: 'a bare hostname', sources: ['example.com/tools/plugin'] },
+    { label: 'an empty source', sources: [''] },
+    { label: 'a blank source', sources: ['   '] },
+    { label: 'an empty sources list', sources: [] },
+    { label: 'absent sources', sources: undefined },
+  ].forEach(({ label, sources }) => {
+    it(`warns and ignores ${label}`, async () => {
+      const view = { id: 'external', label: 'External', experience: 'window' };
+      if (sources !== undefined) {
+        view.sources = sources;
+      }
+      const panel = createPanel([view]);
+
+      await panel.showPanel('external');
+
+      expect(openStub.called).to.be.false;
+      expect(warnStub.calledOnce).to.be.true;
+      expect(warnStub.firstCall.args[1]).to.deep.equal({ id: 'external', source: sources?.[0] });
+      expect(panel.activeId).to.be.undefined;
+    });
+  });
+
+  it('keeps the active inline panel when an external view has an invalid URL', async () => {
+    const panel = createPanel([
+      { id: 'files', label: 'Files', load: async () => document.createElement('div') },
+      { id: 'external', label: 'External', experience: 'window', sources: ['example.com/tool'] },
+    ]);
+    await panel.showPanel('files');
+
+    await panel.showPanel('external');
+
+    expect(openStub.called).to.be.false;
+    expect(warnStub.calledOnce).to.be.true;
+    expect(panel.activeId).to.equal('files');
+  });
+});
+
 describe('DaToolPanel selected panels', () => {
   const canvasPins = {
     readPinnedViews: readPinnedToolPanelViews,

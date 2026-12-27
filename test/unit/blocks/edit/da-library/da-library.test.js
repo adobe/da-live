@@ -157,54 +157,68 @@ describe('da-library element', () => {
 
   it('handlePluginClick opens window for window-experience plugins', async () => {
     await fixture([]);
-    let opened;
-    const savedOpen = window.open;
-    window.open = (url) => {
-      opened = url;
-      return null;
-    };
+    const openStub = sinon.stub(window, 'open');
+    const warnStub = sinon.stub(console, 'warn');
     try {
       el.handlePluginClick({ name: 'plug', experience: 'window', sources: ['https://x'] });
-      expect(opened).to.equal('https://x');
+      expect(openStub.calledOnceWithExactly('https://x/', '_blank', 'noopener,noreferrer')).to.be.true;
+      expect(warnStub.called).to.be.false;
     } finally {
-      window.open = savedOpen;
+      openStub.restore();
+      warnStub.restore();
     }
   });
 
   it('handlePluginClick opens window plugins at their original URL without a proxy cookie', async () => {
     await fixture([]);
-    let opened;
+    const openStub = sinon.stub(window, 'open');
     const cookieRequests = [];
-    const savedOpen = window.open;
     const prevFetch = window.fetch;
-    window.open = (url) => {
-      opened = url;
-      return null;
-    };
     window.fetch = async (url, opts) => {
       if (String(url).includes('/gimme_cookie')) cookieRequests.push(url);
       return prevFetch(url, opts);
     };
     try {
       await el.handlePluginClick({ name: 'plug', experience: 'window', sources: ['https://main--repo--org.aem.live/x'] });
-      expect(opened).to.equal('https://main--repo--org.aem.live/x');
+      expect(openStub.calledOnceWithExactly('https://main--repo--org.aem.live/x', '_blank', 'noopener,noreferrer')).to.be.true;
       expect(cookieRequests).to.deep.equal([]);
     } finally {
-      window.open = savedOpen;
+      openStub.restore();
       window.fetch = prevFetch;
+    }
+  });
+
+  it('handlePluginClick warns and skips window plugins with invalid URLs', async () => {
+    await fixture([]);
+    const openStub = sinon.stub(window, 'open');
+    const warnStub = sinon.stub(console, 'warn');
+    try {
+      // eslint-disable-next-line no-script-url
+      await el.handlePluginClick({ name: 'plug', experience: 'window', sources: ['javascript:alert(1)'] });
+      expect(openStub.called).to.be.false;
+      expect(warnStub.calledOnce).to.be.true;
+      expect(warnStub.firstCall.args[1]).to.deep.equal({
+        name: 'plug',
+        // eslint-disable-next-line no-script-url
+        source: 'javascript:alert(1)',
+      });
+    } finally {
+      openStub.restore();
+      warnStub.restore();
     }
   });
 
   it('handlePluginClick is a no-op for window-experience without sources', async () => {
     await fixture([]);
-    let opened = 0;
-    const savedOpen = window.open;
-    window.open = () => { opened += 1; };
+    const openStub = sinon.stub(window, 'open');
+    const warnStub = sinon.stub(console, 'warn');
     try {
       el.handlePluginClick({ name: 'plug', experience: 'window', sources: [] });
-      expect(opened).to.equal(0);
+      expect(openStub.called).to.be.false;
+      expect(warnStub.calledOnce).to.be.true;
     } finally {
-      window.open = savedOpen;
+      openStub.restore();
+      warnStub.restore();
     }
   });
 
