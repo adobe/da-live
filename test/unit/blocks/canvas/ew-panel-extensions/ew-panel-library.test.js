@@ -58,6 +58,12 @@ describe('Ew panel library block insertion', () => {
     });
     view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, caret)));
   };
+  const addBlocks = (...names) => names.forEach((name) => {
+    const block = document.createElement('table');
+    block.innerHTML = `<tbody><tr><td><p>${name}</p></td></tr></tbody>`;
+    el._insertBlock({ dom: block });
+  });
+  const blocks = () => contents().filter(([type]) => type === 'table').map(([, text]) => text);
 
   it('replaces the enclosing block for a caret inside a block cell', () => {
     selectBody();
@@ -167,6 +173,46 @@ describe('Ew panel library block insertion', () => {
       ['table', 'NewReplacement'], ['table', 'CardsOriginal'], ['table', 'OtherKeep'],
     ]);
     expect(view.state.doc.textContent.replace('NewReplacement', '')).to.include('Intro');
+  });
+
+  it('keeps blocks added one after another on a new page', () => {
+    const { schema, doc, tr } = view.state;
+    tr.replaceWith(0, doc.content.size, schema.nodes.paragraph.create());
+    // The caret of a page nobody clicked into is in front of the first paragraph.
+    view.dispatch(tr.setSelection(TextSelection.create(tr.doc, 0)));
+    addBlocks('One', 'Two', 'Three');
+    expect(blocks()).to.deep.equal(['One', 'Two', 'Three']);
+    expect(view.state.selection.$from.index(0)).to.equal(view.state.doc.childCount - 1);
+    expect(contents().at(-1)).to.deep.equal(['paragraph', '']);
+  });
+
+  it('keeps blocks added one after another in front of a heading', () => {
+    const { schema, doc, tr } = view.state;
+    tr.replaceWith(0, doc.firstChild.nodeSize, schema.nodes.heading.create({ level: 1 }, schema.text('Title')));
+    view.dispatch(tr.setSelection(TextSelection.create(tr.doc, 0)));
+    addBlocks('One');
+    const headings = () => contents().filter(([type]) => type === 'heading');
+    const afterFirst = headings();
+    addBlocks('Two', 'Three');
+    expect(blocks()).to.deep.equal(['One', 'Two', 'Three', 'CardsOriginal', 'OtherKeep']);
+    expect(headings()).to.deep.equal(afterFirst);
+  });
+
+  it('keeps blocks added one after another in the middle of text', () => {
+    view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, 3)));
+    addBlocks('One', 'Two', 'Three');
+    expect(contents().filter(([, text]) => text)).to.deep.equal([
+      ['paragraph', 'In'], ['table', 'One'], ['table', 'Two'], ['table', 'Three'], ['paragraph', 'tro'],
+      ['table', 'CardsOriginal'], ['paragraph', 'Outro'], ['table', 'OtherKeep'],
+    ]);
+  });
+
+  it('keeps blocks added one after another right above a block', () => {
+    const { schema, doc, tr } = view.state;
+    tr.replaceWith(0, doc.firstChild.nodeSize, schema.nodes.horizontal_rule.create());
+    view.dispatch(tr.setSelection(NodeSelection.create(tr.doc, 0)));
+    addBlocks('One', 'Two', 'Three');
+    expect(blocks()).to.deep.equal(['One', 'Two', 'Three', 'CardsOriginal', 'OtherKeep']);
   });
 
   it('keeps insertion for selections spanning more than one target', () => {
