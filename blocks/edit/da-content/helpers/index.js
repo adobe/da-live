@@ -1,4 +1,5 @@
 import { fetchDaConfigs, getFirstSheet } from '../../../shared/utils.js';
+import { parseEditorPathRule } from '../../../shared/da-file-item/edit-path.js';
 
 async function getConfSheet(org, site) {
   const configs = await Promise.all(fetchDaConfigs({ org, site }));
@@ -31,6 +32,7 @@ export default async function getExternalUrl(org, repo, previewUrl) {
   const qeConf = confSheet?.find((row) => row.key === 'quick-edit' && row.value.split(',').find((split) => split.startsWith(repo)));
   if (qeConf) return getQeUrl(previewUrl);
   const ueConf = confSheet?.find((row) => row.key === 'editor.path');
-  if (ueConf) return getUeUrl(ueConf, previewUrl);
+  const rule = ueConf && parseEditorPathRule(ueConf.value);
+  if (rule?.editor) return getUeUrl({ value: rule.editor }, previewUrl);
   return null;
 }

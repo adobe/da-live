@@ -4,7 +4,7 @@ import { fetchWysiwygBranch, getPreviewOrigin } from '../../shared/preview-url.j
 import { adaptEvaluation } from '../../canvas/ew-preflight/adapter.js';
 import { evaluatePage } from '../../canvas/ew-preflight/api.js';
 import { getAuthToken } from '../../shared/utils.js';
-import { iconPathForExt } from '../../shared/icons.js';
+import { iconPathForExt, renderTypeIcon } from '../../shared/icons.js';
 
 await import(`${getNx()}/blocks/shared/dialog/dialog.js`);
 const { loadStyle } = await import(`${getNx()}/utils/utils.js`);
@@ -48,6 +48,8 @@ function ensureRenderer() {
 export default class EWBrowsePreflight extends LitElement {
   static properties = {
     items: { attribute: false },
+    // (item) => { icon } from the host list, so rows show the same icon as browse.
+    typeDisplay: { attribute: false },
     canPublish: { attribute: false },
     // Set by the host while it checks schedules after "Publish Passing".
     checking: { attribute: false },
@@ -214,7 +216,7 @@ export default class EWBrowsePreflight extends LitElement {
             <svg viewBox="0 0 20 20" aria-hidden="true"><use href="${CHEVRON_ICON}#icon"></use></svg>
           </span>
           <span class="da-preflight-type">
-            <svg viewBox="0 0 20 20" aria-hidden="true"><use href="${iconPathForExt(row.item.ext)}#icon"></use></svg>
+            ${renderTypeIcon(this.typeDisplay?.(row.item)?.icon || `${iconPathForExt(row.item.ext)}#icon`)}
           </span>
           <span class="da-preflight-path" title=${itemPath(row.item)}>${itemName(row.item)}</span>
           <span class="da-preflight-row-actions">

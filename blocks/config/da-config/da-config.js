@@ -429,49 +429,39 @@ class DaConfig extends LitElement {
 
   _onRowAdd(row = {}) {
     if (this._locked) return;
-    if (this._ctx.panel.folderPicker) {
-      this._openFolderPicker(null, row);
-      return;
-    }
     this._draft = { index: null, row: { ...row } };
   }
 
   _onRowEdit(index) {
     if (this._locked) return;
-    if (this._ctx.panel.folderPicker) {
-      const { rows } = this._edit.list;
-      this._openFolderPicker(index, rows[index]);
-      return;
-    }
     const { rows } = this._edit.list;
     this._draft = { index, row: { ...rows[index] } };
   }
 
-  _openFolderPicker(index, row) {
+  // Browsing replaces the row dialog until a folder is chosen or browsing is cancelled. It starts
+  // in the folder of the draft's path, and at site scope stays in that site.
+  _openFolderPicker() {
+    if (this._locked || !this._draft) return;
     const { folderPicker } = this._ctx.panel;
     const { rows } = this._edit.list;
-    const { pathOf, targetOf } = folderPicker;
-    const initialPath = pathOf(row);
+    const { index, row } = this._draft;
+    const site = this._atSite ? this.site : '';
     this._picker = {
-      index,
-      initialPath,
-      initialTarget: targetOf?.(row) ?? '',
+      site,
+      initialPath: folderPicker.folderOf(row[folderPicker.key])
+        || (site ? `/${this.org}/${site}` : ''),
       excludedPaths: rows
         .filter((_, rowIndex) => rowIndex !== index)
-        .map(folderPicker.pathOf),
+        .map((other) => folderPicker.mappedFolder(other[folderPicker.key]))
+        .filter(Boolean),
     };
   }
 
   _onFolderSelected({ detail }) {
-    if (this._locked || !this._picker) return;
-    const { index } = this._picker;
-    const { rows } = this._edit.list;
-    const row = this._ctx.panel.folderPicker.rowFor(detail.path, detail.target);
-    this._rows = index === null
-      ? [...rows, row]
-      : rows.map((item, rowIndex) => (rowIndex === index ? row : item));
-    if (!matches(this._ctx.panel, row, this._query)) this._query = '';
+    if (this._locked || !this._picker || !this._draft) return;
+    const { folderPicker } = this._ctx.panel;
     this._picker = null;
+    this._onDraftChange(folderPicker.key, folderPicker.pathFor(detail.path));
   }
 
   // Asks first, like deleting in the canvas outline; the row goes on Delete (and is saved on Save).
@@ -626,13 +616,30 @@ class DaConfig extends LitElement {
   }
 
   _renderDraft(panel, list) {
-    if (!this._draft || this._locked) return nothing;
+    if (!this._draft || this._locked || this._picker) return nothing;
     const errors = rowErrors(panel, list.rows, this._draft);
+    const { folderPicker } = panel;
     return renderRowDialog(panel, this._draft, errors, {
       onChange: (key, value) => this._onDraftChange(key, value),
       onApply: () => this._onDraftApply(),
       onCancel: () => { this._draft = null; },
+      fieldAction: folderPicker && ((column) => (column.key === folderPicker.key ? html`
+        <button type="button" class="nx-form-btn-secondary config-browse-btn"
+          @click=${() => this._openFolderPicker()}>Browse</button>` : null)),
     });
+  }
+
+  _renderFolderPicker() {
+    if (!this._picker || !this._draft || this._locked) return nothing;
+    return html`
+      <da-config-folder-picker
+        .org=${this.org}
+        .site=${this._picker.site}
+        .initialPath=${this._picker.initialPath}
+        .excludedPaths=${this._picker.excludedPaths}
+        @folder-selected=${(e) => this._onFolderSelected(e)}
+        @folder-cancel=${() => { this._picker = null; }}>
+      </da-config-folder-picker>`;
   }
 
   _renderRows({ panel }, { list }) {
@@ -652,17 +659,9 @@ class DaConfig extends LitElement {
     };
     return html`
       ${renderRows(panel, list, handlers)}
-      ${this._picker && !this._locked ? html`
-        <da-config-folder-picker
-          .org=${this.org}
-          .initialPath=${this._picker.initialPath}
-          .initialTarget=${this._picker.initialTarget}
-          .excludedPaths=${this._picker.excludedPaths}
-          @folder-selected=${(e) => this._onFolderSelected(e)}
-          @folder-cancel=${() => { this._picker = null; }}>
-        </da-config-folder-picker>` : nothing}
       ${this._renderImport(list)}
       ${this._renderDraft(panel, list)}
+      ${this._renderFolderPicker()}
       ${this._deleting && !this._locked ? renderDeleteConfirm(panel.noun, this._deleting.name, {
     onDelete: () => this._onDeleteConfirm(),
     onCancel: () => { this._deleting = null; },

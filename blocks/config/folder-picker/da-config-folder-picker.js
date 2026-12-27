@@ -2,16 +2,18 @@ import { LitElement, html, nothing } from 'da-lit';
 import { getNx2Api } from '../../../scripts/utils.js';
 import { listFolders, listSites } from './api.js';
 
+// Picks a folder of the org and emits `folder-selected` with its path (/org/site/folder), or
+// `folder-cancel`. `site` keeps browsing in that site; `initialPath` is the folder to open in;
+// `excludedPaths` are folders that can't be chosen again.
 class DaConfigFolderPicker extends LitElement {
   static properties = {
     org: { attribute: false },
+    site: { attribute: false },
     initialPath: { attribute: false },
-    initialTarget: { attribute: false },
     excludedPaths: { attribute: false },
     _sites: { state: true },
     _site: { state: true },
     _path: { state: true },
-    _editorTarget: { state: true },
     _searchQuery: { state: true },
     _folders: { state: true },
     _status: { state: true },
@@ -21,13 +23,12 @@ class DaConfigFolderPicker extends LitElement {
   constructor() {
     super();
     this.org = '';
+    this.site = '';
     this.initialPath = '';
-    this.initialTarget = '';
     this.excludedPaths = [];
     this._sites = [];
     this._site = '';
     this._path = '';
-    this._editorTarget = '';
     this._searchQuery = '';
     this._folders = [];
     this._status = 'loading-sites';
@@ -41,7 +42,6 @@ class DaConfigFolderPicker extends LitElement {
 
   connectedCallback() {
     super.connectedCallback();
-    this._editorTarget = this.initialTarget;
     this._loadSites();
   }
 
@@ -49,18 +49,29 @@ class DaConfigFolderPicker extends LitElement {
     this.dispatchEvent(new CustomEvent(name, { bubbles: true, composed: true, detail }));
   }
 
+  // The site and folder of `initialPath`, when it is in this org (and in `site`, if set).
+  _initialFolder() {
+    const [org, site, ...folders] = String(this.initialPath ?? '').split('/').filter(Boolean);
+    const inScope = org === this.org && !!site && (!this.site || site === this.site);
+    return inScope ? { site, path: folders.join('/') } : { site: this.site, path: '' };
+  }
+
   async _loadSites() {
     this._status = 'loading-sites';
     this._error = '';
+    const initial = this._initialFolder();
+    if (this.site) {
+      await this._loadFolder(initial.site, initial.path);
+      return;
+    }
     try {
       const { source } = await getNx2Api();
       const sites = await listSites(source, this.org);
-      const initialSite = this.initialPath.split('/').filter(Boolean)[1];
+      const initialSite = initial.site;
       this._sites = initialSite && !sites.includes(initialSite)
         ? [...sites, initialSite].sort((a, b) => a.localeCompare(b)) : sites;
       this._site = initialSite || '';
-      const parts = this.initialPath.split('/').filter(Boolean);
-      this._path = initialSite ? parts.slice(2).join('/') : '';
+      this._path = initial.path;
       this._status = 'sites-ready';
       if (this._site) {
         await this._loadFolder(this._site, this._path);
@@ -128,23 +139,12 @@ class DaConfigFolderPicker extends LitElement {
         @input=${(event) => { this._searchQuery = event.target.value; }}>`;
   }
 
-  _renderEditorTarget() {
-    return html`
-      <label class="nx-form-field config-editor-target">
-        <span class="config-field-label">Editor</span>
-        <input id="config-editor-target" class="nx-input" type="text" autocomplete="off" required
-          placeholder="/form# or https://example.com/editor" .value=${this._editorTarget}
-          @input=${(event) => { this._editorTarget = event.target.value; }}>
-        <span class="config-field-help">Enter a relative editor path or an absolute URL.</span>
-      </label>`;
-  }
-
   _renderBreadcrumbs() {
     const parts = this._path.split('/').filter(Boolean);
     return html`
       <div class="config-folder-navigation">
-        <button type="button" class="nx-action-btn-quiet nx-btn-sm config-folder-back"
-          @click=${() => this._backToSites()}>‹ All sites</button>
+        ${this.site ? nothing : html`<button type="button" class="nx-action-btn-quiet nx-btn-sm config-folder-back"
+          @click=${() => this._backToSites()}>‹ All sites</button>`}
         <nav class="config-folder-breadcrumbs" aria-label="Current folder">
           <span class="config-folder-crumb-separator" aria-hidden="true">/</span>
           <button type="button" class="nx-action-btn-quiet nx-btn-sm config-folder-crumb"
@@ -214,14 +214,13 @@ class DaConfigFolderPicker extends LitElement {
   render() {
     const currentPath = this._pathFor();
     const isExcluded = this._isExcluded(currentPath);
-    const canAdd = !!this._site && !!this._editorTarget.trim() && !isExcluded;
+    const canSelect = !!this._site && !isExcluded;
     return html`
       <nx-dialog class="config-folder-dialog" title="Browse folders" @close=${(event) => {
     if (event.target === event.currentTarget) this._emit('folder-cancel');
   }}>
         <div class="config-folder-picker">
           ${this._site ? this._renderBreadcrumbs() : html`<p class="config-folder-heading">Choose a site</p>`}
-          ${this._site ? this._renderEditorTarget() : nothing}
           ${this._site && isExcluded
     ? html`<p class="config-folder-error" role="status">This folder is already configured.</p>` : nothing}
           ${this._renderSearch()}
@@ -229,10 +228,8 @@ class DaConfigFolderPicker extends LitElement {
         </div>
         <button type="button" slot="actions" class="nx-form-btn-secondary"
           @click=${() => this._emit('folder-cancel')}>Cancel</button>
-        <button type="button" slot="actions" class="nx-form-btn-primary" ?disabled=${!canAdd}
-          @click=${() => this._emit('folder-selected', { path: currentPath, target: this._editorTarget })}>
-          ${this.initialPath ? 'Update mapping' : 'Add mapping'}
-        </button>
+        <button type="button" slot="actions" class="nx-form-btn-primary" ?disabled=${!canSelect}
+          @click=${() => this._emit('folder-selected', { path: currentPath })}>Select folder</button>
       </nx-dialog>`;
   }
 }

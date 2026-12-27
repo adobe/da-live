@@ -7,7 +7,9 @@ import { INHERITANCE, ROWS } from '../messages.js';
 // `idKey` column; `duplicate` overrides the message), and `owns(row)` limits the panel to some
 // rows of a shared sheet.
 const idOf = (panel) => panel.idOf ?? ((row) => row[panel.idKey]);
-export const ownedRows = (panel, json, sheet) => getRows(json, sheet).filter(panel.owns ?? Boolean);
+export const ownedRows = (panel, json, sheet) => getRows(json, sheet)
+  .filter(panel.owns ?? Boolean)
+  .map(panel.readRow ?? ((row) => row));
 
 // The list as the editor will see it: org rows (or the site rows that replace them), then
 // site-only rows. `index` points into the own rows; `saved` is the own rows as loaded.
@@ -51,7 +53,7 @@ export function rowErrors(panel, rows, { index, row }) {
 // Rows to write: the sheet's rows this panel doesn't own (kept first, in order), then its rows.
 export function rowsToSave(panel, json, rows, sheet) {
   const others = panel.owns ? getRows(json, sheet).filter((row) => !panel.owns(row)) : [];
-  return [...others, ...rows];
+  return [...others, ...rows.map(panel.writeRow ?? ((row) => row))];
 }
 
 const sameRow = (a, b) => {
@@ -213,7 +215,8 @@ export function renderRows(panel, { items }, handlers) {
   return html`${renderToolbar(panel, items, handlers)}${body}`;
 }
 
-// Errors show once the user has tried to apply.
+// Errors show once the user has tried to apply. `handlers.fieldAction(column)` may add a control
+// next to a field.
 export function renderRowDialog(panel, draft, errors, handlers) {
   const title = `${draft.index === null ? 'Add' : 'Edit'} ${panel.noun}`;
   const field = { disabled: false, onChange: handlers.onChange };
@@ -227,7 +230,8 @@ export function renderRowDialog(panel, draft, errors, handlers) {
     const raw = String(draft.row[column.key] ?? '');
     const error = draft.submitted ? errors[column.key] : null;
     const state = { field: column, raw, value: raw.trim(), error };
-    return renderField(state, field, { autofocus: i === 0 });
+    const action = handlers.fieldAction?.(column);
+    return renderField(state, field, { autofocus: i === 0, action });
   })}
       </form>
       <button type="button" slot="actions" class="nx-form-btn-secondary" @click=${handlers.onCancel}>Cancel</button>

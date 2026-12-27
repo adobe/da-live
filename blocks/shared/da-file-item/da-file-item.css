@@ -282,15 +282,17 @@
   }
 }
 
-.card-preview > svg {
+.card-preview > .type-icon {
   width: 48px;
   height: 48px;
   color: var(--s2-gray-600);
+  object-fit: contain;
 }
 
-.da-item-list-item-type > svg:first-child {
+.da-item-list-item-type > .type-icon:first-child {
   width: 18px;
   height: 18px;
+  object-fit: contain;
 }
 
 .card-more.nx-btn-sm svg {

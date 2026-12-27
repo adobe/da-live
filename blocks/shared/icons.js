@@ -1,3 +1,5 @@
+import { html, nothing } from 'da-lit';
+
 export const ICONS = {
   folder: '/img/icons/s2-icon-folder-20-n.svg',
   file: '/img/icons/s2-icon-filetext-20-n.svg',
@@ -48,4 +50,49 @@ export function getTypeLabel(ext) {
   if (isImageExt(ext)) return 'Image';
   if (VIDEO_EXTS.includes(ext)) return 'Video';
   return ext.toUpperCase();
+}
+
+const EDITOR_TYPE_DEFAULTS = {
+  form: {
+    label: 'Structured content',
+    icon: `${ICONS.file}#icon`,
+  },
+};
+
+// `custom` marks a label from an editor.path rule or an editor default: it is shown as written,
+// while built-in labels take a plural "s".
+export function resolveTypeDisplay(ext, editorName, rule = {}) {
+  const isDocument = ext === 'html' || ext === 'json';
+  const defaults = isDocument ? EDITOR_TYPE_DEFAULTS[editorName] : null;
+  const customLabel = (isDocument && rule.label) || defaults?.label;
+  return {
+    label: customLabel || getTypeLabel(ext),
+    icon: (isDocument && rule.icon) || defaults?.icon || `${iconPathForExt(ext)}#icon`,
+    custom: Boolean(customLabel),
+  };
+}
+
+const svgSymbols = new Map();
+
+// Same-origin SVGs referenced by fragment (/img/icons/x.svg#icon) render through <use>, so they
+// take the text color. <use> can't load other origins or raster images; those render as <img>.
+export function isSvgSymbol(icon) {
+  if (!svgSymbols.has(icon)) {
+    let symbol = false;
+    try {
+      const { origin, pathname, hash } = new URL(icon, window.location.href);
+      symbol = origin === window.location.origin && hash.length > 1
+        && pathname.toLowerCase().endsWith('.svg');
+    } catch {
+      // Not a URL: it renders as an <img> that shows nothing.
+    }
+    svgSymbols.set(icon, symbol);
+  }
+  return svgSymbols.get(icon);
+}
+
+export function renderTypeIcon(icon, className) {
+  return isSvgSymbol(icon)
+    ? html`<svg class=${className ?? nothing} viewBox="0 0 20 20" aria-hidden="true"><use href=${icon}></use></svg>`
+    : html`<img class=${className ?? nothing} src=${icon} alt="" draggable="false">`;
 }

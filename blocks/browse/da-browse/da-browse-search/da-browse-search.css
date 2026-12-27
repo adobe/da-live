@@ -34,11 +34,13 @@
   line-height: var(--nx-search-line-height);
 }
 
-.search-option svg {
+.search-option svg,
+.search-option-icon {
   flex: 0 0 20px;
   width: 20px;
   height: 20px;
   fill: currentcolor;
+  object-fit: contain;
 }
 
 .search-option:hover,

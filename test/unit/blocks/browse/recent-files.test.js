@@ -6,6 +6,7 @@ import '../../../../blocks/browse/da-sites/da-sites.js';
 import { getNx2Api, getNxEWFlags } from '../../../../scripts/utils.js';
 import { getSiteFavorites, toggleFavorite } from '../../../../blocks/browse/shared/favorites.js';
 import { addRecentFile } from '../../../../blocks/shared/recent-files.js';
+import { ICONS } from '../../../../blocks/shared/icons.js';
 
 const { source, config } = await getNx2Api();
 const { setEWEnabled } = await getNxEWFlags();
@@ -298,6 +299,41 @@ describe('Browse recent files', () => {
     await update();
     expect(list().listItems).to.have.length(4);
     expect(el.shadowRoot.querySelector('.show-more').getAttribute('aria-expanded')).to.equal('false');
+  });
+
+  it('shows each selected site\'s editor rule label and icon in one list', async () => {
+    config.get.callsFake(async ({ site }) => ({
+      ok: true,
+      json: async () => ({
+        data: {
+          site: [{ key: 'editor.path', value: '/typed/site/**=/form#|https://example.com/story.png|Story' }],
+          other: [{ key: 'editor.path', value: '/typed/other=/form#' }],
+        }[site] ?? [],
+      }),
+    }));
+    setRecent({
+      '/typed/site': entries('typed/site', 1, 3000),
+      '/typed/other': entries('typed/other', 1, 2000),
+    });
+    await remount(['typed/site', 'typed/other']);
+    await choose('typed/other');
+    const iconOf = (item) => {
+      const icon = item.shadowRoot.querySelector('.type-icon');
+      return icon.tagName === 'IMG' ? icon.getAttribute('src') : icon.querySelector('use').getAttribute('href');
+    };
+    for (const view of ['card', 'list']) {
+      el.changeView({ detail: { value: view } });
+      await update();
+      const items = [...list().shadowRoot.querySelectorAll('da-file-item')];
+      await Promise.all(items.map((item) => item.updateComplete));
+      const shown = items.map((item) => [
+        new URL(item.href).pathname, item.typeDisplay.label, iconOf(item),
+      ]);
+      expect(shown).to.deep.equal([
+        ['/form', 'Story', 'https://example.com/story.png'],
+        ['/form', 'Structured content', `${ICONS.file}#icon`],
+      ]);
+    }
   });
 
   it('ranks all selected files before capping, deduplicates, and skips missing files', async () => {

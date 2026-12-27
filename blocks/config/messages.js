@@ -127,6 +127,12 @@ export const VALIDATION = {
     imageModifiers: 'Use URL query parameters, e.g. quality=85&width=1200.',
   },
   apps: { url: 'Enter the app URL.' },
+  editorConfig: {
+    path: 'Enter the full path, starting with the org, e.g. /org/site/forms.',
+    wildcard: 'Use ** only as a complete path segment.',
+    editor: 'Enter the editor URL or path.',
+    icon: 'Enter a full image URL, or a path on da.live such as /img/icons/s2-icon-filetext-20-n.svg#icon.',
+  },
   plugins: {
     reserved: 'This name is reserved for a Library panel.',
     url: 'Enter the plugin URL.',
