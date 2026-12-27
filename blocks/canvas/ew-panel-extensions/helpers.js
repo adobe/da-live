@@ -654,11 +654,17 @@ export async function fetchItems(sources, format, context) {
 export function insertBlock(view, dom) {
   const parsed = PMDOMParser.fromSchema(view.state.schema).parse(dom);
   const { tr, schema } = view.state;
-  const insertPos = tr.selection.from;
-  let newTr = tr.insert(insertPos, schema.nodes.paragraph.create());
-  newTr = newTr.replaceSelectionWith(parsed);
-  const finalPos = Math.min(insertPos + parsed.nodeSize, newTr.doc.content.size);
-  view.dispatch(newTr.setSelection(TextSelection.create(newTr.doc, finalPos)).scrollIntoView());
+  tr.insert(tr.selection.from, schema.nodes.paragraph.create()).replaceSelectionWith(parsed);
+  let end;
+  tr.mapping.maps.at(-1).forEach((from, to, newFrom, newTo) => { end = newTo; });
+  let $end = tr.doc.resolve(end);
+  while ($end.depth && !$end.parentOffset) $end = tr.doc.resolve($end.before());
+  // The cursor must end up below the new block, or the next library block would replace it.
+  const below = $end.nodeAfter;
+  if (below?.type !== schema.nodes.paragraph || below.content.size) {
+    tr.insert($end.pos, schema.nodes.paragraph.create());
+  }
+  view.dispatch(tr.setSelection(TextSelection.create(tr.doc, $end.pos + 1)).scrollIntoView());
 }
 
 export function insertText(view, text) {
