@@ -217,7 +217,7 @@ describe('comments-store: source API', () => {
     expect(store.loadError).to.equal(false);
   });
 
-  it('paces Helix 6 reads', async () => {
+  it('paces Helix 6 reads at five per second', async () => {
     const starts = [];
     mockFetch(({ url }) => {
       starts.push(Date.now());
@@ -228,8 +228,8 @@ describe('comments-store: source API', () => {
     await store.load();
     expect(store.size).to.equal(2);
     expect(starts.length).to.equal(3);
-    expect(starts[1] - starts[0]).to.be.at.least(300);
-    expect(starts[2] - starts[1]).to.be.at.least(300);
+    expect(starts[1] - starts[0]).to.be.at.least(150);
+    expect(starts[2] - starts[1]).to.be.at.least(150);
   });
 
   it('reads legacy comments without pacing', async () => {

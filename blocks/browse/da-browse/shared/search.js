@@ -4,8 +4,6 @@ const DEFAULT_LOCALES = ['langstore'];
 
 export const SITE_BUSY = 'Site busy, try again in a minute.';
 
-export const isBusy = ({ status }) => status === 429 || status === 0;
-
 const countOf = (count, noun) => `${count} ${noun}${count === 1 ? '' : 's'}`;
 
 export function describeUnread({ files, folders }) {

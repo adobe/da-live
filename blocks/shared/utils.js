@@ -1,5 +1,5 @@
 import { DA_ORIGIN, CON_ORIGIN, DA_ETC_ORIGIN, getLivePreviewUrl, AEM_ORIGIN } from './constants.js';
-import { getNx, getNx2, getNx2Api } from '../../scripts/utils.js';
+import { getNx, getNx2, getNx2Api, getNxRateLimit } from '../../scripts/utils.js';
 
 export {
   canReadOrgConfig,
@@ -69,6 +69,13 @@ export async function getAuthToken() {
   return ims?.accessToken?.token || null;
 }
 
+// Calls to a Helix 6 site on the API share the site's pacing with nx2.
+async function send(url, opts) {
+  if (opts.pace === false || !`${url}`.startsWith(`${AEM_API_ORIGIN}/`)) return fetch(url, opts);
+  const { pacedFetch } = await getNxRateLimit().catch(() => ({}));
+  return pacedFetch ? pacedFetch({ url, opts, maxWaitMs: opts.maxWaitMs }) : fetch(url, opts);
+}
+
 export const daFetch = async (url, opts = {}) => {
   opts.headers = opts.headers || {};
   const setBearer = (tok) => {
@@ -83,7 +90,7 @@ export const daFetch = async (url, opts = {}) => {
   const accessToken = await getAuthToken();
   if (accessToken) setBearer(accessToken);
 
-  let resp = await fetch(url, opts);
+  let resp = await send(url, opts);
 
   if (resp.status === 401 && opts.noRedirect !== true
     && DA_ORIGINS.some((origin) => url.startsWith(origin))) {
@@ -488,7 +495,8 @@ export const fetchConfigBusOptions = (() => {
 
   const fetchOptions = async (org, site) => {
     const url = `${AEM_API_ORIGIN}/${org}/sites/${site}/config.json`;
-    const opts = { method: 'GET', credentials: 'include' };
+    // Optional with a fallback, so it doesn't wait out a pause of the site.
+    const opts = { method: 'GET', credentials: 'include', pace: false };
     const resp = await daFetch(url, opts);
     if (!resp.ok) throw new Error('Error loading site configuration');
     const config = await resp.json();

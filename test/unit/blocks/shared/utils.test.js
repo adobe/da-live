@@ -526,6 +526,80 @@ describe('daFetch', () => {
     const resp = await daFetch('https://example.com/test');
     expect(resp.status).to.equal(403);
   });
+
+  describe('on a Helix 6 site', () => {
+    const AEM_API = 'https://api.aem.live';
+    const tooMany = () => new Response('', { status: 429, headers: { 'retry-after': '60' } });
+    let clock;
+    let calls;
+    const answer = (respond) => {
+      window.fetch = (url) => {
+        calls.push(url);
+        return Promise.resolve(respond(calls.length));
+      };
+    };
+    const settle = async (promise) => {
+      let result;
+      promise.then((value) => { result = value; });
+      while (!result) {
+        // eslint-disable-next-line no-await-in-loop
+        await clock.tickAsync(10000);
+      }
+      return result;
+    };
+
+    beforeEach(() => {
+      clock = sinon.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+      calls = [];
+    });
+
+    afterEach(() => clock.restore());
+
+    it('Waits out a 429 and sends again', async () => {
+      answer((call) => (call === 1 ? tooMany() : new Response('ok')));
+      const start = Date.now();
+      const resp = await settle(daFetch(`${AEM_API}/dforg/sites/dfwait/source/a.html`));
+      expect(resp.status).to.equal(200);
+      expect(calls.length).to.equal(2);
+      expect(Date.now() - start).to.be.at.least(60000);
+    });
+
+    it('Answers a 429 without sending when the wait would be longer than maxWaitMs', async () => {
+      answer(() => tooMany());
+      await settle(daFetch(`${AEM_API}/dforg/sites/dfmax/source/a.html`, { maxWaitMs: 0 }));
+      calls = [];
+      const resp = await daFetch(`${AEM_API}/dforg/sites/dfmax/source/b.html`, { maxWaitMs: 1000 });
+      expect(resp.status).to.equal(429);
+      expect(calls.length).to.equal(0);
+    });
+
+    it('Sends at once with pace: false', async () => {
+      answer(() => tooMany());
+      const resp = await daFetch(`${AEM_API}/dforg/sites/dfnopace/source/a.html`, { pace: false });
+      expect(resp.status).to.equal(429);
+      expect(calls.length).to.equal(1);
+    });
+
+    it('Reads the site config without waiting for a pause', async () => {
+      answer(() => tooMany());
+      await settle(daFetch(`${AEM_API}/dforg/sites/dfconfig/source/a.html`, { maxWaitMs: 0 }));
+      answer(() => Response.json({ features: { rendering: { version: 2 } } }));
+      calls = [];
+      const reading = fetchConfigBusOptions({ org: 'dforg', site: 'dfconfig' });
+      await clock.tickAsync(1000);
+      expect(calls).to.deep.equal([`${AEM_API}/dforg/sites/dfconfig/config.json`]);
+      expect(await reading).to.deep.equal({ legacySectionMetadata: false });
+      localStorage.removeItem('da-rendering-v2:/dforg/dfconfig');
+    });
+
+    it('Does not pace org calls or other origins', async () => {
+      answer(() => tooMany());
+      const org = await daFetch(`${AEM_API}/dforg/source/a.html`);
+      const da = await daFetch(`${DA_ORIGIN}/source/dforg/dfsite/a.html`);
+      expect([org.status, da.status]).to.deep.equal([429, 429]);
+      expect(calls.length).to.equal(2);
+    });
+  });
 });
 
 describe('etcFetch', () => {
