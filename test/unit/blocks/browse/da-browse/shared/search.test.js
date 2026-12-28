@@ -1,9 +1,9 @@
 import { expect } from '@esm-bundle/chai';
-import { spy, stub, useFakeTimers } from 'sinon';
+import { stub, useFakeTimers } from 'sinon';
 import { setNx, getNx2Api } from '../../../../../../scripts/utils.js';
 
 setNx('/test/fixtures/nx', { hostname: 'example.com' });
-const { getLocales, getSearchScope, timeoutWrapper } = await import('../../../../../../blocks/browse/da-browse/shared/search.js');
+const { getLocales, getSearchScope, timeoutWrapper, SITE_BUSY } = await import('../../../../../../blocks/browse/da-browse/shared/search.js');
 
 describe('shared browse search helpers', () => {
   describe('getLocales', () => {
@@ -48,30 +48,42 @@ describe('shared browse search helpers', () => {
       fetchStub.restore();
     });
 
-    it('does not fetch configuration or read items outside a site root', async () => {
-      const getBrowseItems = spy();
+    const listings = () => fetchStub.args.map(([url]) => url).filter((url) => url.includes('/list/'));
+
+    // Answers with this translate.json and the pages of the site's listing.
+    function stubSite(translate, ...pages) {
+      fetchStub.callsFake(async (url, opts) => {
+        if (url.endsWith('/translate.json')) return new Response(translate);
+        const page = Number(opts?.headers?.['da-continuation-token'] ?? 0);
+        const headers = pages[page + 1] ? { 'da-continuation-token': `${page + 1}` } : {};
+        return new Response(JSON.stringify(pages[page]), { headers });
+      });
+    }
+
+    async function failure(args) {
+      try {
+        await getSearchScope(args);
+      } catch (error) {
+        return error;
+      }
+      return undefined;
+    }
+
+    it('does not fetch configuration or list outside a site root', async () => {
       await Promise.all(['/org', '/org/site/folder'].map(async (startPath) => {
-        const scope = await getSearchScope({ startPath, getBrowseItems });
+        const scope = await getSearchScope({ startPath });
         expect(scope).to.deep.equal({ paths: [startPath], files: [] });
       }));
       expect(fetchStub.called).to.be.false;
-      expect(getBrowseItems.called).to.be.false;
     });
 
     it('retains the root fallback when translation configuration is unavailable', async () => {
       fetchStub.resolves(new Response('', { status: 404 }));
-      const getBrowseItems = spy();
-      expect(await getSearchScope({ startPath: '/org/site', getBrowseItems })).to.deep.equal({ paths: ['/org/site'], files: [] });
-      expect(getBrowseItems.called).to.be.false;
-    });
-
-    it('retains the root fallback when browse items are not yet available', async () => {
-      fetchStub.resolves(new Response('{}'));
-      expect(await getSearchScope({ startPath: '/org/site', getBrowseItems: () => undefined })).to.deep.equal({ paths: ['/org/site'], files: [] });
+      expect(await getSearchScope({ startPath: '/org/site' })).to.deep.equal({ paths: ['/org/site'], files: [] });
+      expect(listings()).to.deep.equal([]);
     });
 
     it('excludes locale folders and separates crawl paths from individual files', async () => {
-      fetchStub.resolves(new Response(JSON.stringify({ languages: { data: [{ locales: '/en, /fr' }] } })));
       const items = [
         { name: 'langstore', path: '/org/site/langstore' },
         { name: 'en', path: '/org/site/en' },
@@ -79,36 +91,54 @@ describe('shared browse search helpers', () => {
         { name: 'products', path: '/org/site/products' },
         { name: 'index', path: '/org/site/index.html', ext: 'html' },
       ];
-      const result = await getSearchScope({ startPath: '/org/site', getBrowseItems: () => items });
-      expect(result).to.deep.equal({ paths: ['/org/site/products'], files: [items[4]] });
-      expect(result.files[0]).to.equal(items[4]);
+      stubSite(JSON.stringify({ languages: { data: [{ locales: '/en, /fr' }] } }), items);
+      expect(await getSearchScope({ startPath: '/org/site' }))
+        .to.deep.equal({ paths: ['/org/site/products'], files: [items[4]] });
+      expect(listings()).to.deep.equal(['https://admin.da.live/list/org/site/']);
     });
 
-    it('reads the latest browse items after asynchronous configuration loading', async () => {
-      let finish;
-      const configuration = new Promise((resolve) => { finish = resolve; });
-      fetchStub.returns(configuration);
-      let items;
-      const getBrowseItems = spy(() => items);
-      const pending = getSearchScope({ startPath: '/org/site', getBrowseItems });
-      expect(getBrowseItems.called).to.be.false;
-      items = [{ name: 'products', path: '/org/site/products' }];
-      finish(new Response('{}'));
-      expect(await pending).to.deep.equal({ paths: ['/org/site/products'], files: [] });
-      expect(getBrowseItems.calledOnce).to.be.true;
+    it('lists every page of the site', async () => {
+      stubSite(
+        '{}',
+        [{ name: 'products', path: '/org/site/products' }],
+        [{ name: 'zoo', path: '/org/site/zoo' }],
+      );
+      expect(await getSearchScope({ startPath: '/org/site' }))
+        .to.deep.equal({ paths: ['/org/site/products', '/org/site/zoo'], files: [] });
+      expect(listings().length).to.equal(2);
+    });
+
+    it('searches a folder once that two pages of the listing both have', async () => {
+      const zoo = { name: 'zoo', path: '/org/site/zoo' };
+      stubSite('{}', [zoo], [zoo]);
+      expect(await getSearchScope({ startPath: '/org/site' }))
+        .to.deep.equal({ paths: ['/org/site/zoo'], files: [] });
+    });
+
+    it('finds nothing to search in an empty site', async () => {
+      stubSite('{}', []);
+      expect(await getSearchScope({ startPath: '/org/site' })).to.deep.equal({ paths: [], files: [] });
+    });
+
+    it('fails when the site cannot be listed rather than silently broadening the scope', async () => {
+      fetchStub.callsFake(async (url) => (url.endsWith('/translate.json')
+        ? new Response('{}')
+        : new Response('', { status: 500 })));
+      expect((await failure({ startPath: '/org/site' }))?.message).to.equal('Could not list /org/site (500).');
+    });
+
+    it('says a paced site is busy when its listing still gets a 429', async () => {
+      const pacedSource = {
+        get: async () => new Response('{}'),
+        list: async () => ({ ok: false, items: [], status: 429 }),
+      };
+      expect((await failure({ startPath: '/org/site', pacedSource }))?.message).to.equal(SITE_BUSY);
     });
 
     it('propagates invalid configuration rather than silently broadening the scope', async () => {
-      fetchStub.resolves(new Response('{invalid'));
-      const getBrowseItems = spy();
-      let failure;
-      try {
-        await getSearchScope({ startPath: '/org/site', getBrowseItems });
-      } catch (error) {
-        failure = error;
-      }
-      expect(failure).to.be.instanceOf(SyntaxError);
-      expect(getBrowseItems.called).to.be.false;
+      stubSite('{invalid', []);
+      expect(await failure({ startPath: '/org/site' }) instanceof SyntaxError).to.be.true;
+      expect(listings()).to.deep.equal([]);
     });
   });
 
