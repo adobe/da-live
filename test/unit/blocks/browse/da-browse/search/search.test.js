@@ -225,6 +225,13 @@ describe('SearchEngine', () => {
   });
 
   describe('getSearchScope', () => {
+    // Answers /myorg/mysite with this translate.json and root listing.
+    function stubSite(translate, items) {
+      fetchStub.callsFake(async (url) => new Response(JSON.stringify(
+        `${url}`.endsWith('/translate.json') ? translate : items,
+      )));
+    }
+
     it('returns startPath for non-site folder (depth > 3)', async () => {
       const startPath = '/myorg/mysite/folder1/folder2';
       const result = await searchEngine.getSearchScope(startPath);
@@ -255,57 +262,33 @@ describe('SearchEngine', () => {
       expect(fetchStub.firstCall.args[0]).to.include('/source/myorg/mysite/.da/translate.json');
     });
 
-    it('returns startPath when no locales are configured', async () => {
+    it('searches everything except langstore when no locales are configured', async () => {
       const startPath = '/myorg/mysite';
-      fetchStub.resolves({
-        ok: true,
-        json: async () => ({}),
-      });
+      stubSite({}, [
+        { name: 'langstore', path: '/myorg/mysite/langstore' },
+        { name: 'content', path: '/myorg/mysite/content' },
+      ]);
 
       const result = await searchEngine.getSearchScope(startPath);
 
-      expect(result.paths).to.deep.equal([startPath]);
-      expect(result.files).to.deep.equal([]);
-    });
-
-    it('returns startPath when browseItems is empty', async () => {
-      const startPath = '/myorg/mysite';
-      fetchStub.resolves({
-        ok: true,
-        json: async () => ({
-          languages: {
-            data: [
-              { locales: 'en, fr' },
-            ],
-          },
-        }),
-      });
-      searchEngine.browseItems = [];
-
-      const result = await searchEngine.getSearchScope(startPath);
-
-      expect(result.paths).to.deep.equal([startPath]);
+      expect(result.paths).to.deep.equal(['/myorg/mysite/content']);
       expect(result.files).to.deep.equal([]);
     });
 
     it('filters out locale folders from paths', async () => {
       const startPath = '/myorg/mysite';
-      fetchStub.resolves({
-        ok: true,
-        json: async () => ({
-          languages: {
-            data: [
-              { locales: 'en, fr, de' },
-            ],
-          },
-        }),
-      });
-      searchEngine.browseItems = [
+      stubSite({
+        languages: {
+          data: [
+            { locales: 'en, fr, de' },
+          ],
+        },
+      }, [
         { name: 'en', path: '/myorg/mysite/en' },
         { name: 'fr', path: '/myorg/mysite/fr' },
         { name: 'docs', path: '/myorg/mysite/docs' },
         { name: 'assets', path: '/myorg/mysite/assets' },
-      ];
+      ]);
 
       const result = await searchEngine.getSearchScope(startPath);
 
@@ -318,21 +301,17 @@ describe('SearchEngine', () => {
 
     it('filters out locale folders with leading slash', async () => {
       const startPath = '/myorg/mysite';
-      fetchStub.resolves({
-        ok: true,
-        json: async () => ({
-          languages: {
-            data: [
-              { locales: '/en, /fr' },
-            ],
-          },
-        }),
-      });
-      searchEngine.browseItems = [
+      stubSite({
+        languages: {
+          data: [
+            { locales: '/en, /fr' },
+          ],
+        },
+      }, [
         { name: 'en', path: '/myorg/mysite/en' },
         { name: 'fr', path: '/myorg/mysite/fr' },
         { name: 'content', path: '/myorg/mysite/content' },
-      ];
+      ]);
 
       const result = await searchEngine.getSearchScope(startPath);
 
@@ -342,21 +321,17 @@ describe('SearchEngine', () => {
 
     it('filters out langstore folder by default', async () => {
       const startPath = '/myorg/mysite';
-      fetchStub.resolves({
-        ok: true,
-        json: async () => ({
-          languages: {
-            data: [
-              { locales: 'en' },
-            ],
-          },
-        }),
-      });
-      searchEngine.browseItems = [
+      stubSite({
+        languages: {
+          data: [
+            { locales: 'en' },
+          ],
+        },
+      }, [
         { name: 'langstore', path: '/myorg/mysite/langstore' },
         { name: 'en', path: '/myorg/mysite/en' },
         { name: 'content', path: '/myorg/mysite/content' },
-      ];
+      ]);
 
       const result = await searchEngine.getSearchScope(startPath);
 
@@ -366,24 +341,20 @@ describe('SearchEngine', () => {
 
     it('separates files from paths', async () => {
       const startPath = '/myorg/mysite';
-      fetchStub.resolves({
-        ok: true,
-        json: async () => ({
-          languages: {
-            data: [
-              { locales: 'en' },
-            ],
-          },
-        }),
-      });
       const file1 = { name: 'doc1', path: '/myorg/mysite/doc1.html', ext: 'html' };
       const file2 = { name: 'readme', path: '/myorg/mysite/readme.md', ext: 'md' };
-      searchEngine.browseItems = [
+      stubSite({
+        languages: {
+          data: [
+            { locales: 'en' },
+          ],
+        },
+      }, [
         { name: 'en', path: '/myorg/mysite/en' },
         file1,
         { name: 'content', path: '/myorg/mysite/content' },
         file2,
-      ];
+      ]);
 
       const result = await searchEngine.getSearchScope(startPath);
 
@@ -393,25 +364,21 @@ describe('SearchEngine', () => {
 
     it('handles multiple languages with comma-separated locales', async () => {
       const startPath = '/myorg/mysite';
-      fetchStub.resolves({
-        ok: true,
-        json: async () => ({
-          languages: {
-            data: [
-              { locales: 'en, fr' },
-              { locales: 'de, es, it' },
-            ],
-          },
-        }),
-      });
-      searchEngine.browseItems = [
+      stubSite({
+        languages: {
+          data: [
+            { locales: 'en, fr' },
+            { locales: 'de, es, it' },
+          ],
+        },
+      }, [
         { name: 'en', path: '/myorg/mysite/en' },
         { name: 'fr', path: '/myorg/mysite/fr' },
         { name: 'de', path: '/myorg/mysite/de' },
         { name: 'es', path: '/myorg/mysite/es' },
         { name: 'it', path: '/myorg/mysite/it' },
         { name: 'content', path: '/myorg/mysite/content' },
-      ];
+      ]);
 
       const result = await searchEngine.getSearchScope(startPath);
 
@@ -421,21 +388,17 @@ describe('SearchEngine', () => {
 
     it('handles locales with extra whitespace', async () => {
       const startPath = '/myorg/mysite';
-      fetchStub.resolves({
-        ok: true,
-        json: async () => ({
-          languages: {
-            data: [
-              { locales: '  en  ,   fr   ' },
-            ],
-          },
-        }),
-      });
-      searchEngine.browseItems = [
+      stubSite({
+        languages: {
+          data: [
+            { locales: '  en  ,   fr   ' },
+          ],
+        },
+      }, [
         { name: 'en', path: '/myorg/mysite/en' },
         { name: 'fr', path: '/myorg/mysite/fr' },
         { name: 'content', path: '/myorg/mysite/content' },
-      ];
+      ]);
 
       const result = await searchEngine.getSearchScope(startPath);
 
@@ -445,13 +408,9 @@ describe('SearchEngine', () => {
 
     it('handles undefined languages data', async () => {
       const startPath = '/myorg/mysite';
-      fetchStub.resolves({
-        ok: true,
-        json: async () => ({ languages: { data: undefined } }),
-      });
-      searchEngine.browseItems = [
+      stubSite({ languages: { data: undefined } }, [
         { name: 'content', path: '/myorg/mysite/content' },
-      ];
+      ]);
 
       const result = await searchEngine.getSearchScope(startPath);
 
@@ -463,19 +422,15 @@ describe('SearchEngine', () => {
 
     it('handles missing locales property', async () => {
       const startPath = '/myorg/mysite';
-      fetchStub.resolves({
-        ok: true,
-        json: async () => ({
-          languages: {
-            data: [
-              { name: 'English' },
-            ],
-          },
-        }),
-      });
-      searchEngine.browseItems = [
+      stubSite({
+        languages: {
+          data: [
+            { name: 'English' },
+          ],
+        },
+      }, [
         { name: 'content', path: '/myorg/mysite/content' },
-      ];
+      ]);
 
       const result = await searchEngine.getSearchScope(startPath);
 
@@ -483,22 +438,6 @@ describe('SearchEngine', () => {
       // Since 'content' is not in DEFAULT_LOCALES, it should be included in paths
       expect(result.paths).to.deep.equal(['/myorg/mysite/content']);
       expect(result.files).to.deep.equal([]);
-    });
-  });
-
-  describe('browseItems property', () => {
-    it('accepts and stores browseItems property', () => {
-      const items = [
-        { name: 'folder1', path: '/org/site/folder1' },
-        { name: 'file1', path: '/org/site/file1.html', ext: 'html' },
-      ];
-      searchEngine.browseItems = items;
-
-      expect(searchEngine.browseItems).to.equal(items);
-    });
-
-    it('defaults to undefined if not set', () => {
-      expect(searchEngine.browseItems).to.be.undefined;
     });
   });
 
@@ -689,6 +628,26 @@ describe('SearchEngine', () => {
       await crawlConf.limit(async () => listed, { signal: new AbortController().signal, cost: 2 });
       await crawlConf.limit(async () => listed, { signal: new AbortController().signal, cost: 2 });
       expect(clock.t - start).to.equal(400);
+    });
+
+    it('lists the site through the nx2 source at two counted requests and waits out a 429', async () => {
+      searchEngine.getSearchScope.restore();
+      let crawlConf;
+      globalThis.__crawlMock = (conf) => {
+        crawlConf = conf;
+        return { results: Promise.resolve([]), getListErrors: () => [] };
+      };
+      const url = `${AEM_API}/h6org/sites/h6site/source/`;
+      const starts = [];
+      fetchStub.callsFake(async (href) => {
+        starts.push([href, clock.t]);
+        if (starts.length === 1) return new Response('{}', { status: 200 });
+        if (starts.length === 2) return tooMany();
+        return new Response(JSON.stringify([{ name: 'docs/', 'content-type': 'application/folder' }]), { status: 200 });
+      });
+      await searchEngine.getMatches('/h6org/h6site', 'old');
+      expect(starts).to.deep.equal([[`${url}.da/translate.json`, 0], [url, 400], [url, 60400]]);
+      expect(crawlConf.path).to.deep.equal(['/h6org/h6site/docs']);
     });
 
     it('reads the translation config through the nx2 source and says when the site stays busy', async () => {

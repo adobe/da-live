@@ -25,6 +25,7 @@ async function getPacedSource({ limit, signal, onPause }) {
   const call = (task) => retry(task, { signal, cost: 2 });
   return {
     get: (path) => call(() => source.get(path)),
+    list: (path, extras) => call(() => source.list(path, extras)),
     save: (path, opts) => call(() => source.save(path, opts)),
   };
 }
@@ -109,11 +110,7 @@ export default class SearchEngine extends EventTarget {
   }
 
   async getSearchScope(startPath, pacedSource) {
-    return getSearchScope({
-      startPath,
-      getBrowseItems: () => this.browseItems,
-      pacedSource,
-    });
+    return getSearchScope({ startPath, pacedSource });
   }
 
   async getMatches(startPath, term) {

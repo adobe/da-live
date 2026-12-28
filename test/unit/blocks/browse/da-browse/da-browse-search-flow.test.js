@@ -172,16 +172,34 @@ describe('browse-owned nav search', () => {
     expect(panel.canReplace).to.be.false;
   });
 
+  it('searches the site that is open while the list still shows another one', async () => {
+    getMatches.restore();
+    const read = [];
+    const fetchStub = stub(window, 'fetch').callsFake(async (url) => {
+      if (url.includes('/ping/')) return new Response('');
+      read.push(url.replace('https://admin.da.live', ''));
+      if (url.endsWith('/translate.json')) return new Response('{}');
+      if (!url.includes('/list/')) return new Response('<p>plan</p>');
+      return new Response(JSON.stringify([{ path: '/org/siteb/in-b.html', name: 'in-b', ext: 'html' }]));
+    });
+    try {
+      browse.details = { fullpath: '/org/siteb', org: 'org', site: 'siteb' };
+      await browse.updateComplete;
+      browse.browseCmp.items = [{ path: '/org/sitea/in-a.html', name: 'in-a', ext: 'html' }];
+      await submit('plan');
+    } finally {
+      fetchStub.restore();
+    }
+    expect(browse._search.items.map(({ path }) => path)).to.deep.equal(['/org/siteb/in-b.html']);
+    expect(read.filter((url) => url.includes('/sitea/'))).to.deep.equal([]);
+  });
+
   it('runs existing content search with a trimmed term and streams results to the list', async () => {
-    const item = { path: '/org/site/products/original.html', name: 'original', ext: 'html' };
-    browse.browseCmp.items = [item];
     const event = await submit('  project plan  ');
     expect(event.defaultPrevented).to.be.true;
     expect(getMatches.calledOnceWithExactly('/org/site/products', 'project plan')).to.be.true;
     expect(browse._searchEngine).to.be.instanceOf(EventTarget);
     expect(browse._searchEngine).not.to.be.instanceOf(HTMLElement);
-    expect(browse._searchEngine.browseItems).to.deep.equal([item]);
-    expect(browse._searchEngine.browseItems[0]).to.not.equal(item);
     await browse.updateComplete;
     const list = browse.shadowRoot.querySelector('.da-list-type-search');
     expect(list.listItems).to.have.length(1);
