@@ -102,8 +102,8 @@ class Editor extends LitElement {
     this._issuesOpen = false;
     /** The pointer of the array item whose menu is open, or an empty string. */
     this._openMenuPointer = '';
-    /** The pending debounced saves, by field pointer. */
-    this._inputTimers = new Map();
+    /** Input that waits in the debounce, by field pointer. */
+    this._pendingInput = new Map();
     /** The schema issues the dialog last opened for. */
     this._lastIssues = null;
     /**
@@ -148,11 +148,21 @@ class Editor extends LitElement {
 
   /** Drops pending saves and the document listeners when the editor leaves the page. */
   disconnectedCallback() {
-    this._inputTimers.forEach((id) => clearTimeout(id));
-    this._inputTimers.clear();
+    this._clearPendingInput();
     document.removeEventListener('click', this._onDocumentClick);
     document.removeEventListener('keydown', this._onDocumentKeydown);
     super.disconnectedCallback();
+  }
+
+  /**
+   * Drops pending debounced edits that belong to a previous engine.
+   * @param {Map<string, unknown>} changedProperties The properties that changed, with their
+   *   previous values.
+   */
+  willUpdate(changedProperties) {
+    if (changedProperties.has('editor')) {
+      this._clearStalePendingInput();
+    }
   }
 
   /**
@@ -237,11 +247,25 @@ class Editor extends LitElement {
    * @param {(editor: object) => void} mutation Changes the document through the engine.
    */
   _mutateDebounced(pointer, mutation) {
+    const targetEditor = this.editor;
     this._cancelDebounced(pointer);
-    this._inputTimers.set(pointer, setTimeout(() => {
-      this._inputTimers.delete(pointer);
-      this._mutate(mutation);
-    }, DEBOUNCE_DELAY_MILLISECONDS));
+    const timer = setTimeout(() => this._applyDebounced(pointer), DEBOUNCE_DELAY_MILLISECONDS);
+    this._pendingInput.set(pointer, { timer, mutation, editor: targetEditor });
+  }
+
+  /**
+   * Applies a pending debounced edit if its target engine is still active.
+   * @param {string} pointer The JSON pointer of the field.
+   */
+  _applyDebounced(pointer) {
+    const entry = this._pendingInput.get(pointer);
+    if (!entry) {
+      return;
+    }
+    this._cancelDebounced(pointer);
+    if (this.editor === entry.editor) {
+      this._mutate(entry.mutation);
+    }
   }
 
   /**
@@ -249,8 +273,24 @@ class Editor extends LitElement {
    * @param {string} pointer The JSON pointer of the field.
    */
   _cancelDebounced(pointer) {
-    clearTimeout(this._inputTimers.get(pointer));
-    this._inputTimers.delete(pointer);
+    clearTimeout(this._pendingInput.get(pointer)?.timer);
+    this._pendingInput.delete(pointer);
+  }
+
+  /** Drops every pending debounced edit. */
+  _clearPendingInput() {
+    this._pendingInput.forEach(({ timer }) => clearTimeout(timer));
+    this._pendingInput.clear();
+  }
+
+  /** Drops pending debounced edits scheduled for a previous engine. */
+  _clearStalePendingInput() {
+    this._pendingInput.forEach((entry, pointer) => {
+      if (entry.editor !== this.editor) {
+        clearTimeout(entry.timer);
+        this._pendingInput.delete(pointer);
+      }
+    });
   }
 
   /**

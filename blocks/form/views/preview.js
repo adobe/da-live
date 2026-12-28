@@ -1,25 +1,16 @@
 import { LitElement, html } from 'da-lit';
 import { getNx2 } from '../../../scripts/utils.js';
+import { loadPrism } from '../utils/prism.js';
 
 const { loadStyle } = await import(`${getNx2()}/utils/utils.js`);
 
-const style = await loadStyle(import.meta.url);
+const [style, prismTheme] = await Promise.all([
+  loadStyle(import.meta.url),
+  loadStyle(new URL('../utils/prism.css', import.meta.url).href),
+]);
 
 const EL_NAME = 'ew-form-preview';
 const REFRESH_MS = 500;
-
-let prismLoading;
-async function loadPrism() {
-  if (window.Prism) return window.Prism;
-  if (!prismLoading) {
-    prismLoading = (async () => {
-      await import('../deps/prism.js');
-      await import('../deps/prism-json.min.js');
-      return window.Prism;
-    })();
-  }
-  return prismLoading;
-}
 
 class Preview extends LitElement {
   static properties = { state: { attribute: false } };
@@ -28,7 +19,7 @@ class Preview extends LitElement {
 
   connectedCallback() {
     super.connectedCallback();
-    this.shadowRoot.adoptedStyleSheets = [style];
+    this.shadowRoot.adoptedStyleSheets = [style, prismTheme];
   }
 
   disconnectedCallback() {

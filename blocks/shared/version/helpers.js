@@ -1,5 +1,21 @@
 import { formatDate } from '../utils.js';
 
+const OPEN_CHAT_PANEL_SELECTOR = 'aside.panel[data-position="before"]:not([hidden])';
+
+/**
+ * Returns the elements that the version compare popover covers.
+ * Without an editor element, returns an empty list so the popover does not cover only the chat.
+ * @param {Element|null|undefined} editorElement The editor area element.
+ * @returns {Element[]} The editor element and the open chat panel, or an empty list.
+ */
+export function getCompareArea(editorElement) {
+  if (!editorElement) {
+    return [];
+  }
+  const chatPanel = document.querySelector(OPEN_CHAT_PANEL_SELECTOR);
+  return chatPanel ? [editorElement, chatPanel] : [editorElement];
+}
+
 // hlx6 (.versions) records carry a `version` ULID and ISO `version-date`;
 // hlx5 (/versionlist) records carry an epoch `timestamp` and a `users` array.
 function isHlx6Entry(entry) {

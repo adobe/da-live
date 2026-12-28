@@ -1,7 +1,7 @@
 import { expect } from '@esm-bundle/chai';
 import sinon from 'sinon';
 import '../../setup-nx.js';
-import { createEngine } from '../../../../deps/da-sc-sdk/dist/index.js';
+import { convertJsonToHtml, createEngine } from '../../../../deps/da-sc-sdk/dist/index.js';
 import '../../../../blocks/form/editor.js';
 import { formEvents } from '../../../../blocks/form/events.js';
 
@@ -9,7 +9,7 @@ import { formEvents } from '../../../../blocks/form/events.js';
 // so the render smoke tests stay light and don't starve other test files that
 // share the browser session. Safe to set at module load — preview only calls
 // loadPrism() when it actually paints (on mount), not at import time.
-window.Prism = window.Prism ?? { highlightElement() {} };
+window.Prism = window.Prism ?? { highlightElement() {}, languages: { json: {} } };
 
 const demoSchema = {
   type: 'object',
@@ -307,5 +307,331 @@ describe('ew-form-editor', () => {
     await el.updateComplete;
     const { tags } = el._editor.getState().document.data;
     expect(tags === undefined || tags.length === 0).to.equal(true);
+  });
+});
+
+describe('ew-form-editor version history', () => {
+  const cleanups = [];
+  let latestFormState = null;
+
+  const registerCleanup = (cleanup) => {
+    cleanups.push(cleanup);
+    return cleanup;
+  };
+
+  beforeEach(() => {
+    latestFormState = null;
+    registerCleanup(formEvents.formState.subscribe((state) => {
+      latestFormState = state;
+    }));
+  });
+
+  afterEach(() => {
+    while (cleanups.length) cleanups.pop()();
+  });
+
+  const DEBOUNCE_DELAY_MILLISECONDS = 350;
+  const createVersionDocument = (data = {}) => ({ metadata: { title: 'Demo', schemaName: 'demo' }, data });
+  let siteCounter = 0;
+
+  const waitForDocumentState = (predicate) => new Promise((resolve) => {
+    let settled = false;
+    let stop;
+    const unsubscribe = formEvents.documentState.subscribe((state) => {
+      if (!settled && predicate(state)) {
+        settled = true;
+        stop?.();
+        resolve(state);
+      }
+    });
+    stop = unsubscribe;
+    if (settled) {
+      unsubscribe();
+    } else {
+      registerCleanup(unsubscribe);
+    }
+  });
+
+  // Mounts a real form loaded through public `ctx` and `fetch`, recording POST bodies.
+  async function mountSaving({
+    onSave = () => new Response('', { status: 200 }),
+    extraSchemas = {},
+    onSchemaFetch,
+  } = {}) {
+    siteCounter += 1;
+    const repo = `verhist-${siteCounter}`;
+    const pagePath = `/adobe/${repo}/page.html`;
+    const otherPath = `/adobe/${repo}/other.html`;
+    const documents = {
+      [pagePath]: convertJsonToHtml({ json: createVersionDocument({ name: 'Ada' }) }).html,
+      [otherPath]: convertJsonToHtml({ json: createVersionDocument({ name: 'Other' }) }).html,
+    };
+    const schemaEntries = { demo: demoSchema, ...extraSchemas };
+    const schemaFiles = Object.entries(schemaEntries).map(([name, schema]) => ({
+      name,
+      ext: 'html',
+      path: `/adobe/${repo}/.da/forms/schemas/${name}.html`,
+      html: `<body><main><div><code>${JSON.stringify(schema)}</code></div></main></body>`,
+    }));
+    const saves = [];
+    const saveWaiters = [];
+    const notifySaveWaiters = () => {
+      for (let index = saveWaiters.length - 1; index >= 0; index -= 1) {
+        if (saves.length >= saveWaiters[index].expectedCount) {
+          saveWaiters.splice(index, 1)[0].resolve();
+        }
+      }
+    };
+    const waitForSaves = (expectedCount) => {
+      if (saves.length >= expectedCount) {
+        return Promise.resolve();
+      }
+      return new Promise((resolve) => {
+        saveWaiters.push({ expectedCount, resolve });
+      });
+    };
+    sinon.stub(window, 'fetch').callsFake(async (input, options) => {
+      const url = String(input?.url ?? input);
+      if (options?.method === 'POST') {
+        saves.push(await options.body.get('data').text());
+        notifySaveWaiters();
+        return onSave(options, saves);
+      }
+      if (url.includes('/list/') && url.endsWith('/.da/forms/schemas')) {
+        return new Response(
+          JSON.stringify(schemaFiles.map(({ name, ext, path }) => ({ name, ext, path }))),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        );
+      }
+      const schemaMatch = schemaFiles.find(({ path }) => url.endsWith(path));
+      if (schemaMatch) {
+        if (onSchemaFetch) {
+          return onSchemaFetch(schemaMatch);
+        }
+        return new Response(schemaMatch.html, { status: 200 });
+      }
+      const match = Object.entries(documents).find(([path]) => url.endsWith(path));
+      if (match) {
+        return new Response(match[1], { status: 200 });
+      }
+      return new Response('', { status: 404 });
+    });
+
+    const formEditor = document.createElement('ew-form-editor');
+    mounted.push(formEditor);
+    document.body.append(formEditor);
+
+    const ready = waitForDocumentState((state) => state?.path === pagePath && state.canWrite);
+    formEditor.ctx = { org: 'adobe', repo, path: `adobe/${repo}/page` };
+    await ready;
+    await formEditor.updateComplete;
+    return {
+      formEditor, saves, waitForSaves, repo, pagePath, otherPath,
+    };
+  }
+
+  const restore = (json) => new Promise((resolve) => {
+    formEvents.restoreRequest.emit({ json, resolve });
+  });
+
+  const commitNameField = async (formEditor, value) => {
+    const fields = formEditor.shadowRoot.querySelector('ew-form-fields');
+    await fields.updateComplete;
+    const clock = sinon.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    registerCleanup(() => clock.restore());
+    const input = fields.shadowRoot.querySelector('ew-form-input');
+    input.value = value;
+    input.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
+    clock.tick(DEBOUNCE_DELAY_MILLISECONDS);
+  };
+
+  it('broadcasts the open document once the form is ready', async () => {
+    const { pagePath } = await mountSaving();
+    let state;
+    registerCleanup(formEvents.documentState.subscribe((documentState) => {
+      state = documentState;
+    }));
+
+    expect(state).to.deep.equal({ path: pagePath, canWrite: true });
+  });
+
+  it('clears the open document when the form leaves the page', async () => {
+    const { formEditor } = await mountSaving();
+    let state;
+    registerCleanup(formEvents.documentState.subscribe((documentState) => {
+      state = documentState;
+    }));
+
+    formEditor.remove();
+
+    expect(state).to.equal(null);
+  });
+
+  it('saves a restored version before editing it', async () => {
+    const { saves } = await mountSaving();
+
+    const restored = await restore(createVersionDocument({ name: 'Grace' }));
+
+    expect(restored).to.be.true;
+    expect(saves).to.have.lengthOf(1);
+    expect(saves[0]).to.include('Grace');
+    expect(latestFormState.document.data.name).to.equal('Grace');
+  });
+
+  it('rejects a second restore while a restore save is already in flight', async () => {
+    let releaseSave;
+    const { saves, waitForSaves } = await mountSaving({
+      onSave: () => new Promise((resolve) => {
+        releaseSave = () => resolve(new Response('', { status: 200 }));
+      }),
+    });
+
+    const firstRestore = restore(createVersionDocument({ name: 'Grace' }));
+    await waitForSaves(1);
+    const secondRestore = await restore(createVersionDocument({ name: 'Linus' }));
+    releaseSave();
+
+    expect(secondRestore).to.be.false;
+    expect(await firstRestore).to.be.true;
+    expect(saves).to.have.lengthOf(1);
+    expect(latestFormState.document.data.name).to.equal('Grace');
+  });
+
+  it('keeps the current document when saving the restored version fails', async () => {
+    const onSave = () => new Response('', { status: 500 });
+    await mountSaving({ onSave });
+
+    const restored = await restore(createVersionDocument({ name: 'Grace' }));
+
+    expect(restored).to.be.false;
+    expect(latestFormState.document.data.name).to.equal('Ada');
+  });
+
+  it('keeps saving later edits after a failed restore', async () => {
+    const onSave = (options, saved) => new Response('', { status: saved.length === 1 ? 500 : 200 });
+    const { formEditor, saves, waitForSaves } = await mountSaving({ onSave });
+    await restore(createVersionDocument({ name: 'Grace' }));
+
+    await commitNameField(formEditor, 'Ada Lovelace');
+    await waitForSaves(2);
+
+    expect(latestFormState.document.data.name).to.equal('Ada Lovelace');
+    expect(saves[1]).to.include('Ada Lovelace');
+  });
+
+  it('does not save the version when another document opens while an autosave is in flight', async () => {
+    let releaseAutosave;
+    const { formEditor, saves, waitForSaves, repo, otherPath } = await mountSaving({
+      onSave: () => new Promise((resolve) => {
+        releaseAutosave = () => resolve(new Response('', { status: 200 }));
+      }),
+    });
+
+    await commitNameField(formEditor, 'Ada Edit');
+    await waitForSaves(1);
+    const pendingRestore = restore(createVersionDocument({ name: 'Grace' }));
+
+    const switched = waitForDocumentState((state) => state?.path === otherPath && state.canWrite);
+    formEditor.ctx = { org: 'adobe', repo, path: `adobe/${repo}/other` };
+    await switched;
+    releaseAutosave();
+
+    expect(await pendingRestore).to.be.false;
+    expect(saves).to.have.lengthOf(1);
+    expect(latestFormState.document.data.name).to.equal('Other');
+  });
+
+  it('does not edit the version when another document opens while the restore saves', async () => {
+    let switched;
+    const context = {};
+    const mountedForm = await mountSaving({
+      onSave: () => {
+        switched = waitForDocumentState(
+          (state) => state?.path === context.otherPath && state.canWrite,
+        );
+        context.formEditor.ctx = { org: 'adobe', repo: context.repo, path: `adobe/${context.repo}/other` };
+        return new Response('', { status: 200 });
+      },
+    });
+    Object.assign(context, mountedForm);
+
+    const restored = await restore(createVersionDocument({ name: 'Grace' }));
+    await switched;
+
+    expect(restored).to.be.false;
+    expect(latestFormState.document.data.name).to.equal('Other');
+  });
+
+  it('does not restore a version whose schema the site does not have', async () => {
+    const { saves } = await mountSaving();
+
+    const restored = await restore({ metadata: { title: 'Gone', schemaName: 'gone' }, data: {} });
+
+    expect(restored).to.be.false;
+    expect(saves).to.have.lengthOf(0);
+    expect(latestFormState.document.data.name).to.equal('Ada');
+  });
+
+  it('rejects a version whose schemaName matches an inherited Object.prototype key', async () => {
+    const { saves } = await mountSaving();
+
+    const restored = await restore({ metadata: { title: 'Bad', schemaName: 'toString' }, data: {} });
+
+    expect(restored).to.be.false;
+    expect(saves).to.have.lengthOf(0);
+    expect(latestFormState.document.data.name).to.equal('Ada');
+  });
+
+  it('loads and restores a version that uses another valid site schema', async () => {
+    const articleSchema = {
+      type: 'object',
+      title: 'Article',
+      properties: { headline: { type: 'string', title: 'Headline' } },
+    };
+    const { saves } = await mountSaving({ extraSchemas: { article: articleSchema } });
+
+    const restored = await restore({
+      metadata: { title: 'Old article', schemaName: 'article' },
+      data: { headline: 'Restored headline' },
+    });
+
+    expect(restored).to.be.true;
+    expect(saves).to.have.lengthOf(1);
+    expect(saves[0]).to.include('Restored headline');
+    expect(latestFormState.document.metadata.schemaName).to.equal('article');
+    expect(latestFormState.document.data.headline).to.equal('Restored headline');
+  });
+
+  it('aborts restore when another document opens while an uncached schema loads', async () => {
+    const articleSchema = {
+      type: 'object',
+      title: 'Article',
+      properties: { headline: { type: 'string', title: 'Headline' } },
+    };
+    let releaseArticleSchema;
+    const { formEditor, saves, repo, otherPath } = await mountSaving({
+      extraSchemas: { article: articleSchema },
+      onSchemaFetch: (schemaFile) => {
+        if (schemaFile.name === 'article') {
+          return new Promise((resolve) => {
+            releaseArticleSchema = () => resolve(new Response(schemaFile.html, { status: 200 }));
+          });
+        }
+        return new Response(schemaFile.html, { status: 200 });
+      },
+    });
+
+    const pendingRestore = restore({
+      metadata: { title: 'Old article', schemaName: 'article' },
+      data: { headline: 'Restored headline' },
+    });
+    const switched = waitForDocumentState((state) => state?.path === otherPath && state.canWrite);
+    formEditor.ctx = { org: 'adobe', repo, path: `adobe/${repo}/other` };
+    await switched;
+    releaseArticleSchema();
+
+    expect(await pendingRestore).to.be.false;
+    expect(saves).to.have.lengthOf(0);
+    expect(latestFormState.document.data.name).to.equal('Other');
   });
 });

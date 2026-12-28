@@ -1,9 +1,11 @@
 import { expect } from '@esm-bundle/chai';
+import sinon from 'sinon';
 import '../../../setup-nx.js';
 import '../../../../../blocks/form/views/editor.js';
 import { NAV_ORIGIN } from '../../../../../blocks/form/events.js';
 
 const tick = () => new Promise((resolve) => { setTimeout(resolve); });
+const DEBOUNCE_DELAY_MILLISECONDS = 350;
 
 const richTextNode = (extra = {}) => ({
   kind: 'string',
@@ -45,10 +47,26 @@ async function mountEditor(root) {
 }
 
 describe('ew-form-fields primitive controls', () => {
+  const mountedEditors = [];
+  let clock;
+
+  const trackEditor = (editor) => {
+    mountedEditors.push(editor);
+    return editor;
+  };
+
+  afterEach(() => {
+    clock?.restore();
+    clock = undefined;
+    while (mountedEditors.length) {
+      mountedEditors.pop().remove();
+    }
+  });
+
   it('loads the rich-text field only once a form renders one', async () => {
-    await mountEditor(objectRoot([{ kind: 'string', pointer: '/data/title', label: 'Title', value: 'x' }]));
+    trackEditor(await mountEditor(objectRoot([{ kind: 'string', pointer: '/data/title', label: 'Title', value: 'x' }])));
     expect(customElements.get('ew-form-rich-text')).to.equal(undefined);
-    const formEditor = await mountEditor(objectRoot([richTextNode()]));
+    const formEditor = trackEditor(await mountEditor(objectRoot([richTextNode()])));
     await customElements.whenDefined('ew-form-rich-text');
     const field = formEditor.shadowRoot.querySelector('ew-form-rich-text');
     await field.updateComplete;
@@ -59,13 +77,13 @@ describe('ew-form-fields primitive controls', () => {
     const root = objectRoot([
       { kind: 'string', pointer: '/data/body', label: 'Body', semanticType: 'long-text', value: 'hi' },
     ]);
-    const el = await mountEditor(root);
+    const el = trackEditor(await mountEditor(root));
     expect(el.shadowRoot.querySelector('ew-form-textarea')).to.exist;
     expect(el.shadowRoot.querySelector('ew-form-input')).to.equal(null);
   });
 
   it('renders a rich-text editor for a rich-text string node', async () => {
-    const formEditor = await mountEditor(objectRoot([richTextNode()]));
+    const formEditor = trackEditor(await mountEditor(objectRoot([richTextNode()])));
     const field = formEditor.shadowRoot.querySelector('[data-pointer="/data/body"]');
     expect(field.tagName).to.equal('EW-FORM-RICH-TEXT');
     expect(field.value).to.equal('<p>hi</p>');
@@ -73,26 +91,82 @@ describe('ew-form-fields primitive controls', () => {
   });
 
   it('commits a rich-text value immediately on change', async () => {
-    const formEditor = await mountEditor(objectRoot([richTextNode()]));
+    const formEditor = trackEditor(await mountEditor(objectRoot([richTextNode()])));
     const calls = [];
     formEditor.editor = { setField: (pointer, value) => calls.push([pointer, value]) };
+    await formEditor.updateComplete;
+    clock = sinon.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     const field = formEditor.shadowRoot.querySelector('ew-form-rich-text');
     field.value = '<p>bye</p>';
     field.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
-    expect(formEditor._inputTimers.has('/data/body')).to.equal(true);
+
     field.dispatchEvent(new Event('change', { bubbles: true, composed: true }));
-    expect(formEditor._inputTimers.has('/data/body')).to.equal(false);
+
     expect(calls).to.deep.equal([['/data/body', '<p>bye</p>']]);
   });
 
+  it('does not re-apply a committed rich-text value when the debounce ends', async () => {
+    const formEditor = trackEditor(await mountEditor(objectRoot([richTextNode()])));
+    const calls = [];
+    formEditor.editor = { setField: (pointer, value) => calls.push([pointer, value]) };
+    await formEditor.updateComplete;
+    clock = sinon.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const field = formEditor.shadowRoot.querySelector('ew-form-rich-text');
+    field.value = '<p>bye</p>';
+    field.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
+    field.dispatchEvent(new Event('change', { bubbles: true, composed: true }));
+
+    clock.tick(DEBOUNCE_DELAY_MILLISECONDS);
+
+    expect(calls).to.have.lengthOf(1);
+  });
+
   it('clears an emptied rich-text value on change', async () => {
-    const formEditor = await mountEditor(objectRoot([richTextNode()]));
+    const formEditor = trackEditor(await mountEditor(objectRoot([richTextNode()])));
     const calls = [];
     formEditor.editor = { setField: (pointer, value) => calls.push([pointer, value]) };
     const field = formEditor.shadowRoot.querySelector('ew-form-rich-text');
     field.value = '';
     field.dispatchEvent(new Event('change', { bubbles: true, composed: true }));
     expect(calls).to.deep.equal([['/data/body', undefined]]);
+  });
+
+  it('cancels pending debounced field edits when the editor engine is replaced', async () => {
+    const formEditor = trackEditor(await mountEditor(objectRoot([
+      { kind: 'string', pointer: '/data/title', label: 'Title', value: 'Old' },
+    ])));
+    const previousCalls = [];
+    const nextCalls = [];
+    formEditor.editor = { setField: (pointer, value) => previousCalls.push([pointer, value]) };
+    await formEditor.updateComplete;
+    clock = sinon.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const input = formEditor.shadowRoot.querySelector('ew-form-input');
+    input.value = 'Unsaved typing';
+    input.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
+
+    formEditor.editor = { setField: (pointer, value) => nextCalls.push([pointer, value]) };
+    await formEditor.updateComplete;
+    clock.tick(DEBOUNCE_DELAY_MILLISECONDS);
+
+    expect(previousCalls).to.deep.equal([]);
+    expect(nextCalls).to.deep.equal([]);
+  });
+
+  it('applies debounced field edits when the editor engine stays the same', async () => {
+    const formEditor = trackEditor(await mountEditor(objectRoot([
+      { kind: 'string', pointer: '/data/title', label: 'Title', value: 'Old' },
+    ])));
+    const calls = [];
+    formEditor.editor = { setField: (pointer, value) => calls.push([pointer, value]) };
+    await formEditor.updateComplete;
+    clock = sinon.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const input = formEditor.shadowRoot.querySelector('ew-form-input');
+    input.value = 'Updated title';
+    input.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
+
+    clock.tick(DEBOUNCE_DELAY_MILLISECONDS);
+
+    expect(calls).to.deep.equal([['/data/title', 'Updated title']]);
   });
 
   it('stretches a rich-text item to fill an array row', async () => {
