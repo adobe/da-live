@@ -504,6 +504,30 @@ export function fromPath(str) {
   return { org, site, path: parts.length ? `/${parts.join('/')}` : '' };
 }
 
+// Site token exchange for authenticated content access.
+export const getAemSiteToken = (() => {
+  const tokenCache = {};
+
+  const fetchToken = async (org, site) => {
+    const { accessToken } = await loadIms();
+    const { token } = accessToken;
+
+    const hlx6 = await isHlx6(org, site);
+    const body = JSON.stringify({ org, site, accessToken: token });
+    const opts = { method: 'POST', body, headers: { 'Content-Type': 'application/json' } };
+    if (hlx6) opts.headers.Authorization = `Bearer ${token}`;
+    const resp = await fetch(`${hlx6 ? AEM_API : HLX_ADMIN}/auth/adobe/exchange`, opts);
+    if (!resp.ok) return { error: `Error fetch AEM Site Token ${resp.status}` };
+    return resp.json();
+  };
+
+  return ({ org, site }) => {
+    const path = `/${org}/${site}`;
+    tokenCache[path] ??= fetchToken(org, site);
+    return tokenCache[path];
+  };
+})();
+
 // ============================================================================
 // Internal helpers
 // ============================================================================

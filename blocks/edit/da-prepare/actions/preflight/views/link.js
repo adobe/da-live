@@ -1,7 +1,7 @@
 import { LitElement, html, nothing } from 'da-lit';
-import { getNx } from '../../../../../../scripts/utils.js';
+import { getNx, getNx2Api } from '../../../../../../scripts/utils.js';
 import getSheet from '../../../../../shared/sheet.js';
-import { etcFetch, getAemSiteToken, getSidekickConfig } from '../../../../../shared/utils.js';
+import { etcFetch, getSidekickConfig } from '../../../../../shared/utils.js';
 import { ICONS, REASONS } from '../utils/constants.js';
 
 await import(`${getNx()}/blocks/loc/views/url-details/url-details.js`);
@@ -84,6 +84,7 @@ class PreflightLink extends LitElement {
 
   async getSiteTokenHeaders() {
     const { org, site } = this.details;
+    const { getAemSiteToken } = await getNx2Api();
     const json = await getAemSiteToken({ org, site });
     const { siteToken } = json;
     if (!siteToken) return null;

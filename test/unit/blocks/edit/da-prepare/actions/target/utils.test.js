@@ -83,12 +83,12 @@ describe('target/utils sendToTarget', () => {
   });
 
   it('Falls back to an unauthenticated fetch when the site-token exchange fails', async () => {
-    // In this test env initIms() resolves to undefined, so getAemSiteToken
-    // rejects. sendToTarget must swallow that and still attempt the fetch
+    // sendToTarget must swallow a rejected exchange and still attempt the fetch
     // rather than throwing (which would leave the dialog hung).
     let captured;
     window.fetch = (url, opts) => {
       captured = { url, opts };
+      if (url.includes('/ping/')) return Promise.reject(new TypeError('Failed to fetch'));
       return Promise.resolve(new Response('nope', { status: 401 }));
     };
 
@@ -97,6 +97,28 @@ describe('target/utils sendToTarget', () => {
     // No Authorization header was attached (token exchange failed → fallback).
     expect(captured.opts?.headers?.Authorization).to.equal(undefined);
     expect(result).to.deep.equal({ error: 'Could not fetch from AEM.' });
+  });
+
+  it('Fetches with the site token from the Helix 6 API on a Helix 6 site', async () => {
+    const calls = [];
+    window.fetch = (url, opts) => {
+      calls.push({ url, opts });
+      if (url.includes('/ping/')) {
+        return Promise.resolve(new Response('', { headers: { 'x-api-upgrade-available': 'true' } }));
+      }
+      if (url.endsWith('/auth/adobe/exchange')) {
+        return Promise.resolve(new Response('{"siteToken":"site-token"}'));
+      }
+      return Promise.resolve(new Response('nope', { status: 401 }));
+    };
+
+    await sendToTarget('org', 'send3', 'name', 'https://main--send3--org.aem.page/p', 'Joe');
+    window.localStorage.removeItem('hlx6-upgrade');
+
+    expect(calls[0].url).to.equal('https://admin.hlx.page/ping/org/send3');
+    expect(calls[1].url).to.equal('https://api.aem.live/auth/adobe/exchange');
+    expect(calls[2].url).to.contain('/cors?url=');
+    expect(calls[2].opts.headers.Authorization).to.equal('token site-token');
   });
 });
 

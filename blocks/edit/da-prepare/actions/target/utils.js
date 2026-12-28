@@ -1,5 +1,5 @@
 import { DOMParser as ProseParser } from 'da-y-wrapper';
-import { etcFetch, getAemSiteToken, getFirstSheet } from '../../../../shared/utils.js';
+import { etcFetch, getFirstSheet } from '../../../../shared/utils.js';
 import { getNx2Api } from '../../../../../scripts/utils.js';
 import { getExtensionsBridge } from '../../../../canvas/editor-utils/extensions-bridge.js';
 import { deleteOffer, getAccessToken, getOffer, saveOffer } from './api.js';
@@ -168,6 +168,7 @@ export async function savePreview(org, site, path) {
 export async function sendToTarget(org, site, name, aemPath, displayName, existingOfferId) {
   const opts = {};
   try {
+    const { getAemSiteToken } = await getNx2Api();
     const { siteToken } = await getAemSiteToken({ org, site });
     if (siteToken) opts.headers = { Authorization: `token ${siteToken}` };
   } catch { /* fall back to an unauthenticated fetch */ }

@@ -557,29 +557,6 @@ export const getSidekickConfig = (() => {
   };
 })();
 
-export const getAemSiteToken = (() => {
-  const tokenCache = {};
-
-  const fetchToken = async (org, site) => {
-    const { accessToken } = await initIms();
-    const { token } = accessToken;
-
-    const body = JSON.stringify({ org, site, accessToken: token });
-    const opts = { method: 'POST', body, headers: { 'Content-Type': 'application/json' } };
-    const resp = await fetch(`${AEM_ORIGIN}/auth/adobe/exchange`, opts);
-    if (!resp.ok) return { error: `Error fetch AEM Site Token ${resp.status}` };
-    return resp.json();
-  };
-
-  return ({ org, site }) => {
-    const path = `/${org}/${site}`;
-    // Fetch new token if it doesn't exit
-    tokenCache[path] ??= fetchToken(org, site);
-
-    return tokenCache[path];
-  };
-})();
-
 export function formatDate(timestamp) {
   const rawDate = timestamp ? new Date(timestamp) : new Date();
   const date = rawDate.toLocaleDateString([], { year: 'numeric', month: 'short', day: 'numeric' });
