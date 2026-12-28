@@ -456,7 +456,7 @@ export default async function decorate(block) {
   let hasContext = false;
   canvasBus.editorSelectState.subscribe(({
     blockIndex, blockName, proseIndex, innerText, source,
-    selectionType, selectedHTML, selFrom, selTo,
+    selectionType, selectedHTML, selFrom, selTo, blockSelectedData,
   }) => {
     if (source !== 'doc') return;
     const isBlock = selectionType === SEL_BLOCK && blockIndex >= 0 && !!blockName;
@@ -476,8 +476,9 @@ export default async function decorate(block) {
         key: CANVAS_CHAT_KEY,
         id: CANVAS_CHAT_KEY,
         type: SEL_BLOCK,
-        label: blockName,
+        label: blockSelectedData ?? blockName,
         blockName,
+        blockSelectedData,
         proseIndex,
         innerText,
         selectionType,

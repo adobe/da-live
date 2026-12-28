@@ -36,14 +36,24 @@ export async function setupIframeChannel({ iframe, hashState, getView, onClose }
   let unsubscribeHtml;
   let unsubscribeSelect;
   let unsubscribeTurn;
-  let lastBlockIndex = null;
+  let lastSelectionKey = null;
+  let currentSelection = { blockIndex: null, blockSelectedData: null };
   let dragSource;
   let destroyed = false;
 
   const selectionFor = (editorView) => {
     const index = getActiveBlockIndex(editorView);
-    return { blockIndex: index < 0 ? null : index };
+    const blockIndex = index < 0 ? null : index;
+    const data = currentSelection.blockIndex === blockIndex
+      ? currentSelection.blockSelectedData : null;
+    return { blockIndex, ...(data ? { blockSelectedData: data } : {}) };
   };
+  const selectionKey = ({ blockIndex, blockSelectedData }) => `${blockIndex}|${blockSelectedData ?? ''}`;
+  const trackSelection = ({ blockIndex, blockSelectedData }) => {
+    const index = Number.isInteger(blockIndex) && blockIndex >= 0 ? blockIndex : null;
+    currentSelection = { blockIndex: index, blockSelectedData: blockSelectedData || null };
+  };
+  const unsubscribeTrack = canvasBus.editorSelectState.subscribe(trackSelection);
   const broadcastDocument = (snapshot) => {
     clearTimeout(htmlTimer);
     htmlTimer = undefined;
@@ -57,7 +67,7 @@ export async function setupIframeChannel({ iframe, hashState, getView, onClose }
         editable: !!editorView?.editable,
       };
     }
-    lastBlockIndex = documentState.selection.blockIndex;
+    lastSelectionKey = selectionKey(documentState.selection);
     channel.port1.postMessage({
       action: 'liveDocument',
       ...documentState,
@@ -68,12 +78,18 @@ export async function setupIframeChannel({ iframe, hashState, getView, onClose }
     clearTimeout(htmlTimer);
     htmlTimer = setTimeout(broadcastDocument, 150);
   };
-  const broadcastSelection = ({ blockIndex }) => {
+  const broadcastSelection = (detail) => {
+    trackSelection(detail);
+    // A pending document broadcast carries the current selection.
     if (!subscribed || htmlTimer !== undefined) return;
-    const index = Number.isInteger(blockIndex) && blockIndex >= 0 ? blockIndex : null;
-    if (lastBlockIndex === index) return;
-    lastBlockIndex = index;
-    channel.port1.postMessage({ action: 'liveSelection', selection: { blockIndex: index } });
+    const { blockIndex, blockSelectedData } = currentSelection;
+    const key = selectionKey(currentSelection);
+    if (lastSelectionKey === key) return;
+    lastSelectionKey = key;
+    channel.port1.postMessage({
+      action: 'liveSelection',
+      selection: { blockIndex, ...(blockSelectedData ? { blockSelectedData } : {}) },
+    });
   };
   const stopSubscription = () => {
     subscribed = false;
@@ -279,6 +295,7 @@ export async function setupIframeChannel({ iframe, hashState, getView, onClose }
 
   const destroy = () => {
     destroyed = true;
+    unsubscribeTrack();
     dragSource?.then((source) => source?.destroy(), () => {});
     stopSubscription();
     unsubscribeTurn?.();
