@@ -1687,6 +1687,26 @@ describe('getCanvasToolPanelViews', () => {
     const ids = views.map((v) => v.id);
     expect(ids).to.not.include('aem-assets');
   });
+
+  it('marks only plugins configured as unlisted, never built-in library tools', async () => {
+    const path = '/tool.html';
+    setDaConfigs([{
+      library: {
+        data: [
+          { title: 'Card Editor', path, unlisted: 'true' },
+          { title: 'Typed', path, unlisted: ' TRUE ' },
+          { title: 'Default', path },
+          { title: 'Blank', path, unlisted: '' },
+          { title: 'Off', path, unlisted: 'false' },
+          { title: 'Blocks', path: '/blocks.json', unlisted: 'true' },
+          { title: 'Icons', path: '/icons.json', unlisted: 'true' },
+        ],
+      },
+    }]);
+    const views = await getCanvasToolPanelViews({ org: 'org', site: 'site' });
+    expect(views.filter((v) => v.unlisted).map((v) => v.id)).to.deep.equal(['card-editor', 'typed']);
+    expect(views.map((v) => v.id)).to.include.members(['default', 'blank', 'off', 'blocks', 'icons']);
+  });
 });
 
 describe('EW panel helpers fetchExtensions', () => {

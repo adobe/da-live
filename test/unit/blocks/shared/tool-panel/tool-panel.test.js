@@ -1433,3 +1433,114 @@ describe('DaToolPanel — hidden views', () => {
     expect([...content.children].filter((child) => !child.hidden).length).to.equal(1);
   });
 });
+
+describe('DaToolPanel — unlisted views', () => {
+  let panel;
+  let host;
+  let saved;
+  let pins;
+
+  const settle = async () => {
+    for (let i = 0; i < 5; i += 1) {
+      await nextTask();
+      await panel.updateComplete;
+    }
+  };
+  const inline = (id, extra = {}) => ({ id, label: id, load: async () => document.createElement('div'), ...extra });
+  const editor = (extra = {}) => inline('card-editor', { unlisted: true, ...extra });
+  const context = { org: 'o', site: 's' };
+  const tabs = () => [...panel.shadowRoot.querySelectorAll('.tool-panel-tab')];
+  const tabIds = () => tabs().map((tab) => tab.dataset.viewId);
+  const pickerIds = () => panel._pickerItemsFromViews().map((item) => item.value);
+
+  const mount = async (views) => {
+    saved = [];
+    host = {
+      getViews: async () => views,
+      resolveInitialView: sinon.stub().resolves(undefined),
+      persistView: (id) => saved.push(id),
+      readPinnedViews: () => pins,
+      persistPinnedViews: (ids) => { pins = ids; },
+    };
+    panel = document.createElement('da-tool-panel');
+    panel.host = host;
+    document.body.append(panel);
+    await panel.updateComplete;
+  };
+
+  beforeEach(() => { pins = []; });
+
+  afterEach(() => panel.remove());
+
+  it('is never offered or chosen as the default, even when it comes first', async () => {
+    await mount([editor(), inline('outline')]);
+    await panel.setContext(context);
+    await settle();
+
+    expect(pickerIds()).to.deep.equal(['outline']);
+    expect([...host.resolveInitialView.firstCall.args[0].availableIds]).to.deep.equal(['outline']);
+    expect(panel.activeId).to.equal('outline');
+  });
+
+  it('opens by id with a temporary tab, without being pinned or saved', async () => {
+    await mount([inline('outline'), editor()]);
+    await panel.setContext(context);
+    await settle();
+
+    await panel.setContext(context, 'card-editor');
+    await settle();
+    expect(panel.activeId).to.equal('card-editor');
+    expect(tabIds()).to.deep.equal(['outline', 'card-editor']);
+    expect(tabs()[1].getAttribute('aria-pressed')).to.equal('true');
+    expect(tabs()[1].draggable).to.be.false;
+    expect(pickerIds()).to.deep.equal(['outline']);
+    expect(pins).to.deep.equal(['outline']);
+    expect(saved).to.deep.equal(['outline']);
+
+    tabs()[0].click();
+    await settle();
+    expect(panel.activeId).to.equal('outline');
+    expect(tabIds()).to.deep.equal(['outline']);
+
+    await panel.setContext(context, 'card-editor');
+    await settle();
+    expect(panel.activeId).to.equal('card-editor');
+  });
+
+  it('opens when requested before the panel has loaded its views', async () => {
+    await mount([inline('outline'), editor()]);
+    await panel.setContext(context, 'card-editor');
+    await settle();
+
+    expect(panel.activeId).to.equal('card-editor');
+    expect(pins).to.deep.equal([]);
+    expect(saved).to.deep.equal([]);
+  });
+
+  it('opens a full-size dialog and keeps it open when views refresh', async () => {
+    const loadModal = sinon.stub().resolves();
+    const views = () => [inline('outline'), editor({ experience: 'fullsize-dialog', loadModal })];
+    await mount(views());
+    await panel.setContext(context);
+    await settle();
+
+    await panel.setContext(context, 'card-editor');
+    await settle();
+    panel.views = views();
+    await settle();
+
+    expect(panel.shadowRoot.querySelector('.tool-panel-fullsize-dialog').open).to.be.true;
+    expect(loadModal.calledOnce).to.be.true;
+    expect(panel.activeId).to.equal('outline');
+  });
+
+  it('drops the tab of a view pinned before it became unlisted', async () => {
+    pins = ['card-editor', 'outline'];
+    await mount([inline('files'), inline('outline'), editor()]);
+    await panel.setContext(context);
+    await settle();
+
+    expect(tabIds()).to.deep.equal(['outline']);
+    expect(panel.activeId).to.equal('outline');
+  });
+});

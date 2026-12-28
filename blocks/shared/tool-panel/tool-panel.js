@@ -43,6 +43,9 @@ const labelOf = (view) => view.getLabel?.() ?? view.label;
 
 const isShown = (view) => !view.isHidden?.();
 
+/** An `unlisted` view opens only by id: it is never offered, pinned, saved or restored. */
+const isListed = (view) => isShown(view) && !view.unlisted;
+
 class DaToolPanel extends LitElement {
   static properties = {
     views: { attribute: false },
@@ -132,6 +135,10 @@ class DaToolPanel extends LitElement {
     return (this.views ?? []).filter(isShown);
   }
 
+  get _listedViews() {
+    return (this.views ?? []).filter(isListed);
+  }
+
   _viewById(id) {
     return this.views?.find((view) => view.id === id);
   }
@@ -148,7 +155,13 @@ class DaToolPanel extends LitElement {
   get _pinnedViews() {
     return this._pinnedIds
       .map((id) => this._viewById(id))
-      .filter((view) => canPin(view) && isShown(view));
+      .filter((view) => canPin(view) && isListed(view));
+  }
+
+  /** Pinned tabs, plus a temporary tab while an unlisted view is active. */
+  get _tabViews() {
+    const active = this._viewById(this.activeId);
+    return active?.unlisted ? [...this._pinnedViews, active] : this._pinnedViews;
   }
 
   _setPinnedIds(ids) {
@@ -159,7 +172,7 @@ class DaToolPanel extends LitElement {
   _pickerItemsFromViews() {
     const items = [];
     let lastSection;
-    for (const view of this._shownViews) {
+    for (const view of this._listedViews) {
       if (view.section && view.section !== lastSection) {
         items.push({ section: view.section });
         lastSection = view.section;
@@ -339,7 +352,7 @@ class DaToolPanel extends LitElement {
   }
 
   _onActiveIdChange() {
-    if (this.activeId) {
+    if (this.activeId && !this._viewById(this.activeId)?.unlisted) {
       this.host?.persistView?.(this.activeId);
     }
     this._syncContent();
@@ -366,14 +379,15 @@ class DaToolPanel extends LitElement {
     }
 
     if (!this.activeId || !ids.has(this.activeId)) {
+      const listed = this._listedViews;
       const initial = (requestedView && ids.has(requestedView))
         ? requestedView
         : await this.host?.resolveInitialView?.({
           org: this.org,
           site: this.site,
-          availableIds: ids,
+          availableIds: new Set(listed.map((view) => view.id)),
         });
-      await this.showPanel(initial ?? this._pinnedViews[0]?.id ?? shown[0].id);
+      await this.showPanel(initial ?? this._pinnedViews[0]?.id ?? listed[0]?.id);
     } else if (!this._loaded[this.activeId]) {
       await this.showPanel(this.activeId);
       this._syncContent();
@@ -499,7 +513,7 @@ class DaToolPanel extends LitElement {
 
     const request = {};
     this._panelRequest = request;
-    if (!this._pinnedIds.includes(name)) {
+    if (!view.unlisted && !this._pinnedIds.includes(name)) {
       this._setPinnedIds([...this._pinnedIds, name]);
     }
     if (!this._loaded[name]) {
@@ -532,7 +546,7 @@ class DaToolPanel extends LitElement {
   _isStale(view, contextKey) {
     return this.contextKey !== contextKey
       || this._viewById(view.id) !== view
-      || !this._pinnedIds.includes(view.id);
+      || (!view.unlisted && !this._pinnedIds.includes(view.id));
   }
 
   _syncContent() {
@@ -585,12 +599,13 @@ class DaToolPanel extends LitElement {
   render() {
     const activeView = this._viewById(this.activeId);
     const pinnedViews = this._pinnedViews;
+    const tabViews = this._tabViews;
     const tabsOverflow = this._tabOverflow?.left || this._tabOverflow?.right;
     const popoutButton = this._renderPopoutButton(activeView);
 
     return html`
       <div class="tool-panel-header">
-        ${pinnedViews.length ? this._renderTabs(pinnedViews, tabsOverflow) : nothing}
+        ${tabViews.length ? this._renderTabs(tabViews, tabsOverflow) : nothing}
         ${tabsOverflow
     ? html`<span class="tool-panel-divider tool-panel-tabs-divider" aria-hidden="true"></span>`
     : nothing}
@@ -636,7 +651,7 @@ class DaToolPanel extends LitElement {
     `;
   }
 
-  _renderTabs(pinnedViews, tabsOverflow) {
+  _renderTabs(tabViews, tabsOverflow) {
     return html`
       <div class="tool-panel-tabs-container">
         <button type="button" class="tool-panel-tab-scroll tool-panel-tab-scroll-left"
@@ -650,7 +665,7 @@ class DaToolPanel extends LitElement {
           ?data-overflow-left=${this._tabOverflow?.left}
           ?data-overflow-right=${this._tabOverflow?.right}
           @scroll=${this._syncTabOverflow}>
-          ${repeat(pinnedViews, (view) => view.id, (view) => this._renderTab(view))}
+          ${repeat(tabViews, (view) => view.id, (view) => this._renderTab(view))}
         </nav>
         <button type="button" class="tool-panel-tab-scroll"
           aria-label="Show next tab" title="Show next tab"
@@ -672,10 +687,10 @@ class DaToolPanel extends LitElement {
         @dragleave=${() => this._tabDrag.leave()}
         @drop=${(event) => this._tabDrag.drop(event, view.id)}>
         <button type="button" class="tool-panel-tab" data-view-id=${view.id}
-          draggable="true"
+          draggable=${view.unlisted ? 'false' : 'true'}
           title=${label}
           aria-pressed=${view.id === this.activeId}
-          aria-description="Drag to reorder, or use Alt+Left Arrow or Alt+Right Arrow."
+          aria-description=${view.unlisted ? nothing : 'Drag to reorder, or use Alt+Left Arrow or Alt+Right Arrow.'}
           @dragstart=${(event) => this._tabDrag.start(event, view.id)}
           @dragend=${() => this._tabDrag.end()}
           @keydown=${(event) => this._onTabKeyDown(event, view.id)}

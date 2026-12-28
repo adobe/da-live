@@ -59,3 +59,21 @@ Both editors share `blocks/shared/library-source.js` for Admin-first data fetchi
 Edit mode retains its index-level fallback hint, so items from an AEM-only index
 skip the Admin attempt. Configured extension iframes continue to use the shared
 preview-proxy module; this data-loading change does not reroute those extensions.
+
+## Block editors
+
+The optional `editor` sheet of the Blocks library maps a block to a configured
+plugin, which the block's **Edit block** action opens:
+
+| block | property |
+| --- | --- |
+| `product-cards` | `editor=product-cards` |
+
+The value is the plugin's title in lower case with spaces replaced by hyphens.
+
+A plugin used only as a block editor can be left out of the Panels menu by setting
+`unlisted` to `true` on its row in the config `library` sheet. It then opens only
+through **Edit block**, with a temporary tab when it opens in the side panel. It is
+never pinned or restored in later visits, and `ew.canvasDefaultPanel` ignores it. A
+blank or missing value keeps the plugin in the menu. The setting has no effect on
+built-in library entries or the classic editor, and does not restrict access.

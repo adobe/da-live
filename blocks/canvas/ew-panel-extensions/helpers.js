@@ -472,6 +472,7 @@ export async function fetchExtensions(org, site) {
       experience: row.experience || 'inline',
       format: row.format || '',
       icon: row.icon || '',
+      unlisted: `${row.unlisted ?? ''}`.trim().toLowerCase() === 'true',
       ootb: OOTB_PLUGINS.has(name),
       org,
     });
@@ -971,6 +972,7 @@ export function extensionToPanelView(ext, section) {
     section,
     firstParty: ext.ootb,
     ...(!ext.ootb && { cacheKey: JSON.stringify(ext.sources || []) }),
+    unlisted: !ext.ootb && !!ext.unlisted,
     experience: ext.experience,
     // Window extensions open in a new tab where the user authenticates via sidekick.
     sources: ext.ootb || ext.experience === 'window'
