@@ -28,8 +28,23 @@ export function getLocales(translate) {
   return locales;
 }
 
+// The search lists the site itself: Browse can still show another folder.
+async function listSite({ source, path }) {
+  const items = new Map();
+  let continuationToken;
+  do {
+    // eslint-disable-next-line no-await-in-loop
+    const list = await source.list(path, { continuationToken });
+    if (!list.ok) return { status: list.status };
+    // Two pages of a listing can both have the same folder.
+    list.items.forEach((item) => items.set(item.path, item));
+    ({ continuationToken } = list);
+  } while (continuationToken);
+  return { items: [...items.values()] };
+}
+
 // pacedSource: the Helix 6 source whose 429s have already been waited out.
-export async function getSearchScope({ startPath, getBrowseItems, pacedSource }) {
+export async function getSearchScope({ startPath, pacedSource }) {
   const isSiteFolder = startPath.split('/').length === 3;
   if (!isSiteFolder) {
     return { paths: [startPath], files: [] };
@@ -45,16 +60,15 @@ export async function getSearchScope({ startPath, getBrowseItems, pacedSource })
 
   const translate = await resp.json();
   const locales = getLocales(translate);
-  const browseItems = getBrowseItems();
-
-  if (!locales.size || !browseItems?.length) {
-    return { paths: [startPath], files: [] };
+  const { items, status } = await listSite({ source, path: startPath });
+  if (!items) {
+    throw new Error(pacedSource && status === 429 ? SITE_BUSY : `Could not list ${startPath} (${status}).`);
   }
 
   const paths = [];
   const files = [];
 
-  browseItems.forEach((item) => {
+  items.forEach((item) => {
     if (!locales.has(item.name)) {
       if (item.ext) {
         files.push(item);

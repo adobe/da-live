@@ -450,7 +450,6 @@ export default class DaBrowse extends LitElement {
       if (this._searchRequest !== request || !this.isConnected) return;
       const engine = new SearchEngine();
       engine.fullpath = fullpath;
-      engine.browseItems = this.browseCmp?.items?.map((item) => ({ ...item }));
       engine.caseSensitive = this._search.matchCase;
       engine.addEventListener('updated', ({ detail }) => {
         if (this._searchEngine === engine && this._searchRequest === request) {
