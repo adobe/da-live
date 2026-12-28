@@ -213,7 +213,9 @@ export default class DaListBase extends LitElement {
       if (limit?.pausedFor()) return this.showBusy({ limit, path, tried: false });
       const list = await source.list(path);
       const { ok, items, continuationToken, permissions, status } = list;
-      if (!ok) {
+      // Helix 6 answers 404 for a folder that holds nothing.
+      const isEmptyFolder = this._isHlx6 && status === 404;
+      if (!ok && !isEmptyFolder) {
         if (limit && status === 429) {
           limit.pause(BUSY_MS);
           return this.showBusy({ limit, path });
