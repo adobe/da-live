@@ -731,6 +731,15 @@ describe('DaList helpers', () => {
       expect(items).to.deep.equal([]);
       expect(el._emptyMessage).to.equal('Not permitted');
     });
+
+    it('Says Not permitted on a 404 from a legacy DA site', async () => {
+      window.fetch = () => Promise.resolve(new Response('', { status: 404 }));
+      const el = makeList();
+      el.fullpath = '/org/repo/folder';
+      await el.getList();
+      expect(el._emptyMessage).to.equal('Not permitted');
+      expect(el._permissions).to.equal(undefined);
+    });
   });
 
   describe('getList on a busy Helix 6 site', () => {
@@ -852,6 +861,36 @@ describe('DaList helpers', () => {
       el.fullpath = '/busyorg/busy403';
       await el.getList();
       expect(el._emptyMessage).to.equal('Not permitted');
+    });
+
+    it('Shows a folder that answers 404 as empty and writable', async () => {
+      listResponse = () => new Response('', { status: 404 });
+      const el = makeList();
+      el.fullpath = '/busyorg/busy404/folder';
+      const items = await el.getList();
+      expect(items).to.deep.equal([]);
+      expect(el._emptyMessage).to.equal('Empty');
+      expect(el._permissions).to.deep.equal(['read', 'write']);
+      expect(el._directoryError).to.equal(undefined);
+      expect(el._allPagesLoaded).to.be.true;
+    });
+
+    it('Says Not permitted when the site root answers 404', async () => {
+      listResponse = () => new Response('', { status: 404 });
+      const el = makeList();
+      el.fullpath = '/busyorg/busyroot/';
+      await el.getList();
+      expect(el._emptyMessage).to.equal('Not permitted');
+      expect(el._permissions).to.equal(undefined);
+    });
+
+    it('Does not show a folder as empty on a 500', async () => {
+      listResponse = () => new Response('', { status: 500 });
+      const el = makeList();
+      el.fullpath = '/busyorg/busy500/folder';
+      await el.getList();
+      expect(el._emptyMessage).to.equal('Not permitted');
+      expect(el._permissions).to.equal(undefined);
     });
   });
 
