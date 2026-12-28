@@ -1,9 +1,11 @@
 /* eslint-disable no-underscore-dangle */
 import { expect } from '@esm-bundle/chai';
-import { spy, stub } from 'sinon';
+import { spy, stub, useFakeTimers } from 'sinon';
 
-const { setNx } = await import('../../../../../scripts/utils.js');
+const { setNx, getNx2, getNx2Api } = await import('../../../../../scripts/utils.js');
 setNx('/test/fixtures/nx', { hostname: 'example.com' });
+const { daFetch: nx2Fetch, AEM_API } = await getNx2Api();
+const { setEWEnabled } = await import(`${getNx2()}/utils/ewFlags.js`);
 
 await import('../../../../../blocks/browse/da-browse/da-browse.js');
 const { PANEL_EVENT } = await import('../../../../fixtures/nx/utils/panel.js');
@@ -291,5 +293,226 @@ describe('da-browse render', () => {
     await settle();
     expect(el.browseCmp.fullpath).to.equal('/org');
     expect(el.shadowRoot.querySelectorAll('da-list').length).to.equal(1);
+  });
+
+  describe('opening a busy Helix 6 site', () => {
+    const { setTimeout: realSetTimeout } = window;
+    const waiting = () => [...el.shadowRoot.children].find((child) => child.matches('.empty-list'))?.textContent;
+    let clock;
+    let configs;
+
+    // Waits in real time: modules still load while the clock is fake.
+    async function until(check) {
+      while (!check()) {
+        // eslint-disable-next-line no-await-in-loop
+        await new Promise((resolve) => { realSetTimeout(resolve, 5); });
+      }
+    }
+
+    // Gets the site a 429 from another call.
+    async function pauseSite(site) {
+      const { fetch } = window;
+      window.fetch = async () => new Response('', { status: 429, headers: { 'retry-after': '60' } });
+      await nx2Fetch({ url: `${AEM_API}/busyopen/sites/${site}/source/a.html`, maxWaitMs: 0 });
+      window.fetch = fetch;
+    }
+
+    function open(site, path = '') {
+      el.details = { fullpath: `/busyopen/${site}${path}`, org: 'busyopen', site, path };
+    }
+
+    beforeEach(() => {
+      clock = useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+      configs = [];
+      window.fetch = async (url) => {
+        if (url.includes('/ping/')) {
+          return new Response('', { headers: { 'x-api-upgrade-available': 'true' } });
+        }
+        if (!url.includes('/config/')) return new Response('[]', { status: 200 });
+        const [, site] = url.match(/\/sites\/([^/]+)\//);
+        const asked = configs.includes(site);
+        configs.push(site);
+        if (site.startsWith('busy') && !asked) {
+          return new Response('', { status: 429, headers: { 'retry-after': '60' } });
+        }
+        const data = [{ key: 'editor.hidePublish', value: `/busyopen/${site}` }];
+        return new Response(JSON.stringify({ data }), { status: 200 });
+      };
+      el = document.createElement('da-browse');
+    });
+
+    afterEach(() => {
+      clock.restore();
+      localStorage.removeItem('hlx6-upgrade');
+    });
+
+    it('shows the seconds left while the site config waits, then opens with it', async () => {
+      open('busy1');
+      document.body.append(el);
+      await until(waiting);
+      expect(waiting()).to.equal('Site busy, trying again in 60 s');
+      await clock.tickAsync(10000);
+      await until(() => waiting() === 'Site busy, trying again in 50 s');
+      expect(el.browseCmp).to.equal(null);
+      expect(el.newCmp).to.equal(null);
+      await clock.tickAsync(50000);
+      await until(() => el.browseCmp);
+      expect(waiting()).to.equal(undefined);
+      expect(el.browseCmp.hidePublishConfs).to.deep.equal(['/busyopen/busy1']);
+      expect(configs).to.deep.equal(['busy1', 'busy1']);
+      await clock.tickAsync(1000);
+      await pauseSite('busy1');
+      expect(waiting()).to.equal(undefined);
+    });
+
+    it('hides the previous site while the next one waits and keeps its copied pages', async () => {
+      open('free1');
+      document.body.append(el);
+      await until(() => el.browseCmp);
+      const list = el.browseCmp;
+      const header = el.shadowRoot.querySelector('da-browse-header');
+      open('busy2');
+      await until(waiting);
+      expect(list.checkVisibility()).to.be.false;
+      expect(header.checkVisibility()).to.be.false;
+      expect(list.fullpath).to.equal('/busyopen/free1');
+      expect(list.hidePublishConfs).to.deep.equal(['/busyopen/free1']);
+      const handleShortcut = stub().returns(true);
+      Object.defineProperty(list, 'actionBar', { configurable: true, value: { handleShortcut } });
+      document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'v', metaKey: true, bubbles: true }));
+      expect(handleShortcut.called).to.be.false;
+      delete list.actionBar;
+      open('busy2', '/folder');
+      await el.updateComplete;
+      expect(list.fullpath).to.equal('/busyopen/free1');
+      await clock.tickAsync(60000);
+      await until(() => !waiting());
+      expect(el.browseCmp === list).to.be.true;
+      expect(list.checkVisibility()).to.be.true;
+      expect(header.checkVisibility()).to.be.true;
+      expect(list.fullpath).to.equal('/busyopen/busy2/folder');
+      expect(list.hidePublishConfs).to.deep.equal(['/busyopen/busy2']);
+    });
+
+    it('opens the folder the author picks during the wait', async () => {
+      open('busy3');
+      document.body.append(el);
+      await until(waiting);
+      open('busy3', '/folder');
+      await clock.tickAsync(1000);
+      expect(waiting()).to.equal('Site busy, trying again in 59 s');
+      await clock.tickAsync(59000);
+      await until(() => el.browseCmp);
+      expect(el.browseCmp.fullpath).to.equal('/busyopen/busy3/folder');
+      expect(el.browseCmp.hidePublishConfs).to.deep.equal(['/busyopen/busy3']);
+    });
+
+    it('opens the site the author picks before the notice shows', async () => {
+      const { fetch } = window;
+      let answer;
+      window.fetch = async (url) => {
+        if (url.includes('/busy5/config/')) await new Promise((resolve) => { answer = resolve; });
+        return fetch(url);
+      };
+      open('busy5');
+      document.body.append(el);
+      await until(() => answer);
+      open('free5');
+      answer();
+      await until(() => el.browseCmp);
+      expect(clock.now).to.be.below(60000);
+      expect(el.browseCmp.fullpath).to.equal('/busyopen/free5');
+      expect(el.browseCmp.hidePublishConfs).to.deep.equal(['/busyopen/free5']);
+    });
+
+    it('waits again when the author returns to the busy site while another one loads', async () => {
+      const { fetch } = window;
+      let answer;
+      window.fetch = async (url) => {
+        if (url.includes('/free6/config/')) await new Promise((resolve) => { answer = resolve; });
+        return fetch(url);
+      };
+      open('busy6');
+      document.body.append(el);
+      await until(waiting);
+      open('free6');
+      await until(() => answer);
+      open('busy6');
+      answer();
+      await until(() => configs.length === 2);
+      await clock.tickAsync(1000);
+      expect(waiting()).to.equal('Site busy, trying again in 59 s');
+      expect(!!el.browseCmp).to.be.false;
+      await clock.tickAsync(59000);
+      await until(() => el.browseCmp);
+      expect(el.browseCmp.fullpath).to.equal('/busyopen/busy6');
+      expect(el.browseCmp.hidePublishConfs).to.deep.equal(['/busyopen/busy6']);
+    });
+
+    it('keeps a search the author types after picking a folder', async () => {
+      open('busy7');
+      document.body.append(el);
+      await until(waiting);
+      open('busy7', '/folder');
+      await el.updateComplete;
+      el.setSearchDraft('hello');
+      await clock.tickAsync(60000);
+      await until(() => el.browseCmp);
+      expect(el._search.draft).to.equal('hello');
+    });
+
+    it('goes back to the open site with its list and permissions', async () => {
+      open('free8');
+      document.body.append(el);
+      await until(() => el.browseCmp);
+      await clock.tickAsync(1000);
+      await until(() => el.canWrite);
+      const { items } = el.browseCmp;
+      open('busy8');
+      await until(waiting);
+      expect(el.canWrite).to.be.false;
+      open('free8');
+      await until(() => !waiting());
+      expect(el.browseCmp.fullpath).to.equal('/busyopen/free8');
+      expect(el.browseCmp.items === items).to.be.true;
+      expect(el.canWrite).to.be.true;
+    });
+
+    it('ignores the EW flag of a site the author has left', async () => {
+      await pauseSite('busy9');
+      let answer;
+      setEWEnabled(new Promise((resolve) => { answer = resolve; }));
+      try {
+        open('busy9');
+        document.body.append(el);
+        await until(waiting);
+        setEWEnabled(false);
+        open('free9');
+        await until(() => el.browseCmp);
+        answer(true);
+        await settle();
+        expect(el._ewEnabled).to.be.false;
+        expect(el.browseCmp.fullpath).to.equal('/busyopen/free9');
+      } finally {
+        setEWEnabled(false);
+      }
+    });
+
+    it('opens another site during the wait and keeps its configs', async () => {
+      open('busy4');
+      document.body.append(el);
+      await until(waiting);
+      open('free4');
+      await until(() => el.browseCmp);
+      expect(waiting()).to.equal(undefined);
+      await clock.tickAsync(61000);
+      await until(() => configs.length === 3);
+      el.requestUpdate();
+      await settle();
+      expect(waiting()).to.equal(undefined);
+      expect(el.browseCmp.fullpath).to.equal('/busyopen/free4');
+      expect(el.browseCmp.hidePublishConfs).to.deep.equal(['/busyopen/free4']);
+      expect(el.editor).to.equal('/edit#');
+    });
   });
 });
