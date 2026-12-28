@@ -634,6 +634,45 @@ describe('prose/index createConnection rapid-reconnect guard (COR-44)', () => {
     }
   });
 
+  it('Auth-close (4401) of every new token stops after one retry, and a healthy session allows another', async () => {
+    window.localStorage.setItem('nx-ims', 'true');
+    const savedIMS = window.adobeIMS;
+    let refreshes = 0;
+    window.adobeIMS = {
+      getAccessToken: () => ({ token: `T-${refreshes}` }),
+      refreshToken: async () => { refreshes += 1; },
+    };
+    const refuse = async (provider, sessionMs) => {
+      provider.emit('status', [{ status: 'connected' }]);
+      advance(sessionMs);
+      provider.emit('connection-close', [{ code: 4401, reason: 'auth' }, provider]);
+      await new Promise((r) => { originalSetTimeout.call(window, r, 100); });
+    };
+
+    try {
+      const { wsProvider, ydoc } = await createConnection('https://admin.da.live/source/o/r/p.html');
+      clearTimers();
+
+      await refuse(wsProvider, 200);
+      expect(wsProvider.protocols).to.deep.equal(['yjs', 'T-1']);
+      expect(wsProvider.shouldConnect).to.equal(true);
+
+      await refuse(wsProvider, 6000);
+      expect(wsProvider.protocols).to.deep.equal(['yjs', 'T-2']);
+      expect(wsProvider.shouldConnect).to.equal(true);
+
+      await refuse(wsProvider, 200);
+      expect(refreshes).to.equal(2);
+      expect(wsProvider.shouldConnect).to.equal(false);
+      expect(document.querySelector('da-dialog.da-auth-banner')).to.exist;
+
+      document.querySelector('da-dialog.da-auth-banner')?.remove();
+      ydoc.destroy();
+    } finally {
+      if (savedIMS === undefined) delete window.adobeIMS; else window.adobeIMS = savedIMS;
+    }
+  });
+
   it('Auth-close (4401) with stale token still stops the loop and shows the banner', async () => {
     window.localStorage.setItem('nx-ims', 'true');
     const savedIMS = window.adobeIMS;

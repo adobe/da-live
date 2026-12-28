@@ -81,6 +81,7 @@ export async function createConnection(path) {
   let lastSentToken = token || null;
   let lastOpenAt = 0;
   let failedShortSessions = 0;
+  let authRetried = false;
 
   provider.on('status', (st) => {
     if (st?.status === 'connected') lastOpenAt = Date.now();
@@ -95,10 +96,16 @@ export async function createConnection(path) {
     }
     if (event?.code === 4401) {
       provider.shouldConnect = false;
+      // IMS hands out a new token on every refresh, so a new token alone is no sign of progress:
+      // when the server also refused the last one and never held a session, stop.
+      if (lastOpenAt && Date.now() - lastOpenAt >= MIN_HEALTHY_SESSION_MS) authRetried = false;
+      lastOpenAt = 0;
       // Force imslib to attempt a refresh before deciding to give up.
-      try { await window.adobeIMS?.refreshToken?.(); } catch { /* ignore */ }
+      if (!authRetried) {
+        try { await window.adobeIMS?.refreshToken?.(); } catch { /* ignore */ }
+      }
       const fresh = await getAuthToken();
-      if (!fresh || fresh === lastSentToken) {
+      if (authRetried || !fresh || fresh === lastSentToken) {
         // No new token to try — retrying would loop on the same 4401. Stop
         // the reconnect loop, and surface the modal if the user was signed in.
         if (lastSentToken) {
@@ -111,6 +118,7 @@ export async function createConnection(path) {
       }
       provider.protocols = ['yjs', fresh];
       lastSentToken = fresh;
+      authRetried = true;
       provider.connect();
       return;
     }

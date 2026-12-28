@@ -23,6 +23,9 @@ DA requires an Adobe Identity. You will need a _Stage_ Adobe Identity to work on
 Local development will use DA's stage content repository. If you don't have any content or configs there, make some.
 
 ### Admin & Collab
+
+Branch previews on `aem.page` use the stage services by default, `da.live` and `aem.live` use production.
+
 You will want to point your local to stage admin & collab or run these services locally. We recommend using stage.
 
 1. Stage - `localhost:3000/?da-admin=stage&da-collab=stage`
