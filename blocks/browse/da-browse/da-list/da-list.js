@@ -175,6 +175,10 @@ export default class DaList extends DaListBase {
     return this._listItems;
   }
 
+  get permissions() {
+    return this._permissions;
+  }
+
   async getDirectorySnapshot() {
     await this.updateComplete;
     await this._directoryReady;

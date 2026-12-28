@@ -1,9 +1,10 @@
 import { LitElement, html, nothing } from 'da-lit';
 import { getEditorConfigs, fetchDaConfigs } from '../../shared/utils.js';
-import { getNx, getNx2, sanitizePathParts, getNxEWFlags } from '../../../scripts/utils.js';
+import { getNx, getNx2, sanitizePathParts, getNxEWFlags, getPathPause } from '../../../scripts/utils.js';
 import { getChatPanelContent, chatAvailability, chatTurnCompleted } from '../../shared/chat-panel.js';
 import { getBrowseSettings, updateBrowseSettings } from '../shared/settings.js';
 import { getConfiguredEditor } from '../../shared/da-file-item/edit-path.js';
+import { EMPTY_LIST_CSS, renderEmptyList } from '../../shared/empty-list.js';
 
 // Components
 import './da-new/da-new.js';
@@ -19,9 +20,10 @@ const { PANEL_EVENT, wasPanelOpen, registerPanelSection } = await import(`${getN
 const SORT_PROPS = ['name', 'lastModified'];
 const SORT_DIRECTIONS = ['ascending', 'descending'];
 
-const [style, buttons] = await Promise.all([
+const [style, buttons, emptyList] = await Promise.all([
   loadStyle(import.meta.url),
   loadStyle(`${getNx2()}/styles/buttons.css`),
+  loadStyle(EMPTY_LIST_CSS),
 ]);
 
 function openChatPanel() {
@@ -110,7 +112,7 @@ export default class DaBrowse extends LitElement {
 
   connectedCallback() {
     super.connectedCallback();
-    this.shadowRoot.adoptedStyleSheets = [style, buttons];
+    this.shadowRoot.adoptedStyleSheets = [emptyList, style, buttons];
     this._handleShortcuts = this.handleShortcuts.bind(this);
     document.addEventListener('keydown', this._handleShortcuts);
     this.mountSearch();
@@ -223,7 +225,7 @@ export default class DaBrowse extends LitElement {
   }
 
   canHandleClipboardShortcut(e) {
-    if (e.defaultPrevented) return false;
+    if (e.defaultPrevented || this._pausedFor) return false;
     const path = e.composedPath();
     const pageFocused = [document.body, document.documentElement].includes(path[0]);
     if (!path.includes(this) && !pageFocused) return false;
@@ -267,37 +269,94 @@ export default class DaBrowse extends LitElement {
 
   async update(props) {
     if (props.has('details') && this.details) {
+      const { details } = this;
       const prevDetails = props.get('details');
-      const orgChanged = prevDetails?.org !== this.details.org;
-      const siteChanged = orgChanged || prevDetails?.site !== this.details.site;
-      if (prevDetails?.fullpath !== this.details.fullpath) {
+      const orgChanged = prevDetails?.org !== details.org;
+      const siteChanged = orgChanged || prevDetails?.site !== details.site;
+      if (prevDetails?.fullpath !== details.fullpath) {
         this._permissions = undefined;
         this._clearBrowseSelection();
         this.clearSearch();
         this.updateNavField();
       }
 
+      let run;
       // EW flag lives at site level — re-check whenever org or site changes,
       // and do this before getEditor so the default editor reflects EW state
       if (siteChanged) {
-        const { org, site } = this.details;
+        const { org, site } = details;
+        this._siteRun?.abort();
+        run = new AbortController();
+        this._siteRun = run;
+        this.watchPause(details, run.signal);
         const { isEWEnabled } = await getNxEWFlags();
-        this._ewEnabled = await isEWEnabled({ org, site });
+        const ewEnabled = await isEWEnabled({ org, site });
+        if (run.signal.aborted) return;
+        this._ewEnabled = ewEnabled;
       }
 
       // Re-fetch editor configs when the org or site changes: site rules live in the site config.
-      this.editor = await this.getEditor(siteChanged);
+      const editor = await this.getEditor(siteChanged, details, run?.signal);
+      if (run?.signal.aborted) return;
+      this.editor = editor;
+
+      if (run) {
+        run.abort();
+        this._siteRun = undefined;
+        if (this.holdsDetails(details)) {
+          await this.update(new Map([['details', details]]));
+          return;
+        }
+      }
+      // While another site loads, the open one stays as it is.
+      if (!this._siteRun) {
+        // Back on the open folder: the list doesn't load again, so it won't report them.
+        if (this._openDetails?.fullpath === this.details.fullpath) {
+          this._permissions = this.browseCmp.permissions;
+        }
+        this._openDetails = this.details;
+        this._pausedFor = undefined;
+      }
     }
 
     super.update(props);
   }
 
-  async getEditor(reFetch) {
+  // True when details changed since, in an update Lit holds until the current one renders.
+  holdsDetails(details) {
+    return this.isUpdatePending && this.details !== details;
+  }
+
+  // Shows the seconds left while the site's configs wait out a 429.
+  async watchPause(details, signal) {
+    const pause = await getPathPause(details.fullpath);
+    if (!pause || signal.aborted) return;
+    let timer;
+    const tick = () => {
+      clearTimeout(timer);
+      const pausedFor = pause.pausedFor();
+      if (!pausedFor) return;
+      this._pausedFor = pausedFor;
+      const held = this.holdsDetails(details);
+      // Not requestUpdate: Lit holds updates until the one waiting for the configs renders.
+      super.update(new Map());
+      if (held) this.requestUpdate('details', details);
+      timer = setTimeout(tick, Math.min(1000, pausedFor));
+    };
+    const stop = pause.onPause(tick);
+    signal.addEventListener('abort', () => {
+      stop();
+      clearTimeout(timer);
+    }, { once: true });
+    tick();
+  }
+
+  async getEditor(reFetch, { org, site } = this.details, signal = undefined) {
     const DEF_EDIT = this._ewEnabled ? '/canvas#' : '/edit#';
 
     if (reFetch) {
-      const { org, site } = this.details;
       const configs = await Promise.all(fetchDaConfigs({ org, site }));
+      if (signal?.aborted) return undefined;
       const { editorConfs, hidePublishConfs, enforcePreflight } = getEditorConfigs(configs);
       this.editorConfs = editorConfs;
       this.hidePublishConfs = hidePublishConfs;
@@ -625,7 +684,7 @@ export default class DaBrowse extends LitElement {
         class="da-list-type-browse"
         .canAskCoworker=${this._chatEnabled}
         @askcoworker=${this.askCoworker}
-        fullpath="${this.details.fullpath}"
+        fullpath="${this._openDetails.fullpath}"
         editor="${this.editor}"
         .editorConfs=${this.editorConfs}
         .defaultEditor=${this._ewEnabled ? '/canvas#' : '/edit#'}
@@ -663,10 +722,15 @@ export default class DaBrowse extends LitElement {
   }
 
   render() {
+    const busy = this._pausedFor
+      ? renderEmptyList(`Site busy, trying again in ${Math.ceil(this._pausedFor / 1000)} s`)
+      : nothing;
+    if (!this._openDetails) return busy;
     const search = this._search;
     return html`
       <da-browse-header exportparts="chat-btn"
-        .details=${this.details}
+        ?hidden=${!!this._pausedFor}
+        .details=${this._openDetails}
         .chatEnabled=${this._chatEnabled}
         .groupByType=${this._groupByType}
         .view=${this._view}
@@ -686,9 +750,10 @@ export default class DaBrowse extends LitElement {
         @groupbytypechange=${({ detail }) => this.setGroupByType(detail.group)}>
         <da-new slot="actions" variant="accent" .permissions=${this._permissions}
           @newitem=${this.handleNewItem}
-          fullpath="${this.details.fullpath}" editor="${this.editor}"></da-new>
+          fullpath="${this._openDetails.fullpath}" editor="${this.editor}"></da-new>
       </da-browse-header>
-      <div class="da-browse-content">
+      ${busy}
+      <div class="da-browse-content" ?hidden=${!!this._pausedFor}>
         ${search.error ? html`<p role="alert">${search.error}</p>` : nothing}
         ${this._searchEngine ? this.renderSearchNotice() : nothing}
         ${this._searchEngine ? this.renderSearchResults() : nothing}
