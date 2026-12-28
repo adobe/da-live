@@ -208,7 +208,7 @@ After a reorder, the model is rebuilt positionally — items have no separate st
 
 ```txt
 context.status === 'select-schema'
-  └─ render <ew-form-picker> + Create button
+  └─ render <ew-form-schema-picker>: search, list and Create button
        └─ user picks a schema, clicks Create
             └─ ew-form-editor._applySelectedSchema()
                  ├─ build empty json: { metadata: { schemaName }, data: {} }

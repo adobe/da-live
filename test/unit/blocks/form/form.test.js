@@ -264,23 +264,64 @@ describe('ew-form-editor', () => {
     expect(message.querySelector('a').textContent).to.equal('Schema Editor (opens in a new tab)');
   });
 
-  it('renders the schema selector when asked to choose', async () => {
+  /** Renders the schema selector with three schemas. */
+  async function renderSelector() {
     const el = makeForm();
     el._context = {
       status: 'select-schema',
-      schemas: { demo: demoSchema },
+      schemas: {
+        demo: demoSchema,
+        'product-card': { ...demoSchema, title: 'Product Card' },
+        article: { ...demoSchema, title: 'Article' },
+      },
     };
     el.ctx = { org: 'adobe', repo: 'demo', path: 'adobe/demo/page' };
     el._details = { owner: 'adobe', repo: 'demo' };
     await el.updateComplete;
-    expect(el.shadowRoot.querySelector('.ew-form-schema-heading')).to.exist;
-    expect(el.shadowRoot.querySelector('ew-form-picker')).to.exist;
-    // The "open Schema Editor" guidance renders as a sibling of the picker (it
-    // used to rely on ew-form-picker's description slot, which no longer exists).
-    const link = el.shadowRoot.querySelector('.ew-form-schema-hint .ew-form-schema-text-link');
-    expect(link, 'schema editor link').to.exist;
-    expect(link.textContent).to.equal('Schema Editor (opens in a new tab)');
-    expect(link.getAttribute('href')).to.equal('https://da.live/app/adobe-rnd/aem-apps/tools/apps/schema-editor/schema-editor#/adobe/demo');
+    return el;
+  }
+
+  const pickerOf = (el) => el.shadowRoot.querySelector('ew-form-schema-picker');
+
+  async function pick(el, id) {
+    const picker = pickerOf(el);
+    picker.shadowRoot.querySelector(`[data-id="${id}"]`).click();
+    await picker.updateComplete;
+  }
+
+  it('renders the schema picker in the middle of the editor when asked to choose', async () => {
+    const el = await renderSelector();
+    const picker = pickerOf(el);
+    expect(picker.parentElement.classList.contains('ew-form-wrapper-centered')).to.be.true;
+    expect(el.hasAttribute('editing')).to.be.false;
+    expect(el.hasAttribute('selecting-schema')).to.be.true;
+    expect(Object.keys(picker.schemas)).to.deep.equal(['demo', 'product-card', 'article']);
+    const link = picker.shadowRoot.querySelector('.ew-form-schema-hint a');
+    expect(new URL(link.href).hash).to.equal('#/adobe/demo');
+    expect(el.shadowRoot.querySelector('ew-form-picker')).to.not.exist;
+  });
+
+  it('creates the document with the picked schema', async () => {
+    const el = await renderSelector();
+    await pick(el, 'article');
+    pickerOf(el).shadowRoot.querySelector('.ew-form-schema-create').click();
+    await el.updateComplete;
+    expect(el._context.status).to.equal('ready');
+    expect(el._context.schemaName).to.equal('article');
+    expect(el.hasAttribute('editing')).to.be.true;
+    expect(pickerOf(el)).to.not.exist;
+    expect(el.hasAttribute('selecting-schema')).to.be.false;
+  });
+
+  it('stays editing while the next document loads, then stops for the picker', async () => {
+    const el = await mountReady();
+    expect(el.hasAttribute('editing')).to.be.true;
+    el._context = { status: 'loading', schemas: {} };
+    await el.updateComplete;
+    expect(el.hasAttribute('editing')).to.be.true;
+    el._context = { status: 'select-schema', schemas: { demo: demoSchema } };
+    await el.updateComplete;
+    expect(el.hasAttribute('editing')).to.be.false;
   });
 
   it('seeds empty rows for a required array up to minItems on load', async () => {

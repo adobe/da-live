@@ -6,11 +6,12 @@ import {
   syncOpenToolPanel,
 } from '../shared/tool-panel/tool-panel-section.js';
 import { toolPanelHost } from './tool-panel/host.js';
+import showToolsWhileEditing from './tool-panel/show-while-editing.js';
 
 const nx2 = getNx2();
 const [
   { loadStyle, hashChange },
-  { registerPanelSection, wasPanelOpen, PANEL_EVENT },
+  { registerPanelSection, subscribePanelVisibility, wasPanelOpen, PANEL_EVENT },
   { getEWFlags },
   { loadChat },
   { getConfig },
@@ -95,7 +96,10 @@ function installPanelToggle(toggleGroup, { section, label, icon }) {
   toggleGroup.append(button);
 }
 
-function setupTools(toggleGroup, { org, site }) {
+// Closing a panel forgets it was open, so the form keeps the panels it closes itself.
+const TOOLS_REOPEN_KEY = 'ew-form-tools-reopen';
+
+function setupTools(toggleGroup, editor, { org, site }) {
   registerPanelSection(TOOL_PANEL_SECTION, createToolPanelSection({
     host: toolPanelHost,
     getContext: currentHashState,
@@ -103,9 +107,21 @@ function setupTools(toggleGroup, { org, site }) {
   hashChange.subscribe(syncOpenToolPanel);
 
   installPanelToggle(toggleGroup, { section: TOOL_PANEL_SECTION, label: 'Open tools panel', icon: 'splitright' });
-  if (org && site && wasPanelOpen(TOOL_PANEL_SECTION)) {
-    openPanelSection(TOOL_PANEL_SECTION);
-  }
+  showToolsWhileEditing(editor, {
+    restore: !!(org && site && (wasPanelOpen(TOOL_PANEL_SECTION)
+      || localStorage.getItem(TOOLS_REOPEN_KEY))),
+    remember: (reopen) => {
+      if (reopen) localStorage.setItem(TOOLS_REOPEN_KEY, 'true');
+      else localStorage.removeItem(TOOLS_REOPEN_KEY);
+    },
+    subscribe: (callback) => subscribePanelVisibility(
+      (sections) => callback(sections.includes(TOOL_PANEL_SECTION)),
+    ),
+    open: () => openPanelSection(TOOL_PANEL_SECTION),
+    close: () => document.dispatchEvent(
+      new CustomEvent(PANEL_EVENT.CLOSE, { detail: { section: TOOL_PANEL_SECTION } }),
+    ),
+  });
 }
 
 async function setupChat(toggleGroup, { org, site }) {
@@ -144,10 +160,10 @@ export default async function decorate(block) {
   ensureAppFrame();
   ensureNavPath();
 
-  decorateEditor(block);
+  const editor = decorateEditor(block);
 
   const context = currentHashState();
   const header = createHeader(block);
-  setupTools(header.end, context);
+  setupTools(header.end, editor, context);
   await setupChat(header.start, context);
 }

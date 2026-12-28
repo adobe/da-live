@@ -1,0 +1,167 @@
+:host {
+  display: block;
+  flex: 1 1 560px;
+  height: 100%;
+  min-width: 0;
+  max-width: 560px;
+}
+
+.ew-form-schema-picker {
+  --ew-form-schema-row-height: 56px;
+
+  display: flex;
+  flex-direction: column;
+  max-height: 100%;
+  color: var(--s2-gray-800);
+  font-size: var(--s2-body-size-s, 14px);
+  line-height: 1.4;
+}
+
+.ew-form-schema-picker > * {
+  flex: none;
+}
+
+.ew-form-schema-heading {
+  margin: 0 0 16px;
+  color: var(--s2-gray-900);
+  font-size: var(--s2-heading-size-xs, 18px);
+  font-weight: 800;
+  line-height: 1.3;
+}
+
+.ew-form-schema-search-row {
+  margin-block-end: 12px;
+}
+
+/* Sized by every schema, 2 to 8 rows, not by the search results, so the
+   footer stays put while searching. It shrinks on short screens, where the
+   list scrolls. */
+.ew-form-schema-picker > .ew-form-schema-results {
+  flex: 0 1 calc(clamp(2, var(--ew-form-schema-rows, 8), 8) * var(--ew-form-schema-row-height) + 2px);
+  box-sizing: border-box;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border-block: 1px solid var(--s2-gray-200);
+}
+
+.ew-form-schema-list {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: none;
+}
+
+.ew-form-schema-option {
+  position: relative;
+  box-sizing: border-box;
+  display: grid;
+  align-content: center;
+  height: var(--ew-form-schema-row-height);
+  padding: 0 12px;
+  cursor: pointer;
+
+  & + & {
+    border-block-start: 1px solid var(--s2-gray-200);
+  }
+
+  &:hover {
+    background: var(--s2-gray-75);
+  }
+
+  &:has(:checked) {
+    background: var(--s2-blue-100);
+  }
+
+  &:has(:focus-visible) {
+    outline: 2px solid var(--s2-blue-800);
+    outline-offset: -2px;
+  }
+}
+
+.ew-form-schema-option-title {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--s2-gray-900);
+  line-height: 20px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ew-form-schema-id {
+  color: var(--s2-gray-700);
+  font-size: var(--s2-body-size-xs, 12px);
+}
+
+.ew-form-schema-option .ew-form-schema-id {
+  overflow: hidden;
+  line-height: 16px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ew-form-schema-empty {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  padding: 24px 12px;
+  color: var(--s2-gray-700);
+  text-align: center;
+
+  & p {
+    margin: 0;
+  }
+}
+
+.ew-form-schema-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-block-start: 16px;
+}
+
+.ew-form-schema-selection {
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+
+  & strong {
+    color: var(--s2-gray-900);
+  }
+}
+
+.ew-form-schema-note {
+  display: block;
+  color: var(--s2-gray-700);
+  font-size: var(--s2-body-size-xs, 12px);
+}
+
+.ew-form-schema-create {
+  flex: none;
+}
+
+.ew-form-schema-hint {
+  margin: 12px 0 0;
+  color: var(--s2-gray-700);
+  font-size: var(--s2-body-size-xs, 12px);
+}
+
+.ew-form-schema-text-link {
+  color: var(--s2-blue-900);
+  text-underline-offset: 2px;
+
+  &:hover {
+    color: var(--s2-blue-1000);
+  }
+}
+
+.ew-form-visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
