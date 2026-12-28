@@ -214,8 +214,8 @@ export default class DaListBase extends LitElement {
       const list = await source.list(path);
       const { ok, items, continuationToken, permissions, status } = list;
       // Helix 6 answers 404 for a folder that holds nothing, but not for the root of a site.
-      const isFolder = sanitizePathParts(path).length > 2;
-      const isEmptyFolder = this._isHlx6 && isFolder && status === 404;
+      const [, , folder] = sanitizePathParts(path);
+      const isEmptyFolder = this._isHlx6 && folder && status === 404;
       if (!ok && !isEmptyFolder) {
         if (limit && status === 429) {
           limit.pause(BUSY_MS);
