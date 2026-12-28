@@ -875,6 +875,15 @@ describe('DaList helpers', () => {
       expect(el._allPagesLoaded).to.be.true;
     });
 
+    it('Says Not permitted when the site root answers 404', async () => {
+      listResponse = () => new Response('', { status: 404 });
+      const el = makeList();
+      el.fullpath = '/busyorg/busyroot';
+      await el.getList();
+      expect(el._emptyMessage).to.equal('Not permitted');
+      expect(el._permissions).to.equal(undefined);
+    });
+
     it('Does not show a folder as empty on a 500', async () => {
       listResponse = () => new Response('', { status: 500 });
       const el = makeList();
