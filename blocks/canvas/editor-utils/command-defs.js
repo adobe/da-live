@@ -372,7 +372,8 @@ export const COMMANDS = [
     id: 'section-break',
     label: 'Section break',
     icon: iconName('Separator'),
-    showIn: ['slash-text'],
+    showIn: ['toolbar-structure', 'slash-text'],
+    visible: notImageSelected,
     apply: (view) => {
       const div = document.createElement('div');
       div.append(document.createElement('hr'), document.createElement('p'));
