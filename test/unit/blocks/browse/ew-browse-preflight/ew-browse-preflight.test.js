@@ -43,11 +43,12 @@ describe('EWBrowsePreflight', () => {
   }
 
   // Evaluate POSTs never settle on their own; each records its abort signal.
-  function stubEvaluate() {
+  function stubEvaluate(onBothStarted) {
     const posts = [];
     window.fetch = (url, opts = {}) => {
       if (String(url).includes('/evaluate/page')) {
         posts.push(opts.signal);
+        if (posts.length === 2) onBothStarted?.();
         return new Promise(() => {});
       }
       return Promise.resolve(new Response('{}', { status: 404 }));
@@ -66,12 +67,13 @@ describe('EWBrowsePreflight', () => {
   describe('cancel on close', () => {
     it('aborts in-flight evaluations and skips queued ones once removed', async () => {
       signIn();
-      const posts = stubEvaluate();
+      const { promise: bothStarted, resolve } = Promise.withResolvers();
+      const posts = stubEvaluate(resolve);
       mountPages(3);
       const [first, second, third] = el._rows;
       el._evaluateRow(first);
       el._evaluateRow(second);
-      await new Promise((r) => { setTimeout(r, 50); });
+      await bothStarted;
       expect(posts).to.have.length(2);
 
       el.remove();
